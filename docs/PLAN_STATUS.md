@@ -16,7 +16,7 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
 | A — Architecture Contract | ✅ | `docs/ISAAC_2.0_MASTERPLAN.md`, `docs/ISAAC_2.0_A0_BASELINE.md`, `docs/ISAAC_2.0_B2_CAPABILITY_CONTRACT.md`, `docs/ISAAC_2.0_B3_CAUSAL_EVENT_SCHEMA.md` |
 | B — R/W/X Capability | ✅ Contract · 🔶 Live-Pfad beratend | `isaac_capabilities.py`; Enforcement am Tool-Boundary in `tool_runtime.py`; beratende Evidenz im Live-Pfad (`executor._check_tool_execution_capability`, opt-out `ISAAC_RWX_ADVISORY=0`); Regression `tests_phase_a_stabilization.TestRwxCapabilityContract`; `tests_isaac20_capabilities.py`, `tests_isaac20_e2e.py` |
 | C — Causal Memory | ✅ | `isaac_causal.py`, `isaac_causal_query.py`; lineage via `audit.py`/`decision_trace.py`; `tests_isaac20_causal.py`, `tests_isaac20_causal_query.py`, `tests_isaac20_runtime_lineage.py` |
-| D — Cybernetic Guardrail | ✅ | `isaac_guardrails.py`, `watchdog.py`, `relay.py`; Quarantäne/Recovery-Lifecycle; Runtime-Recovery `TaskWatchdog._maybe_recover_quarantined_providers` (opt-in `ISAAC_GUARDRAIL_AUTO_RECOVERY=1`, Probe über `key_health`); `tests_isaac20_guardrails.py` |
+| D — Cybernetic Guardrail | ✅ | `isaac_guardrails.py`, `watchdog.py`, `relay.py`; Quarantäne/Recovery-Lifecycle, Quarantäne persistent (`data/guardrail_quarantine.json`); Runtime-Recovery `TaskWatchdog._maybe_recover_quarantined_providers` (opt-in `ISAAC_GUARDRAIL_AUTO_RECOVERY=1`, Probe über `key_health`); `tests_isaac20_guardrails.py` |
 | E — Metrics & Benchmarks | ✅ | `benchmarks/isaac20_fault_injection.py` (E1), `benchmarks/isaac20_metrics.py` (E2), `benchmarks/isaac20_ablation.py` (E3); `tests_isaac20_e1/e2/e3.py`; CI-Job `isaac20` |
 | F — Governance Evidence | ✅ | `benchmarks/isaac20_governance.py` (F1), `benchmarks/isaac20_governance_f2.py` (F2); `tests_isaac20_f1.py`, `tests_isaac20_f2.py` |
 | G — SDK / CLI | ✅ SDK / ⏸ CLI | `isaac_sdk.py`, `tests_isaac20_sdk.py`; CLI (§14) bewusst zurückgestellt — nur dokumentiert |
@@ -90,8 +90,13 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   `[RELAY] Alle Provider fehlgeschlagen` galt damit als Erfolg. Seit PR #59 wertet der Benchmark
   die Fehlermarker in `PIPELINE_ERROR_MARKERS` als Fehlschlag und meldet Harness-Fehler separat.
 
-- **Quarantäne-Persistenz:** Der Guardrail-Status ist in-memory; ein Prozess-Neustart hebt eine
-  Safety-Quarantäne ohne Verifikation auf. Persistenz ist ein eigener, größerer Schritt.
+- **Quarantäne-Persistenz:** Aktive Safety-Quarantänen liegen in `data/guardrail_quarantine.json`
+  und werden beim Start von `ProviderBlacklist._load_quarantine_state()` wiederhergestellt
+  (Audit: `provider_quarantine_restored`); freigegeben wird weiterhin nur über
+  `verify_quarantine()`. Der prozesslokale `time.monotonic()`-Zeitstempel wird beim Laden neu
+  gesetzt, damit der Recovery-Cooldown nach dem Neustart erneut greift statt dauerhaft zu sperren.
+  Nicht persistiert sind Blacklist-Zähler (Fehlerquote/Latenz); ein defekter oder nicht schreibbarer
+  State-File lässt die Quarantäne im Prozess bestehen und wird als Warnung geloggt.
 - **Automatische Recovery ist opt-in** (`ISAAC_GUARDRAIL_AUTO_RECOVERY=1`), weil sie eine
   bestehende Safety-Quarantäne lockern würde. Die Probe prüft Key-/Endpoint-Erreichbarkeit
   (`key_health.probe_provider`), nicht die Modell-Qualität.
