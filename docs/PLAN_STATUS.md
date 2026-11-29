@@ -14,7 +14,7 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
 | Track | Status | Evidenz |
 |---|---|---|
 | A — Architecture Contract | ✅ | `docs/ISAAC_2.0_MASTERPLAN.md`, `docs/ISAAC_2.0_A0_BASELINE.md`, `docs/ISAAC_2.0_B2_CAPABILITY_CONTRACT.md`, `docs/ISAAC_2.0_B3_CAUSAL_EVENT_SCHEMA.md` |
-| B — R/W/X Capability | ✅ Contract · 🔶 Live-Pfad beratend | `isaac_capabilities.py`; Enforcement am Tool-Boundary in `tool_runtime.py`; beratende Evidenz im Live-Pfad (`executor._check_tool_execution_capability`, opt-out `ISAAC_RWX_ADVISORY=0`); Regression `tests_phase_a_stabilization.TestRwxCapabilityContract`; `tests_isaac20_capabilities.py`, `tests_isaac20_e2e.py` |
+| B — R/W/X Capability | ✅ Contract · 🔶 Live-Pfad beratend · Enforcement opt-in | `isaac_capabilities.py`; Enforcement am Tool-Boundary in `tool_runtime.py`; beratende Evidenz im Live-Pfad (`executor._check_tool_execution_capability`, opt-out `ISAAC_RWX_ADVISORY=0`); Durchsetzung nicht deklarierter Tools opt-in `ISAAC_RWX_ENFORCE=1`; Regression `tests_phase_a_stabilization.TestRwxCapabilityContract`; `tests_isaac20_capabilities.py`, `tests_isaac20_e2e.py` |
 | C — Causal Memory | ✅ | `isaac_causal.py`, `isaac_causal_query.py`; lineage via `audit.py`/`decision_trace.py`; `tests_isaac20_causal.py`, `tests_isaac20_causal_query.py`, `tests_isaac20_runtime_lineage.py` |
 | D — Cybernetic Guardrail | ✅ | `isaac_guardrails.py`, `watchdog.py`, `relay.py`; Quarantäne/Recovery-Lifecycle, Quarantäne persistent (`data/guardrail_quarantine.json`); Runtime-Recovery `TaskWatchdog._maybe_recover_quarantined_providers` (opt-in `ISAAC_GUARDRAIL_AUTO_RECOVERY=1`, Probe über `key_health`); `tests_isaac20_guardrails.py` |
 | E — Metrics & Benchmarks | ✅ | `benchmarks/isaac20_fault_injection.py` (E1), `benchmarks/isaac20_metrics.py` (E2), `benchmarks/isaac20_ablation.py` (E3); `tests_isaac20_e1/e2/e3.py`; CI-Job `isaac20` |
@@ -107,9 +107,12 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   `capability_declaration_skipped`. CI ist nicht betroffen (Unittests laufen **vor** dem Eval),
   lokal gilt: `data/` vor dem Testlauf leer/neu starten. Eine Trennung von Eval- und
   Laufzeit-Persistenz ist ein eigener Schritt.
-- **R/W/X-Durchsetzung im Live-Pfad** verlangt explizit registrierte Policies
-  (`executor.set_capability_policy` / `isaac_sdk.py`) plus kanonische Task-Deklaration
-  (dict-Form). Bis dahin ist die Live-Evidenz beratend, nicht blockierend.
+- **R/W/X-Durchsetzung im Live-Pfad** ist zweistufig: deklarierte Tool-Capabilities
+  (dict-Form) werden immer geprüft und brauchen eine registrierte Policy
+  (`executor.set_capability_policy` / `isaac_sdk.py`). Nicht deklarierte Tools bleiben
+  standardmäßig beratend; `ISAAC_RWX_ENFORCE=1` erzwingt dort den kanonischen Implicit-Deny
+  am Tool-Boundary (Policy nötig, sonst Block). Auch dann gilt: R/W/X ist eine zusätzliche
+  Schranke, `tool_policy` und die übrigen Autoritäten bleiben unverändert.
 
 ## 8. Wie das geprüft wird
 

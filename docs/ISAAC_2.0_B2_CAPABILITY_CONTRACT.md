@@ -35,13 +35,24 @@ Tasks without `required_capabilities` preserve the existing execution path. Regi
 ## Kernel integration (live path)
 
 The kernel declares no capability groups such as `tools` or `companions` — only canonical
-`capability:resource` entries are valid. Instead, the executor emits an advisory decision at
-the real tool boundary (`mode="advisory"`, `declared=False`): it is audited and attached to
-the decision trace, but it never blocks. Tool eligibility remains with `tool_policy`.
+`capability:resource` entries are valid. For undeclared tool capabilities the executor emits
+a decision at the real tool boundary and audits it. Default (`mode="advisory"`,
+`declared=False`): it never blocks, and tool eligibility remains with `tool_policy`.
 Opt-out: `ISAAC_RWX_ADVISORY=0`.
 
-Enforcement (`mode="enforced"`) applies only to explicitly declared capabilities (dict form)
-and requires a registered policy; without one the canonical implicit deny blocks the tool.
+Enforcement (`mode="enforced"`) applies to explicitly declared capabilities (dict form) in all
+cases: it requires a registered policy, and without one the canonical implicit deny blocks the
+tool.
+
+### Opt-in enforcement for undeclared tools
+
+`ISAAC_RWX_ENFORCE=1` extends enforcement to undeclared tool capabilities: the selected
+`tool:<identifier>` is evaluated before execution, and the implicit deny blocks the call unless
+an explicit `execute` policy for that resource is registered through
+`executor.set_capability_policy` (or `isaac_sdk.py`). The flag is off by default so existing
+installs keep the advisory path. It is an additional gate only: `tool_policy`, `privilege.py`,
+`security_policy.py` and `constitution.py` stay authoritative, and `ISAAC_RWX_ADVISORY=0` only
+disables the advisory mode, not enforcement.
 
 ## Safety invariant
 
