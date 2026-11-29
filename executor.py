@@ -84,6 +84,11 @@ def _fingerprint(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())[:800]
 
 
+def _env_flag(name: str, default: str = "0") -> bool:
+    raw = str(os.getenv(name, default) or default).strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 def _limit_subprocess_resources():
     try:
         import resource
@@ -699,12 +704,18 @@ class Executor:
                 declared.append(required)
 
         if not declared:
-            # Beratende Evidenz im Live-Pfad (Masterplan Track B): die Entscheidung wird
-            # erzeugt und auditiert, blockiert aber nicht. Die Tool-Eligibility bleibt
-            # allein bei tool_policy. Opt-out: ISAAC_RWX_ADVISORY=0.
-            advisory = str(os.getenv("ISAAC_RWX_ADVISORY", "1")).strip().lower()
-            if advisory in {"0", "false", "no", "off"}:
+            # Zwei opt-in Modi am Tool-Boundary (Masterplan Track B):
+            # - Default: beratende Evidenz. Die Entscheidung wird erzeugt und auditiert,
+            #   blockiert aber nie; die Tool-Eligibility bleibt allein bei tool_policy.
+            # - ISAAC_RWX_ENFORCE=1: Durchsetzung. Ohne explizite execute-Policy auf
+            #   tool:<identifier> blockiert Implicit-Deny die Ausführung. Das ersetzt
+            #   tool_policy nicht, sondern kommt zusätzlich davor.
+            # - ISAAC_RWX_ADVISORY=0: beratende Evaluation abschalten (unabhängig davon
+            #   greift ISAAC_RWX_ENFORCE=1 weiterhin).
+            enforce = _env_flag("ISAAC_RWX_ENFORCE")
+            if not enforce and not _env_flag("ISAAC_RWX_ADVISORY", "1"):
                 return None
+            mode = "enforced" if enforce else "advisory"
             resource = f"tool:{identifier}"
             decision = evaluate_with_audit(
                 self._rwx_registry(),
@@ -712,23 +723,32 @@ class Executor:
                     resource=resource,
                     capability=Capability.EXECUTE,
                     principal="isaac-task",
-                    reason="advisory tool execution evaluation",
+                    reason=(
+                        "enforced tool execution evaluation"
+                        if enforce else "advisory tool execution evaluation"
+                    ),
                     task_id=task.id,
                 ),
             )
-            advisory_entry = task.decision_trace.add(
+            capability_entry = task.decision_trace.add(
                 TracePhase.GOVERNANCE,
                 "tool_execution_capability",
                 {
                     **decision.as_dict(),
                     "tool_identifier": identifier,
-                    "mode": "advisory",
+                    "mode": mode,
                     "declared": False,
                 },
             )
-            task.causal_refs["tool_capability_advisory_trace_event_id"] = advisory_entry.event_id
+            ref_prefix = "tool_capability" if enforce else "tool_capability_advisory"
+            task.causal_refs[f"{ref_prefix}_trace_event_id"] = capability_entry.event_id
             if decision.audit_event_id:
-                task.causal_refs["tool_capability_advisory_audit_event_id"] = decision.audit_event_id
+                task.causal_refs[f"{ref_prefix}_audit_event_id"] = decision.audit_event_id
+            if enforce and not decision.allowed:
+                return (
+                    f"R/W/X blockiert: execute auf {resource} "
+                    f"({decision.reason})"
+                )
             return None
 
         resource = f"tool:{identifier}"

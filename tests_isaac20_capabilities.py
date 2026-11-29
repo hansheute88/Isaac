@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import unittest
+from unittest.mock import patch
 
 from isaac_capabilities import (
     Capability,
@@ -61,6 +63,88 @@ class TestIsaac20CapabilityLiveEvidence(unittest.TestCase):
 
         self.assertIsNotNone(block)
         self.assertIn("R/W/X blockiert", block)
+
+
+class TestIsaac20CapabilityEnforcementOptIn(unittest.TestCase):
+    """Vorschlag 3: R/W/X-Durchsetzung im Live-Pfad ist opt-in (ISAAC_RWX_ENFORCE=1)."""
+
+    def _executor_and_task(self):
+        from executor import Executor, Task, TaskType
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = RWXRegistry()
+        task = Task(
+            id="rwx-enforce",
+            typ=TaskType.SEARCH,
+            prompt="Suche: Wetter Berlin",
+            beschreibung="opt-in enforcement",
+        )
+        return executor, task
+
+    def _tool_entries(self, task):
+        return [
+            entry for entry in task.decision_trace.entries
+            if entry.event == "tool_execution_capability"
+        ]
+
+    def test_enabled_enforcement_blocks_implicit_deny(self):
+        executor, task = self._executor_and_task()
+
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "1", "ISAAC_RWX_ADVISORY": "1"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search", "name": "web_search"}
+            )
+
+        self.assertIn("R/W/X blockiert", block)
+        entries = self._tool_entries(task)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].data["mode"], "enforced")
+        self.assertFalse(entries[0].data["declared"])
+        self.assertFalse(entries[0].data["allowed"])
+        self.assertIn("tool_capability_trace_event_id", task.causal_refs)
+
+    def test_enabled_enforcement_allows_explicit_execute_policy(self):
+        executor, task = self._executor_and_task()
+        executor.set_capability_policy(
+            RWXPolicy("tool:web_search", execute=True, source="owner-policy")
+        )
+
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "1", "ISAAC_RWX_ADVISORY": "1"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search", "name": "web_search"}
+            )
+
+        self.assertIsNone(block)
+        entries = self._tool_entries(task)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].data["mode"], "enforced")
+        self.assertTrue(entries[0].data["allowed"])
+        self.assertEqual(entries[0].data["policy_source"], "owner-policy")
+
+    def test_disabled_enforcement_stays_advisory(self):
+        executor, task = self._executor_and_task()
+
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "0", "ISAAC_RWX_ADVISORY": "1"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search", "name": "web_search"}
+            )
+
+        self.assertIsNone(block)
+        entries = self._tool_entries(task)
+        self.assertEqual(entries[0].data["mode"], "advisory")
+        self.assertIn("tool_capability_advisory_trace_event_id", task.causal_refs)
+
+    def test_advisory_opt_out_disables_evaluation_without_enforcement(self):
+        executor, task = self._executor_and_task()
+
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "0", "ISAAC_RWX_ADVISORY": "0"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search", "name": "web_search"}
+            )
+
+        self.assertIsNone(block)
+        self.assertEqual(self._tool_entries(task), [])
+        self.assertNotIn("tool_capability_advisory_trace_event_id", task.causal_refs)
 
 
 class TestIsaac20Capabilities(unittest.TestCase):
