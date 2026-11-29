@@ -21,12 +21,20 @@ import os
 import time
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
-from config import get_config
+from config import DATA_DIR, get_config
 from audit  import AuditLog
+from state_io import atomic_write_json, load_json_or_recover
 
 log = logging.getLogger("Isaac.Watchdog")
+
+# Eine Safety-Quarantäne darf nicht allein durch einen Prozess-Neustart verschwinden.
+# Sie wird deshalb unter data/ persistiert und beim Start wiederhergestellt.
+# Freigabe bleibt ausschließlich Sache von verify_quarantine().
+QUARANTINE_STATE_PATH = DATA_DIR / "guardrail_quarantine.json"
+QUARANTINE_STATE_VERSION = 1
 
 
 def _env_flag(name: str, default: str = "0") -> bool:
@@ -135,9 +143,12 @@ class ProviderBlacklist:
     BLACKLIST_MAX    = 3600.0 # Maximal 1 Stunde
     FEHLER_COOLDOWN  = 300.0  # 5 Min ohne Fehler → Rate sinkt
 
-    def __init__(self):
+    def __init__(self, *, quarantine_path=None):
+        # quarantine_path ist nur für Tests/isolierte Instanzen gedacht.
         self._stats: dict[str, ProviderStats] = {}
+        self._quarantine_path = Path(quarantine_path) if quarantine_path else QUARANTINE_STATE_PATH
         self._init_providers()
+        self._load_quarantine_state()
 
     def _init_providers(self):
         for name in get_config().providers:
@@ -189,6 +200,7 @@ class ProviderBlacklist:
         s.guardrail_quarantined_since = time.strftime("%Y-%m-%dT%H:%M:%S")
         s.blacklisted = True
         s.blacklist_bis = max(s.blacklist_bis, time.monotonic() + self.BLACKLIST_MAX)
+        self._save_quarantine_state()
         AuditLog.action("Watchdog", "provider_quarantine", provider, erfolg=False)
 
     def verify_quarantine(self, provider: str) -> bool:
@@ -201,8 +213,78 @@ class ProviderBlacklist:
         s.guardrail_quarantined_since = ""
         s.blacklisted = False
         s.blacklist_bis = 0.0
+        self._save_quarantine_state()
         AuditLog.action("Watchdog", "provider_quarantine_released", provider, erfolg=True)
         return True
+
+    # ── Quarantäne-Persistenz (überlebt Neustart) ─────────────────────────────
+    def _state_path(self) -> Path:
+        return getattr(self, "_quarantine_path", None) or QUARANTINE_STATE_PATH
+
+    def _save_quarantine_state(self) -> None:
+        """Persist the active safety quarantines (fail-safe, explicit warning on error)."""
+        providers = {
+            name: {
+                "reason": s.guardrail_reason,
+                "event_id": s.guardrail_event_id,
+                "quarantined_since": s.guardrail_quarantined_since,
+            }
+            for name, s in self._stats.items()
+            if s.guardrail_quarantined
+        }
+        payload = {
+            "version": QUARANTINE_STATE_VERSION,
+            "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "providers": providers,
+        }
+        try:
+            atomic_write_json(self._state_path(), payload)
+        except OSError as exc:
+            # Die Quarantäne bleibt im Prozess in Kraft; der Persistenz-Fehler wird
+            # nicht verschluckt, sondern als expliziter Warnzustand gemeldet.
+            log.warning(
+                "Guardrail-Quarantäne konnte nicht gespeichert werden (%s): %s",
+                self._state_path(), exc,
+            )
+
+    def _load_quarantine_state(self) -> None:
+        """Restore safety quarantines from disk. Never drops a quarantine on error."""
+        payload = load_json_or_recover(
+            self._state_path(),
+            fallback_factory=dict,
+            context="Guardrail-Quarantäne",
+        )
+        if not isinstance(payload, dict):
+            log.warning("Guardrail-Quarantäne ignoriert: unerwartetes Format")
+            return
+        providers = payload.get("providers")
+        if not isinstance(providers, dict):
+            return
+        restored: list[str] = []
+        for name, entry in providers.items():
+            if not isinstance(name, str) or not name.strip() or not isinstance(entry, dict):
+                continue
+            s = self._get(name.strip())
+            s.guardrail_quarantined = True
+            s.guardrail_reason = str(entry.get("reason") or "guardrail_quarantine")[:250]
+            s.guardrail_event_id = str(entry.get("event_id") or "")[:120]
+            s.guardrail_quarantined_since = str(entry.get("quarantined_since") or "")[:40]
+            # time.monotonic() ist prozesslokal: der gespeicherte Wert wäre nach dem
+            # Neustart bedeutungslos und könnte dauerhaft sperren. Als frisch setzen,
+            # damit der Recovery-Cooldown erneut greift statt nie zu enden.
+            s.guardrail_quarantined_at = time.monotonic()
+            s.blacklisted = True
+            s.blacklist_bis = time.monotonic() + self.BLACKLIST_MAX
+            restored.append(s.name)
+        if restored:
+            log.warning(
+                "Guardrail-Quarantäne nach Neustart wiederhergestellt: %s",
+                ", ".join(restored),
+            )
+            for provider in restored:
+                AuditLog.action(
+                    "Watchdog", "provider_quarantine_restored", provider, erfolg=False
+                )
 
     def is_quarantined(self, provider: str) -> bool:
         return self._get(provider).guardrail_quarantined

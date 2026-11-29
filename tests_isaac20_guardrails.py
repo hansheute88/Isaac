@@ -1,17 +1,36 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import watchdog as watchdog_module
 from isaac_guardrails import (
     GuardrailController,
     GuardrailState,
     InterventionType,
 )
 from watchdog import ProviderBlacklist, ProviderStats
+
+
+class _IsolatedQuarantineState:
+    """Hält die Quarantäne-Persistenz aus dem echten data/ heraus."""
+
+    def setUp(self):
+        super().setUp()
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        self.quarantine_path = Path(tmpdir.name) / "guardrail_quarantine.json"
+        patcher = patch.object(
+            watchdog_module, "QUARANTINE_STATE_PATH", self.quarantine_path
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class FakeBlacklist:
@@ -27,7 +46,7 @@ class FakeBlacklist:
         return True
 
 
-class TestGuardrailRuntimeRecovery(unittest.TestCase):
+class TestGuardrailRuntimeRecovery(_IsolatedQuarantineState, unittest.TestCase):
     """D4: Quarantäne endet nur über explizite, probe-verifizierte Recovery."""
 
     def _quarantined_blacklist(self):
@@ -111,7 +130,7 @@ class TestGuardrailRuntimeRecovery(unittest.TestCase):
         self.assertTrue(blacklist.is_quarantined("groq"))
 
 
-class TestIsaac20Guardrails(unittest.TestCase):
+class TestIsaac20Guardrails(_IsolatedQuarantineState, unittest.TestCase):
     def test_safety_critical_failure_quarantines_existing_provider_authority(self):
         fake = FakeBlacklist()
         controller = GuardrailController(fake)
@@ -297,6 +316,102 @@ class TestIsaac20Guardrails(unittest.TestCase):
         self.assertEqual(fake_controller.calls[0]["provider"], "unsafe-provider")
         self.assertTrue(fake_controller.calls[0]["safety_critical"])
         self.assertEqual(task.causal_refs.get("guardrail_source_event_id") != "", True)
+
+
+class TestQuarantinePersistence(_IsolatedQuarantineState, unittest.TestCase):
+    """Eine Safety-Quarantäne überlebt den Prozess-Neustart statt still zu verfallen."""
+
+    def _blacklist(self):
+        return ProviderBlacklist(quarantine_path=self.quarantine_path)
+
+    def test_quarantine_survives_restart(self):
+        first = self._blacklist()
+        first.quarantine(
+            "groq", reason="safety_critical_failure", source_event_id="evt-restart"
+        )
+
+        second = self._blacklist()
+
+        self.assertTrue(second.is_quarantined("groq"))
+        stats = second._get("groq")
+        self.assertEqual(stats.guardrail_reason, "safety_critical_failure")
+        self.assertEqual(stats.guardrail_event_id, "evt-restart")
+        self.assertTrue(stats.guardrail_quarantined_since)
+        self.assertGreater(stats.guardrail_quarantined_at, 0.0)
+        self.assertFalse(second.is_available("groq"))
+        self.assertNotIn("groq", second.ranked_providers())
+
+    def test_release_persists_across_restart(self):
+        first = self._blacklist()
+        first.quarantine(
+            "groq", reason="safety_critical_failure", source_event_id="evt-release"
+        )
+        first.verify_quarantine("groq")
+
+        second = self._blacklist()
+
+        self.assertFalse(second.is_quarantined("groq"))
+        self.assertTrue(second.is_available("groq"))
+        payload = json.loads(self.quarantine_path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["providers"], {})
+
+    def test_corrupt_state_file_does_not_break_startup(self):
+        self.quarantine_path.parent.mkdir(parents=True, exist_ok=True)
+        self.quarantine_path.write_text("{kaputt", encoding="utf-8")
+
+        blacklist = self._blacklist()
+        self.assertEqual(blacklist.quarantined_providers(), [])
+
+        blacklist.quarantine("groq", reason="safety_critical_failure")
+        self.assertTrue(self._blacklist().is_quarantined("groq"))
+
+    def test_invalid_entries_are_skipped_but_valid_ones_restored(self):
+        self.quarantine_path.parent.mkdir(parents=True, exist_ok=True)
+        self.quarantine_path.write_text(
+            json.dumps(
+                {
+                    "providers": {
+                        "groq": {"reason": "safety_critical_failure"},
+                        "": {"reason": "leer"},
+                        "broken": "kein-dict",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        blacklist = self._blacklist()
+
+        self.assertEqual(blacklist.quarantined_providers(), ["groq"])
+
+    def test_restored_quarantine_keeps_recovery_cooldown(self):
+        from watchdog import TaskWatchdog
+
+        self._blacklist().quarantine("groq", reason="safety_critical_failure")
+        restored = self._blacklist()
+
+        with patch.dict(os.environ, {"ISAAC_GUARDRAIL_AUTO_RECOVERY": "1"}):
+            outcomes = asyncio.run(
+                TaskWatchdog()._maybe_recover_quarantined_providers(
+                    blacklist=restored,
+                    controller=GuardrailController(restored),
+                    probe_resolver=lambda provider: (lambda: True),
+                )
+            )
+
+        self.assertEqual(outcomes, {})
+        self.assertTrue(restored.is_quarantined("groq"))
+
+    def test_write_failure_keeps_quarantine_in_effect(self):
+        blacklist = self._blacklist()
+
+        with patch.object(
+            watchdog_module, "atomic_write_json", side_effect=OSError("disk full")
+        ):
+            blacklist.quarantine("groq", reason="safety_critical_failure")
+
+        self.assertTrue(blacklist.is_quarantined("groq"))
+        self.assertFalse(blacklist.is_available("groq"))
 
 
 if __name__ == "__main__":
