@@ -108,6 +108,9 @@ bash scripts/install_research_watch_scheduler.sh --cron --install
 ```
 
 Der Installer ist idempotent (kein doppelter Eintrag) und ändert sonst nichts.
+Fehlt auf dem Host `crontab`, bricht `--cron --install` **vor** dem Aufruf ab und
+nennt den `--loop`-Fallback (`scripts/research_watch.py --loop --interval 1800`)
+statt eines rohen `crontab: command not found`.
 
 ### systemd (User-Timer, kein root)
 

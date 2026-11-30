@@ -40,10 +40,26 @@ print_cron() {
 # Isaac Research Watch — every 30 minutes (UTC/local per host crontab)
 # Log: $LOG
 $CRON_LINE
+# No cron daemon on this host? Use the runner's own loop instead:
+#   cd '$ROOT' && '$PY' scripts/research_watch.py --loop --interval 1800 --out research_digests >> '$LOG' 2>&1 &
+EOF
+}
+
+loop_fallback() {
+  cat >&2 <<EOF
+cron: 'crontab' not found — this host has no cron daemon, so nothing was installed.
+cron: run the same 30-minute cadence from the runner's own loop instead:
+cron:   cd '$ROOT' && '$PY' scripts/research_watch.py --loop --interval 1800 --out research_digests >> '$LOG' 2>&1 &
+cron: stop that background process with the PID your shell prints (or 'kill %1').
+cron: details: docs/RESEARCH_WATCH.md, section 4 "Pfad ohne GitHub (lokal, cron oder systemd)".
 EOF
 }
 
 install_cron() {
+  if ! command -v crontab >/dev/null 2>&1; then
+    loop_fallback
+    return 1
+  fi
   mkdir -p "$ROOT/data"
   local current
   current="$(crontab -l 2>/dev/null || true)"
