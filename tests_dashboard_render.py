@@ -1,0 +1,547 @@
+"""Dashboard-Render-Contract (Kategorie E — Demo/Simulation, keine Kernel-Logik).
+
+Prüft die Single-File-UI ohne Browser:
+
+1. HTML-Struktur (Tag-Balance) und keine externen Font-Requests
+2. Keine Mock-/Zufallsdaten-Marker im UI
+3. State-Key-Kontrakt gegen ``MonitorServer._build_state``
+4. Inline-JS-Syntax via ``node --check`` (übersprungen ohne node)
+5. Alle Ansichten rendern gegen echte State-Shapes (Node-Harness, übersprungen ohne node)
+
+Die Node-Teile überspringen sich selbst, wenn ``node`` fehlt; die Python-Teile
+laufen immer. Kein Netzwerkzugriff.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+os.environ.setdefault("ISAAC_DISABLE_VECTOR_MEMORY", "1")
+
+DASHBOARD = Path(__file__).parent / "dashboard.html"
+
+VOID_TAGS = {
+    "meta", "link", "br", "hr", "img", "input", "source", "area", "base",
+    "col", "embed", "param", "track", "wbr",
+    "circle", "line", "path", "rect", "stop", "use", "polygon", "polyline",
+}
+
+# Keys, die _build_state() tatsächlich liefert.
+STATE_KEYS = {
+    "ts", "paused", "memory", "executor", "logic", "audit", "providers", "tools",
+    "browser_catalog", "provider_configs", "settings", "gate", "running",
+    "directives", "open_questions", "regelwerk", "empathie", "watchdog",
+    "blacklist", "neural", "governance", "now", "goals", "missions",
+    "remote_smoke", "background",
+}
+
+NAVS = [
+    "cockpit", "tasks", "topology", "structure", "playground",
+    "providers", "tools", "neural", "governance", "signals", "settings",
+]
+
+
+def _html() -> str:
+    return DASHBOARD.read_text(encoding="utf-8")
+
+
+def _inline_script(html: str) -> str:
+    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+    if len(blocks) != 1:
+        raise AssertionError(f"erwarte genau 1 inline <script>, gefunden {len(blocks)}")
+    return blocks[0]
+
+
+def _node() -> str | None:
+    return shutil.which("node")
+
+
+class _Balance(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: list[tuple[str, tuple[int, int]]] = []
+        self.errors: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID_TAGS:
+            return
+        self.stack.append((tag, self.getpos()))
+
+    def handle_endtag(self, tag):
+        if tag in VOID_TAGS:
+            return
+        if not self.stack:
+            self.errors.append(f"zusaetzliches </{tag}> bei {self.getpos()}")
+            return
+        open_tag, pos = self.stack.pop()
+        if open_tag != tag:
+            self.errors.append(f"</{tag}> schliesst <{open_tag}> von {pos} bei {self.getpos()}")
+
+
+def _empty_state() -> dict:
+    return {
+        "ts": "00:00:00", "paused": False, "memory": {}, "executor": {}, "logic": {},
+        "audit": {}, "providers": [], "tools": [], "browser_catalog": [],
+        "provider_configs": [], "settings": {}, "gate": {}, "running": [],
+        "directives": [], "open_questions": [], "regelwerk": {}, "empathie": {},
+        "watchdog": {}, "blacklist": [], "neural": {}, "governance": {},
+        "goals": {}, "missions": {}, "remote_smoke": {}, "background": {},
+        "now": {
+            "headline": "Isaac wartet auf Steffen", "subline": "Bereit",
+            "pipeline_phase": "idle",
+            "phases": {p: {"status": "idle"} for p in (
+                "input", "classification", "retrieval", "strategy",
+                "task", "execution", "evaluation", "memory",
+            )},
+            "strategy": {}, "intent": "", "interaction_class": "",
+            "active_task_id": None, "provider": "ollama",
+            "goals_count": 0, "missions_count": 0, "last_tool": None,
+            "constitution": {"blocked": False}, "background": {},
+        },
+    }
+
+
+def _full_state() -> dict:
+    state = _empty_state()
+    state["now"] = {
+        "headline": "Task t_abc: Baue ein Dashboard",
+        "subline": "CODE · running · tools=on",
+        "pipeline_phase": "execution",
+        "phases": {
+            "input": {"status": "done"}, "classification": {"status": "done"},
+            "retrieval": {"status": "done"}, "strategy": {"status": "done"},
+            "task": {"status": "done"}, "execution": {"status": "active"},
+            "evaluation": {"status": "idle"}, "memory": {"status": "idle"},
+        },
+        "strategy": {"allow_tools": True, "allow_followup": True, "allow_provider_switch": False},
+        "intent": "CODE", "interaction_class": "technical",
+        "active_task_id": "t_abc123", "active_task_status": "running",
+        "active_task_type": "CODE", "provider": "groq",
+        "goals_count": 1, "missions_count": 1,
+        "last_tool": {"name": "repo_map", "ok": True, "ms": 42},
+        "goal_id": "g_1", "mission_id": "m_1",
+        "constitution": {"blocked": False},
+        "background": {"zyklen": 12, "remote_smoke": {"wake_count": 3}},
+    }
+    state["goals"] = {
+        "count": 1,
+        "active": [{"id": "g_1", "title": "Isaac 2.0", "priority": 9, "status": "active"}],
+        "next_motivation": {
+            "goal_id": "g_1", "goal_title": "Isaac 2.0",
+            "subgoal_title": "Dashboard", "score": 0.812,
+        },
+    }
+    state["missions"] = {
+        "count": 1,
+        "active": [{"id": "m_1", "title": "Dashboard fertigstellen", "kind": "coding",
+                    "status": "active", "steps_done": 3}],
+    }
+    state["tools"] = [
+        {"tool_id": "t1", "name": "search", "kind": "http", "active": True, "trust": 8},
+        {"tool_id": "t2", "name": "browser", "kind": "browser", "active": False, "trust": 5},
+    ]
+    state["provider_configs"] = [{"id": "groq", "enabled": True, "model": "llama-3.3-70b"}]
+    state["providers"] = [{"provider": "groq", "status": "available"}]
+    state["neural"] = {"activation": 0.72, "regions": {"cortex": 0.9, "memory": 0.4}}
+    state["governance"] = {"constitution_version": "1.4", "self_model_phase": "E2",
+                           "procedures_total": 12, "development_recent": 3}
+    state["directives"] = [{"id": "d1", "text": "Lokal bleiben", "priority": 10}]
+    state["open_questions"] = [{"id": "q1", "frage": "Welche Prioritaet?"}]
+    state["regelwerk"] = {"open_count": 1}
+    state["settings"] = {"owner_name": "Steffen", "browser_automation": False,
+                         "dashboard_port": 3004, "monitor_push_interval": 0.5,
+                         "ui_theme": "studio-dark"}
+    # Anomalie- und Latenzquellen
+    state["watchdog"] = {"running": 2, "restarts": 1, "hung_tasks": 1}
+    # Echte ProviderStats.to_dict()-Form (Zyklus 3 gegen die laufende Instanz verifiziert)
+    state["blacklist"] = [
+        {"name": "gemini", "erfolge": 10, "fehler": 3, "timeouts": 1, "fehlerquote": 0.25,
+         "blacklisted": False, "avg_latenz": 1.42, "score": 6.5, "verfuegbar": True,
+         "guardrail_quarantined": False, "guardrail_reason": "", "guardrail_quarantined_since": ""},
+        {"name": "ollama", "erfolge": 4, "fehler": 0, "timeouts": 0, "fehlerquote": 0.0,
+         "blacklisted": False, "avg_latenz": 0.31, "score": 10.0, "verfuegbar": True,
+         "guardrail_quarantined": False, "guardrail_reason": "", "guardrail_quarantined_since": ""},
+    ]
+    state["logic"] = {"total_evaluated": 5, "followups_generated": 2, "switches": 1,
+                      "decompositions": 0, "cfg": {"min_score": 0.6}}
+    state["audit"] = {"total_buffer": 12, "by_type": {"chat": 8, "tool": 4}}
+    return state
+
+
+def _tasks_fixture() -> dict:
+    return {
+        "t_abc123": {
+            "id": "t_abc123", "status": "running", "typ": "CODE",
+            "beschreibung": "Baue Dashboard", "erstellt": "2026-11-30T10:00:00",
+            "antwort_kurz": "laeuft", "dauer": 18.75, "provider": "groq",
+            "decision_trace": [
+                {"phase": "classification", "event": "ok", "data": {}},
+                {"phase": "retrieval", "event": "hits=3", "data": {
+                    "latency_ms": 12, "facts": 5, "procedures": 2,
+                    "open_questions": 1, "code_map_files": 0}},
+                {"phase": "selection", "event": "selected_candidate", "data": {
+                    "identifier": "repo_map", "name": "repo_map", "kind": "local"}},
+                {"phase": "execution", "event": "execution_started", "data": {
+                    "identifier": "repo_map", "name": "repo_map"}},
+                {"phase": "governance", "event": "tool_execution_capability", "data": {
+                    "allowed": True, "tool_identifier": "repo_map"}},
+                {"phase": "execution", "event": "execution_succeeded", "data": {
+                    "identifier": "repo_map", "name": "repo_map"}},
+                # Zyklus 6: vom Gate verweigert und ohne status_code beendet.
+                {"phase": "selection", "event": "selected_candidate", "data": {
+                    "identifier": "bridge_jules", "name": "jules", "kind": "bridge"}},
+                {"phase": "governance", "event": "tool_execution_capability", "data": {
+                    "allowed": False, "policy_source": "implicit-deny", "tool_identifier": "bridge_jules",
+                    "mode": "advisory", "declared": False, "reason": "capability denied by policy"}},
+                {"phase": "execution", "event": "execution_failed", "data": {
+                    "identifier": "bridge_jules", "name": "jules", "status_code": None,
+                    "error": "Jules disabled or JULES_API_KEY missing"}},
+                {"phase": "execution", "event": "model_call", "data": {
+                    "latency_ms": 830, "input_tokens": 120, "output_tokens": 240,
+                    "provider": "groq", "ok": True}},
+            ],
+        },
+        "t_def456": {
+            "id": "t_def456", "status": "failed", "typ": "chat",
+            "beschreibung": "Was ist 2+2?", "erstellt": "2026-11-30T10:05:00",
+            "fehler": "[RELAY] Alle Provider fehlgeschlagen.", "dauer": 0.03, "provider": "none",
+            "decision_trace": [
+                {"phase": "classification", "event": "classified", "data": {}},
+                {"phase": "retrieval", "event": "retrieved", "data": {
+                    "facts": 5, "procedures": 0, "open_questions": 0, "code_map_files": 0}},
+                {"phase": "strategy", "event": "strategy_selected", "data": {}},
+                {"phase": "execution", "event": "model_call_failed", "data": {
+                    "latency_ms": 1.75, "input_tokens": 1373, "output_tokens": 9,
+                    "provider": "none", "ok": False}},
+                {"phase": "learning", "event": "turn_complete", "data": {}},
+            ],
+        },
+    }
+
+
+HARNESS_JS = r"""
+const fs = require('fs');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const payload = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+
+function el() {
+  return {
+    textContent: '', innerHTML: '', value: '', hidden: false, className: '', dataset: {}, style: {},
+    scrollTop: 0, scrollHeight: 0, clientHeight: 0, readyState: 0,
+    classList: { toggle() {}, contains() { return false; }, add() {}, remove() {} },
+    addEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, focus() {},
+  };
+}
+const els = {};
+globalThis.document = {
+  getElementById: (id) => (els[id] = els[id] || el()),
+  querySelectorAll: () => [], createElement: () => el(), addEventListener() {},
+  documentElement: el(),
+  body: { classList: { toggle() {}, contains() { return false; }, add() {}, remove() {} } },
+};
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.location = { protocol: 'http:', host: '127.0.0.1:3004', hostname: '127.0.0.1' };
+globalThis.fetch = async () => ({ ok: false, status: 0, json: async () => ({}) });
+globalThis.WebSocket = function () { this.readyState = 0; };
+globalThis.window = {};
+globalThis.setInterval = () => 0;
+globalThis.AudioContext = function () {};
+globalThis.SpeechSynthesisUtterance = function () {};
+globalThis.requestAnimationFrame = () => 0;
+
+const block = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!block) { console.error('kein inline script'); process.exit(2); }
+const code = block[1] + '\nmodule.exports = { STATE, renderStage, handleWSMessage };';
+const mod = { exports: {} };
+new Function('module', 'exports', code)(mod, mod.exports);
+const api = mod.exports;
+
+const result = { views: {}, errors: [] };
+api.STATE.systemState = payload.state;
+api.STATE.tasks = payload.tasks;
+api.STATE.paused = !!payload.state.paused;
+api.STATE.lastStateAt = Date.now();
+api.STATE.liveLogs = [{ type: 'audit', text: 'task t_abc123 running', ts: '10:00:01' }];
+
+try {
+  api.handleWSMessage({ typ: 'state', state: payload.state });
+} catch (e) {
+  result.errors.push('handleWSMessage(state): ' + e.message);
+}
+
+for (const nav of payload.navs) {
+  api.STATE.nav = nav;
+  try {
+    api.renderStage();
+    result.views[nav] = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+  } catch (e) {
+    result.errors.push(nav + ': ' + e.message);
+    result.views[nav] = '';
+  }
+}
+
+// Regression: eintreffende Tasks müssen auch Cockpit/Signale neu rendern.
+api.STATE.nav = 'signals';
+api.STATE.tasks = {};
+try {
+  api.handleWSMessage({ typ: 'tasks', tasks: Object.values(payload.tasks) });
+  result.afterTasks = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+} catch (e) {
+  result.errors.push('tasks: ' + e.message);
+}
+
+for (const msg of [
+  { typ: 'task_update', task: { id: 't_x', status: 'done' } },
+  { typ: 'audit_event', entry: { text: 'x' } },
+  { typ: 'system', event: 'paused' },
+  { typ: 'ok', msg: 'gespeichert' },
+  { typ: 'fehler', msg: 'kaputt' },
+  { typ: 'chat_response', text: 'Hallo' },
+]) {
+  try { api.handleWSMessage(msg); } catch (e) { result.errors.push(msg.typ + ': ' + e.message); }
+}
+
+process.stdout.write(JSON.stringify(result));
+"""
+
+
+class TestDashboardStructure(unittest.TestCase):
+    def test_tag_balance(self):
+        parser = _Balance()
+        parser.feed(_html())
+        self.assertEqual(parser.errors, [])
+        self.assertEqual(parser.stack, [], f"nicht geschlossen: {parser.stack[:3]}")
+
+    def test_no_external_font_requests(self):
+        html = _html()
+        self.assertNotIn("fonts.googleapis.com", html)
+        self.assertNotIn("fonts.gstatic.com", html)
+        self.assertNotIn("cdnjs.cloudflare.com", html)
+        self.assertIn("@font-face", html)
+        # lokale Dateien müssen auch existieren
+        for match in re.findall(r"url\((assets/fonts/[^)]+)\)", html):
+            self.assertTrue((Path(__file__).parent / match).is_file(), f"fehlt: {match}")
+
+    def test_no_mock_data_markers(self):
+        script = _inline_script(_html())
+        for marker in ("Math.random", "THREE", "Dynamic tool registered", "main-662"):
+            self.assertNotIn(marker, script, f"Mock-Marker im UI: {marker}")
+
+    def test_state_key_contract(self):
+        used = set(re.findall(r"STATE\.systemState\.([a-z_]+)", _html()))
+        self.assertTrue(used, "keine State-Zugriffe gefunden")
+        self.assertEqual(sorted(used - STATE_KEYS), [], "UI liest Keys, die _build_state nicht liefert")
+
+
+CSS_THEME_RE = re.compile(r'(?::root,\s*)?html\[data-theme="([a-z0-9-]+)"\]\s*\{(.*?)\}', re.S)
+
+# WCAG-2.1-Kontrakt des Farbsystems. Wird für JEDES Theme gerechnet, nicht behauptet.
+CONTRAST_CONTRACT = [
+    ("--text-main", "--bg-app", 7.0),
+    ("--text-main", "--bg-panel", 7.0),
+    ("--text-main", "--bg-card", 7.0),
+    ("--text-muted", "--bg-panel", 4.5),
+    ("--text-muted", "--bg-card", 4.5),
+    ("--text-dim", "--bg-panel", 3.0),
+    ("--text-dim", "--bg-card", 3.0),
+    ("--accent-cyan", "--bg-card", 4.5),
+    ("--accent-amber", "--bg-card", 4.5),
+    ("--accent-emerald", "--bg-card", 4.5),
+    ("--accent-rose", "--bg-card", 4.5),
+]
+
+
+def _theme_tokens() -> dict:
+    themes: dict[str, dict[str, str]] = {}
+    for name, body in CSS_THEME_RE.findall(_html()):
+        themes[name] = {"--" + token: value
+                        for token, value in re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", body)}
+    return themes
+
+
+def _luminance(hex_value: str) -> float:
+    raw = hex_value.lstrip("#")
+    channels = [int(raw[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _ratio(fg: str, bg: str) -> float:
+    a, b = _luminance(fg), _luminance(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+class TestThemeContrast(unittest.TestCase):
+    """Jedes Theme muss den WCAG-Kontrakt rechnerisch erfüllen."""
+
+    def test_all_themes_meet_wcag_contract(self):
+        themes = _theme_tokens()
+        self.assertGreaterEqual(len(themes), 4, f"erwarte >= 4 Themes, gefunden {sorted(themes)}")
+        self.assertIn("studio-light", themes, "Light-Theme fehlt")
+
+        problems = []
+        for name, tokens in sorted(themes.items()):
+            for fg, bg, minimum in CONTRAST_CONTRACT:
+                if fg not in tokens or bg not in tokens:
+                    problems.append(f"{name}: Token {fg}/{bg} fehlt")
+                    continue
+                ratio = _ratio(tokens[fg], tokens[bg])
+                if ratio < minimum:
+                    problems.append(f"{name}: {fg} auf {bg} = {ratio:.2f}:1 < {minimum}:1")
+        self.assertEqual(problems, [], "WCAG-Kontrakt verletzt:\n" + "\n".join(problems))
+
+    def test_light_theme_selectable(self):
+        self.assertIn('<option value="studio-light">', _html(), "Light-Theme nicht auswählbar")
+        self.assertIn('html[data-theme="studio-light"]', _html(), "Light-Theme-CSS fehlt")
+
+    def test_contrast_math_matches_reference(self):
+        # Referenzwerte aus WCAG 2.1 (Schwarz/Weiß = 21:1, gleiche Farbe = 1:1)
+        self.assertAlmostEqual(_ratio("#000000", "#ffffff"), 21.0, places=2)
+        self.assertAlmostEqual(_ratio("#ffffff", "#ffffff"), 1.0, places=2)
+
+
+class TestDashboardRender(unittest.TestCase):
+    def test_inline_js_syntax(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+        with tempfile.TemporaryDirectory() as tmp:
+            js = Path(tmp) / "dashboard.js"
+            js.write_text(_inline_script(_html()), encoding="utf-8")
+            proc = subprocess.run([node, "--check", str(js)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_all_views_render_without_placeholders(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(HARNESS_JS, encoding="utf-8")
+            banned = ("undefined", "NaN", "[object Object]")
+            ran = 0
+            for label, state in (("empty", _empty_state()), ("full", _full_state())):
+                payload = Path(tmp) / f"payload_{label}.json"
+                payload.write_text(json.dumps({
+                    "state": state, "tasks": _tasks_fixture(), "navs": NAVS,
+                }), encoding="utf-8")
+                proc = subprocess.run(
+                    [node, str(harness), str(DASHBOARD), str(payload)],
+                    capture_output=True, text=True, timeout=120,
+                )
+                self.assertEqual(proc.returncode, 0, f"harness {label}: {proc.stderr[:800]}")
+                data = json.loads(proc.stdout)
+                self.assertEqual(data["errors"], [], f"Render-Fehler ({label})")
+                for nav in NAVS:
+                    html = data["views"].get(nav, "")
+                    self.assertTrue(html.strip(), f"Ansicht {nav} rendert leer ({label})")
+                    for bad in banned:
+                        self.assertNotIn(bad, html, f"{nav}/{label} enthaelt {bad}")
+                ran += 1
+
+            self.assertEqual(ran, 2)
+
+            # Latenz muss aus echten Trace-Feldern (latency_ms) kommen
+            payload = Path(tmp) / "payload_signals.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["signals"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            signals_data = json.loads(proc.stdout)
+            signals = signals_data["views"]["signals"]
+            self.assertIn("fehlgeschlagen", signals_data.get("afterTasks", ""),
+                          "Tasks-Nachricht rendert die Signale-Ansicht nicht neu")
+            self.assertIn("p50 / p95", signals, "Latenz-Panel nutzt latency_ms nicht")
+            self.assertIn("· n=2", signals, "Stichprobengröße fehlt")
+            self.assertIn("830", signals, "Latenz-Wert aus dem Trace fehlt")
+            # Anomalie aus watchdog.hung_tasks muss sichtbar sein (echter Signaltext).
+            self.assertIn("ohne Fortschritt", signals, "Anomalie aus hung_tasks nicht sichtbar")
+            self.assertIn("Neustart(s)", signals, "Restart-Anomalie nicht sichtbar")
+            self.assertIn("gemini", signals, "Provider-Anomalie nicht sichtbar")
+            self.assertIn("Fehler", signals, "Provider-Fehlertext fehlt")
+            self.assertIn("fehlgeschlagen", signals, "Fehlgeschlagene Tasks nicht als Signal sichtbar")
+            # Zyklus 3: Provider-Latenz und Recall-Herkunft aus echten Feldern
+            self.assertIn("1.42s", signals, "Provider-avg_latenz nicht angezeigt")
+            self.assertIn("Retrieval-Herkunft", signals, "Recall-Herkunft fehlt")
+            self.assertIn("Fakten", signals, "Recall-Zähler fehlt")
+            # Zyklus 6: Policy-Verweigerungen als eigenes Signal
+            self.assertIn("Policy-Gate", signals, "Policy-Karte fehlt")
+            self.assertIn("implicit-deny", signals, "Policy-Quelle aus dem Trace fehlt")
+            self.assertIn("Verweigerungsquote", signals, "Verweigerungsquote fehlt")
+            self.assertIn("verweigert", signals, "Verweigerungs-Zähler fehlt")
+            # Zyklus 7: Verweigerungs-Verlauf als Sparkline je Lauf
+            self.assertIn("Verweigerungs-Verlauf", signals, "Verweigerungs-Verlauf fehlt")
+            self.assertIn("Läufe mit Gate", signals, "Lauf-Zähler des Verlaufs fehlt")
+            self.assertIn("spark-bar", signals, "Sparkline-Balken fehlen")
+            self.assertIn("Spitze", signals, "Spitzenwert des Verlaufs fehlt")
+            # Kopfzeile mit zwei Badges muss umbrechen dürfen (bei 390 px sonst Überlauf).
+            self.assertIn('<h3 class="wrap">Verweigerungs-Verlauf', signals, "Kopfzeile ohne Umbruch-Klasse")
+
+            # Trace-Vergleich zweier echter Tasks (Tasks-Ansicht)
+            payload = Path(tmp) / "payload_diff.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["tasks"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            tasks_view = json.loads(proc.stdout)["views"]["tasks"]
+            self.assertIn("Trace-Vergleich", tasks_view, "Trace-Vergleich fehlt")
+            self.assertIn("retrieval", tasks_view, "Phasen-Vergleich fehlt")
+            self.assertIn("Δ", tasks_view, "Delta-Spalte fehlt")
+            # Zyklus 5: Tool-Kette je Task im Vergleich
+            self.assertIn("Tool-Kette A", tasks_view, "Tool-Kette fehlt")
+            self.assertIn("repo_map", tasks_view, "Tool-Name aus dem Trace fehlt")
+            self.assertIn("nur in A", tasks_view, "Werkzeug-Differenz fehlt")
+            # Zyklus 6: Prüfsumme je Task, unklarer Ausgang im Detail
+            self.assertIn("Trace-Prüfsumme", tasks_view, "Trace-Prüfsumme fehlt")
+            self.assertIn("unklar → Mensch", tasks_view, "Unklarer Ausgang nicht markiert")
+            self.assertIn("ohne status_code", tasks_view, "Fehlender status_code nicht benannt")
+            self.assertIn("Prüfsumme A", tasks_view, "Prüfsummen-Vergleich im Diff fehlt")
+            # Zyklus 7: Prüfsumme als Kette mit benanntem Divergenzpunkt
+            self.assertIn("Prüfsumme als Kette", tasks_view, "Ketten-Prüfsumme fehlt")
+            self.assertIn("Glieder", tasks_view, "Glieder-Zähler fehlt")
+            self.assertIn("Kette A", tasks_view, "Ketten-Vergleich im Diff fehlt")
+            self.assertIn("gemeinsames Präfix", tasks_view, "Präfix-Vergleich fehlt")
+            self.assertIn("trennt sich bei Schritt 1", tasks_view, "Divergenzpunkt nicht benannt")
+            self.assertIn("chain-link", tasks_view, "Kettenglieder nicht gerendert")
+
+            # Zyklus 4: Latenz je Lauf aus echten Trace-Feldern + Task-Dauer
+            self.assertIn("Latenz je Lauf", signals, "Latenz-Verlauf fehlt")
+            self.assertIn("Modellaufrufe", signals, "Modellaufruf-Zähler fehlt")
+            self.assertIn("p50 ", signals, "p50 aus latency_ms fehlt")
+            self.assertIn("830", signals, "Modellaufruf-Dauer aus dem Trace fehlt")
+            self.assertIn("Task-Dauer je Lauf", signals, "Task-Dauer-Verlauf fehlt")
+
+            # Zyklus 4: Kontrast-Panel rendert (im Harness ohne Layout als Hinweis)
+            payload = Path(tmp) / "payload_settings.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["settings"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            settings_view = json.loads(proc.stdout)["views"]["settings"]
+            self.assertIn("Kontrast (WCAG 2.1)", settings_view, "Kontrast-Panel fehlt")
+            self.assertIn("WCAG", settings_view, "WCAG-Hinweis fehlt")
+
+
+if __name__ == "__main__":
+    unittest.main()

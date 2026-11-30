@@ -568,11 +568,23 @@ class IsaacConfig:
             "free_only_providers": bool(self.free_only_providers),
             "multi_tool_mode": bool(self.multi_tool_mode),
             "style_mode": self.style_mode,
+            # Additiv (Zyklus 5): serverseitige Theme-Präferenz der Dashboard-UI.
+            "ui_theme": str(getattr(self, "ui_theme", "studio-dark")),
         }
 
     def update_runtime_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         changed: list[str] = []
         for key, value in (patch or {}).items():
+            if key == "ui_theme":
+                # Nur bekannte Themes; alles andere wird still verworfen wie bei
+                # style_mode/filesystem_access_tier (kein Verhaltenswechsel).
+                theme = str(value or "").strip().lower()
+                if theme not in {"studio-dark", "tactile-amber", "cyber-emerald", "studio-light"}:
+                    continue
+                if getattr(self, "ui_theme", "studio-dark") != theme:
+                    self.ui_theme = theme
+                    changed.append(key)
+                continue
             if not hasattr(self, key):
                 continue
             current = getattr(self, key)

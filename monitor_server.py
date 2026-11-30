@@ -393,6 +393,7 @@ class MonitorServer:
             "auto_provision_all_providers": bool(getattr(self.cfg, "auto_provision_all_providers", True)),
             "free_only_providers": bool(getattr(self.cfg, "free_only_providers", False)),
             "multi_tool_mode": bool(getattr(self.cfg, "multi_tool_mode", False)),
+            "ui_theme": str(getattr(self.cfg, "ui_theme", "studio-dark")),
         }
 
         now_snap: dict = {}
@@ -1103,6 +1104,13 @@ class DashboardHTTPServer:
                 })
 
             app = web.Application()
+            # Statische Assets (lokale Schriften fuer das Dashboard).
+            # Rein additiv: keine Routing-, Kernel- oder Persistenzaenderung.
+            _assets_dir = Path(__file__).parent / "assets"
+            if _assets_dir.is_dir():
+                import mimetypes as _mimetypes
+                _mimetypes.add_type("font/woff2", ".woff2")
+                app.router.add_static("/assets", _assets_dir, show_index=False, follow_symlinks=False)
             app.router.add_get("/", serve)
             app.router.add_get("/monitor_config", monitor_config)
             app.router.add_get("/api/tools", list_tools)
