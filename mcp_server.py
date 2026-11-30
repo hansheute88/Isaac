@@ -11,7 +11,7 @@ from flask import Blueprint, jsonify, request
 
 from audit import AuditLog
 from config import Level
-from isaac_mcp import get_isaac_mcp_service
+from isaac_mcp import PAUSED_REASON, get_isaac_mcp_service
 from mcp_jsonrpc import get_jsonrpc_handler
 
 mcp_api = Blueprint("mcp_api", __name__, url_prefix="/api/mcp")
@@ -49,8 +49,14 @@ def _mcp_guard():
         return jsonify({"jsonrpc":"2.0","id":None,"error":{"code":-32000,"message":"Invalid Origin"}}),403
     ok,reason=service.authenticate_http(request.headers,request.remote_addr)
     if not ok:
-        AuditLog.action("MCP","authentication_failed","invalid_or_missing_credentials",erfolg=False)
-        return jsonify({"ok":False,"error":reason}),401
+        paused = reason == PAUSED_REASON
+        AuditLog.action(
+            "MCP",
+            "authentication_blocked" if paused else "authentication_failed",
+            "isaac_paused" if paused else "invalid_or_missing_credentials",
+            erfolg=False,
+        )
+        return jsonify({"ok":False,"error":reason}),423 if paused else 401
 
 
 @mcp_api.get("/")
@@ -95,9 +101,11 @@ def streamable_http():
         return jsonify({"jsonrpc":"2.0","id":payload.get("id"),
                         "error":{"code":-32000,"message":"HeaderMismatch: protocol version"}}),400
 
-    result=get_jsonrpc_handler(_registry(),service=_service(),
+    service=_service()
+    result=get_jsonrpc_handler(_registry(),service=service,
                                caller="MCP-STREAMABLE-HTTP",caller_level=Level.TASK,
-                               trusted_internal=False).handle_payload(payload)
+                               trusted_internal=False,
+                               owner_path=service.is_loopback(request.remote_addr)).handle_payload(payload)
     if result is None:
         return "",202
     response=jsonify(result)
@@ -110,8 +118,10 @@ def jsonrpc():
     payload=request.get_json(silent=True)
     if payload is None:
         return jsonify({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Parse error"}}),400
-    result=get_jsonrpc_handler(_registry(),service=_service(),caller="MCP-HTTP",
-                               caller_level=Level.TASK,trusted_internal=False).handle_payload(payload)
+    service=_service()
+    result=get_jsonrpc_handler(_registry(),service=service,caller="MCP-HTTP",
+                               caller_level=Level.TASK,trusted_internal=False,
+                               owner_path=service.is_loopback(request.remote_addr)).handle_payload(payload)
     return jsonify(result),200
 
 
@@ -152,14 +162,17 @@ def tools():
 @mcp_api.post("/tools/invoke")
 def invoke_tool():
     data=request.get_json(silent=True) or {}
-    result=_service().invoke((data.get("name") or "").strip(),dict(data.get("arguments") or {}),
-                             caller="MCP-HTTP",caller_level=Level.TASK,trusted_internal=False)
+    service=_service()
+    result=service.invoke((data.get("name") or "").strip(),dict(data.get("arguments") or {}),
+                          caller="MCP-HTTP",caller_level=Level.TASK,trusted_internal=False,
+                          owner_path=service.is_loopback(request.remote_addr))
     return jsonify(result),(200 if result.get("ok") else 400)
 
 
 def run_stdio_transport() -> int:
     handler=get_jsonrpc_handler(_registry(),service=_service(),caller="MCP-STDIO",
-                                caller_level=Level.TASK,trusted_internal=False)
+                                caller_level=Level.TASK,trusted_internal=False,
+                                owner_path=True)
     for line in sys.stdin:
         line=line.strip()
         if not line: continue

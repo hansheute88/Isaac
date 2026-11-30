@@ -558,7 +558,10 @@ class Executor:
             required_capabilities = list(required_capabilities or []),
         )
         self._tasks[task.id] = task
-        created_audit = AuditLog.task(task.id, "created", task.beschreibung[:100])
+        created_audit = AuditLog.task(
+            task.id, "created", task.beschreibung[:100],
+            run_id=task.id, producer="executor",
+        )
         if created_audit:
             task.causal_refs["task_created_audit_event_id"] = created_audit.get("event_id", "")
         return task
@@ -1121,7 +1124,17 @@ class Executor:
             task.used_tools.append(tool_note)
             task.used_tools = task.used_tools[-12:]
             task.log(f"Tool genutzt: {name}")
-            audit_action = AuditLog.action("Executor", "tool_used", f"task={task.id} tool={name}", Level.ISAAC)
+            previous_action_id = task.causal_refs.get("last_action_audit_event_id", "")
+            audit_action = AuditLog.action(
+                "Executor",
+                "tool_used",
+                f"task={task.id} tool={name}",
+                Level.ISAAC,
+                task_id=task.id,
+                run_id=task.id,
+                caused_by_event_id=previous_action_id,
+                producer="executor",
+            )
             if audit_action:
                 task.causal_refs["last_action_audit_event_id"] = audit_action.get("event_id", "")
             context_blocks.append(self._tool_context_block(name, kind, via, result))
@@ -1436,7 +1449,10 @@ class Executor:
             "done" if task.status == TaskStatus.DONE else "failed",
             f"score={task.score.total:.1f} iter={task.iteration+1}" if task.score else f"iter={task.iteration+1}",
             score=task.score.total if task.score else 0.0,
-            iteration=task.iteration
+            iteration=task.iteration,
+            run_id=task.id,
+            caused_by_event_id=task.causal_refs.get("last_action_audit_event_id", ""),
+            producer="executor",
         )
 
     # ── Search-Task ───────────────────────────────────────────────────────────
