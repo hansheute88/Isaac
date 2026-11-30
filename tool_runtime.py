@@ -128,7 +128,12 @@ def _build_tool_url(tool_row: dict, prompt: str) -> str:
     qp = tool_row.get("query_param")
     if qp is None or str(qp).strip() == "":
         return url
-    return _append_query(url, str(qp), q or prompt)
+    value = q or prompt
+    # Provider-specific query shapes, e.g. arXiv needs `all:<terms>`.
+    query_format = str(meta.get("query_format") or "").strip()
+    if query_format:
+        value = query_format.replace("{query}", value)
+    return _append_query(url, str(qp), value)
 
 
 def _url_with_query_auth(url: str, tool: dict) -> str:
