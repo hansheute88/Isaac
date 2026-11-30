@@ -7,6 +7,8 @@ os.environ["ISAAC_PRIVILEGE_MODE"] = "user"
 
 import asyncio
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +38,18 @@ from hermes_compat import (
 )
 from mcp_registry import MCPRegistry
 from security_policy import ConfirmationPolicy
+
+
+def _isolated_confirmation_queue(testcase: unittest.TestCase, name: str = "confirmation_queue.json") -> Path:
+    """Queue-Datei in einem eigenen Verzeichnis pro Test.
+
+    Ein festes ``/tmp``-File teilte sich die Queue zwischen parallelen
+    Arbeitskopien und fremden Nutzern; ``_save()`` scheiterte dann mit
+    ``PermissionError`` und die Suite war umgebungsabhängig rot.
+    """
+    tmp_dir = tempfile.mkdtemp(prefix="isaac_confirm_queue_")
+    testcase.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
+    return Path(tmp_dir) / name
 
 
 class TestRwxCapabilityContract(unittest.TestCase):
@@ -1504,7 +1518,7 @@ class TestCriticalBugs(unittest.TestCase):
 
 class TestHermesCompatibilityLayer(unittest.TestCase):
     def setUp(self):
-        self.policy = ConfirmationPolicy(path=Path('/tmp/isaac_test_confirmation_queue.json'))
+        self.policy = ConfirmationPolicy(path=_isolated_confirmation_queue(self))
         self.policy._queue = []
         self.adapter = HermesCompatibilityAdapter(confirmation_policy=self.policy)
 
@@ -1975,7 +1989,7 @@ class TestConstitutionOwnerOverride(unittest.TestCase):
         from privilege import PrivCtx
         from config import Level
 
-        policy = ConfirmationPolicy(path=Path("/tmp/isaac_test_confirm_queue.json"))
+        policy = ConfirmationPolicy(path=_isolated_confirmation_queue(self))
         ctx = PrivCtx(caller="Executor", level=Level.ISAAC, r_trace="test trace long enough")
         with patch("security_policy.is_owner_equivalent_mode", return_value=True):
             verdict = policy.analyze("system_command", ctx, {"risk": "high", "outside_effect": True})
