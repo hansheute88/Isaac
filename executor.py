@@ -58,6 +58,7 @@ from isaac_capabilities import (
     CapabilityRequest,
     RWXPolicy,
     RWXRegistry,
+    build_persistent_registry,
     evaluate_with_audit,
 )
 from tool_policy import (
@@ -421,7 +422,7 @@ class Executor:
         self.logic      = get_logic()
         self.relay      = get_relay()
         self.gate       = get_gate()
-        self.rwx_registry = RWXRegistry()
+        self.rwx_registry = build_persistent_registry()
         self._watchdog  = None   # lazy
         self._dispatcher= None   # lazy
         self._search    = None   # lazy
@@ -695,13 +696,30 @@ class Executor:
         if not identifier:
             return "R/W/X tool resource fehlt"
 
-        declared = []
+        declared: list[dict] = []
         for required in getattr(task, "required_capabilities", []) or []:
-            if not isinstance(required, dict):
-                continue
-            resource = str(required.get("resource") or "").strip()
-            if resource.startswith("tool:"):
-                declared.append(required)
+            entry: Optional[dict] = None
+            if isinstance(required, dict):
+                resource = str(required.get("resource") or "").strip()
+                if resource.startswith("tool:"):
+                    entry = required
+            else:
+                # Die String-Form "capability:resource" muss denselben
+                # execute-Check am Tool-Boundary auslösen wie die Dict-Form.
+                # Sonst gilt die Task als "nicht deklariert" und der Aufruf
+                # rutscht in den beratenden Pfad statt zu blockieren.
+                raw = str(required or "").strip()
+                if ":" in raw:
+                    capability, resource = raw.split(":", 1)
+                    resource = resource.strip()
+                    if resource.startswith("tool:"):
+                        entry = {
+                            "resource": resource,
+                            "capability": capability.strip(),
+                            "reason": "task-declared capability",
+                        }
+            if entry:
+                declared.append(entry)
 
         if not declared:
             # Zwei opt-in Modi am Tool-Boundary (Masterplan Track B):

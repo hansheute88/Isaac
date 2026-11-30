@@ -38,7 +38,14 @@ if os.getenv("VERCEL"):
     WORKSPACE = RUNTIME_DIR / "workspace"
 else:
     RUNTIME_DIR = BASE_DIR
-    DATA_DIR = BASE_DIR / "data"
+    # Opt-in override für isolierte Läufe (Eval-Harness, Tests):
+    # ISAAC_DATA_DIR=/tmp/isaac-eval hält Laufzeit-State aus dem Repo.
+    _data_dir_override = (os.getenv("ISAAC_DATA_DIR") or "").strip()
+    DATA_DIR = (
+        Path(_data_dir_override).expanduser()
+        if _data_dir_override
+        else BASE_DIR / "data"
+    )
     LOG_DIR = BASE_DIR / "logs"
     WORKSPACE = BASE_DIR / "workspace"
 DB_PATH = DATA_DIR / "isaac.db"

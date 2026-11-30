@@ -179,6 +179,32 @@ def probe_provider(probe: Probe, *, timeout: float = DEFAULT_TIMEOUT_S) -> dict[
     }
 
 
+def probe_url(
+    url: str,
+    headers: dict[str, str] | None = None,
+    *,
+    timeout: float = DEFAULT_TIMEOUT_S,
+) -> dict[str, Any]:
+    """Reachability check against an explicit endpoint/credential pair.
+
+    Used when the caller already resolved the exact runtime configuration
+    (see ``watchdog._default_probe_resolver``) instead of environment defaults.
+    """
+    started = time.monotonic()
+    status, body, error = _http_get(url, headers or {}, timeout)
+    ms = round((time.monotonic() - started) * 1000, 1)
+    if error:
+        verdict, detail = UNREACHABLE, error
+    else:
+        verdict, detail = _classify(status, body)
+    return {
+        "status": verdict,
+        "http_status": status or None,
+        "detail": detail,
+        "ms": ms,
+    }
+
+
 def _format_only(name: str, env_keys: tuple[str, ...], rule: str) -> dict[str, Any]:
     env_key, value = _first_env(env_keys)
     label = name.capitalize()

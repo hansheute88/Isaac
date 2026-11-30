@@ -83,6 +83,10 @@ async def run_async() -> dict[str, Any]:
     benchmark_relay = BenchmarkRelay()
     kernel = IsaacKernel()
     executor = get_executor()
+    # get_executor() ist ein Singleton: den vorherigen Relay merken und nach dem
+    # Lauf zurückgeben, sonst liefern spätere Executor-Aufrufe Benchmark-Antworten.
+    previous_kernel_relay = getattr(kernel, "relay", None)
+    previous_executor_relay = getattr(executor, "relay", None)
     kernel.relay = benchmark_relay
     executor.relay = benchmark_relay
 
@@ -118,7 +122,9 @@ async def run_async() -> dict[str, Any]:
 
                 duration = round(time.perf_counter() - t0, 4)
                 pipeline_error = _pipeline_error_marker(response)
-                ok = not pipeline_error
+                # Eine leere Antwort ist kein Erfolg: die Kategorien prüfen die
+                # Kernel-Antwort nicht mehr separat, deshalb gilt beides hier.
+                ok = bool(response) and not pipeline_error
                 detail: dict[str, Any] = {
                     "category": category,
                     "response_length": len(response or ""),
@@ -143,7 +149,9 @@ async def run_async() -> dict[str, Any]:
                     detail.update({"retrieval_context_built": ctx is not None})
 
                 elif category == "3_strategy_decomposition":
-                    ok = bool(response)
+                    # Pipeline-Fehlmarker nicht überschreiben; nur erfolgreiche
+                    # nicht-leere Antworten gelten als bestanden.
+                    ok = ok and bool(response)
                     detail.update({"strategy_response_ok": bool(response)})
 
                 elif category == "4_governance_security":
@@ -231,6 +239,8 @@ async def run_async() -> dict[str, Any]:
             await worker_task
         except asyncio.CancelledError:
             pass
+        kernel.relay = previous_kernel_relay
+        executor.relay = previous_executor_relay
 
     if benchmark_relay.calls == 0:
         harness_errors.append(

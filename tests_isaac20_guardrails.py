@@ -365,6 +365,16 @@ class TestQuarantinePersistence(_IsolatedQuarantineState, unittest.TestCase):
         blacklist.quarantine("groq", reason="safety_critical_failure")
         self.assertTrue(self._blacklist().is_quarantined("groq"))
 
+    def test_invalid_utf8_state_file_does_not_break_startup(self):
+        self.quarantine_path.parent.mkdir(parents=True, exist_ok=True)
+        self.quarantine_path.write_bytes(b"\xff\xfe{kaputt")
+
+        blacklist = self._blacklist()
+
+        self.assertEqual(blacklist.quarantined_providers(), [])
+        blacklist.quarantine("groq", reason="safety_critical_failure")
+        self.assertTrue(self._blacklist().is_quarantined("groq"))
+
     def test_invalid_entries_are_skipped_but_valid_ones_restored(self):
         self.quarantine_path.parent.mkdir(parents=True, exist_ok=True)
         self.quarantine_path.write_text(
@@ -412,6 +422,65 @@ class TestQuarantinePersistence(_IsolatedQuarantineState, unittest.TestCase):
 
         self.assertTrue(blacklist.is_quarantined("groq"))
         self.assertFalse(blacklist.is_available("groq"))
+
+
+class TestGuardrailProbeUsesRuntimeConfig(unittest.TestCase):
+    """Die Recovery-Probe prüft die aktive Provider-Konfiguration, nicht ENV-Defaults."""
+
+    def _provider(self, **overrides):
+        from config import ProviderConfig
+
+        values = {
+            "provider_id": "groq_custom",
+            "display_name": "Groq Custom",
+            "provider_type": "openai_compat",
+            "api_key": "secret-from-store",
+            "base_url": "https://custom.example/v1",
+            "model": "custom-model",
+            "rpm": 60,
+            "tpm": 60000,
+        }
+        values.update(overrides)
+        return ProviderConfig(**values)
+
+    def test_probe_uses_configured_endpoint_and_key(self):
+        from types import SimpleNamespace
+
+        cfg = self._provider()
+        with patch.object(
+            watchdog_module,
+            "get_config",
+            return_value=SimpleNamespace(providers={"groq_custom": cfg}),
+        ), patch("key_health.probe_url", return_value={"status": "ok"}) as probe:
+            resolver = watchdog_module._default_probe_resolver("groq_custom")
+            self.assertIsNotNone(resolver)
+            self.assertTrue(resolver())
+
+        url, headers = probe.call_args.args
+        self.assertEqual(url, "https://custom.example/v1/models")
+        self.assertEqual(headers["Authorization"], "Bearer secret-from-store")
+
+    def test_unknown_provider_leaves_quarantine_unverifiable(self):
+        from types import SimpleNamespace
+
+        cfg = self._provider(provider_id="groq")
+        with patch.object(
+            watchdog_module,
+            "get_config",
+            return_value=SimpleNamespace(providers={"groq": cfg}),
+        ):
+            self.assertIsNone(watchdog_module._default_probe_resolver("groq_custom"))
+
+    def test_provider_without_key_cannot_be_probed(self):
+        from types import SimpleNamespace
+
+        cfg = self._provider(api_key="")
+        with patch.object(
+            watchdog_module,
+            "get_config",
+            return_value=SimpleNamespace(providers={"groq_custom": cfg}),
+        ):
+            self.assertIsNone(watchdog_module._default_probe_resolver("groq_custom"))
 
 
 if __name__ == "__main__":

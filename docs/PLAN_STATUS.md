@@ -83,9 +83,12 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
 
 - **Der 100-Task-Benchmark belegt die Pipeline, nicht die Provider-Anbindung.** Er läuft gegen
   den deterministischen Stub `BenchmarkRelay` (`evals/kernel_benchmark.py`) und damit ohne echte
-  LLM-Antwort. Belegt sind Routing, Retrieval-Aufruf, Strategy, Governance-Pfad, TaskGraph,
-  DecisionTrace und Learning-Commit — nicht Antwortqualität und nicht Live-Provider-Fallback.
-  Ein Lauf gegen echte Provider ist offen (Owner: API-Keys).
+  LLM-Antwort. Belegt sind Routing, Retrieval-Aufruf, Strategy und Governance-Pfad aus dem
+  Kernel-Lauf (`handle_message()`). TaskGraph, DecisionTrace-Redaktion und Learning-Commit
+  werden dagegen als **Komponenten-Prüfungen** auf separat konstruierten Objekten geprüft; sie
+  belegen nicht, dass der Kernel-Pfad dieselben Artefakte erzeugt. Nicht belegt sind
+  Antwortqualität und Live-Provider-Fallback. Ein Lauf gegen echte Provider ist offen
+  (Owner: API-Keys).
 - **Frühere `ok=True`-Meldung war maskiert:** `ok` prüfte nur „Antwort nicht leer". Ein Text wie
   `[RELAY] Alle Provider fehlgeschlagen` galt damit als Erfolg. Seit PR #59 wertet der Benchmark
   die Fehlermarker in `PIPELINE_ERROR_MARKERS` als Fehlschlag und meldet Harness-Fehler separat.
@@ -98,15 +101,22 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   Nicht persistiert sind Blacklist-Zähler (Fehlerquote/Latenz); ein defekter oder nicht schreibbarer
   State-File lässt die Quarantäne im Prozess bestehen und wird als Warnung geloggt.
 - **Automatische Recovery ist opt-in** (`ISAAC_GUARDRAIL_AUTO_RECOVERY=1`), weil sie eine
-  bestehende Safety-Quarantäne lockern würde. Die Probe prüft Key-/Endpoint-Erreichbarkeit
-  (`key_health.probe_provider`), nicht die Modell-Qualität.
+  bestehende Safety-Quarantäne lockern würde. Die Probe prüft die **aktive** Provider-
+  Konfiguration (`base_url` + `api_key` aus `config.get_config().providers` über
+  `key_health.probe_url`), nicht die Modell-Qualität. Ist die Konfiguration nicht eindeutig
+  auflösbar, bleibt die Quarantäne bestehen. Quarantäne-Feldänderungen und Persistenz laufen
+  unter einem Lock.
+- **R/W/X-Policies sind persistiert (A1).** Explizite Grants liegen in `data/rwx_policies.json`
+  und werden beim Executor-Start geladen (Audit: `rwx_policies_loaded`). Nur JSON-`true` zählt
+  als Erteilung; fehlende oder defekte Dateien bedeuten implicit deny und weiten nichts aus.
 - **Ein `evals.eval_runner`-Lauf schreibt in das echte `data/`** (Memory, Learning, Self-Model,
   Audit). In derselben Arbeitskopie kann die Kern-Testsuite danach abweichend laufen; beobachtet:
   `tests_phase_a_stabilization.TestRwxCapabilityContract` fand nach 100 Benchmark-Tasks
   `strategy.allow_tools=False` für `Suche: Wetter Berlin` und damit kein
-  `capability_declaration_skipped`. CI ist nicht betroffen (Unittests laufen **vor** dem Eval),
-  lokal gilt: `data/` vor dem Testlauf leer/neu starten. Eine Trennung von Eval- und
-  Laufzeit-Persistenz ist ein eigener Schritt.
+  `capability_declaration_skipped`. CI ist nicht betroffen (Unittests laufen **vor** dem Eval).
+  Für lokale Läufe gibt es jetzt `ISAAC_DATA_DIR` (z. B.
+  `ISAAC_DATA_DIR=$(mktemp -d) python -m evals.eval_runner`), das `config.DATA_DIR` auf ein
+  temporäres Verzeichnis umleitet.
 - **R/W/X-Durchsetzung im Live-Pfad** ist zweistufig: deklarierte Tool-Capabilities
   (dict-Form) werden immer geprüft und brauchen eine registrierte Policy
   (`executor.set_capability_policy` / `isaac_sdk.py`). Nicht deklarierte Tools bleiben

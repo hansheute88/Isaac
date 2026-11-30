@@ -30,7 +30,15 @@ Canonical values are `read`, `write`, and `execute`.
 
 ## Compatibility
 
-Tasks without `required_capabilities` preserve the existing execution path. Registry persistence is intentionally deferred.
+Tasks without `required_capabilities` preserve the existing execution path.
+
+### Policy persistence (A1)
+
+Explicit policies are stored in `data/rwx_policies.json` (`RWXRegistry.set_policy` writes,
+`build_persistent_registry` loads at executor construction). The loader is fail-safe and never
+widens rights: only an explicit JSON `true` counts as a grant, missing or corrupt files yield no
+policies (implicit deny), invalid entries are skipped, and every load emits an audit event
+(`Capability` / `rwx_policies_loaded`). Without the file the registry behaves exactly as before.
 
 ## Kernel integration (live path)
 
@@ -40,9 +48,11 @@ a decision at the real tool boundary and audits it. Default (`mode="advisory"`,
 `declared=False`): it never blocks, and tool eligibility remains with `tool_policy`.
 Opt-out: `ISAAC_RWX_ADVISORY=0`.
 
-Enforcement (`mode="enforced"`) applies to explicitly declared capabilities (dict form) in all
-cases: it requires a registered policy, and without one the canonical implicit deny blocks the
-tool.
+Enforcement (`mode="enforced"`) applies to explicitly declared capabilities in all cases, in both
+canonical forms (`{"resource": "tool:x", "capability": "execute"}` and the string
+`"capability:resource"`): it requires a registered policy, and without one the canonical implicit
+deny blocks the tool. A string declaration is normalized to the same resource/capability pair
+before the `declared` filter, so it cannot slip into the advisory path.
 
 ### Opt-in enforcement for undeclared tools
 

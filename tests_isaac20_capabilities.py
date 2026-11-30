@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from isaac_capabilities import (
@@ -9,6 +12,7 @@ from isaac_capabilities import (
     CapabilityRequest,
     RWXPolicy,
     RWXRegistry,
+    build_persistent_registry,
     capability_from_legacy_action,
     evaluate_with_audit,
 )
@@ -31,11 +35,14 @@ class TestIsaac20CapabilityLiveEvidence(unittest.TestCase):
         from executor import get_executor
 
         executor = get_executor()
+        # Persistierte Policies dürfen dieses Live-Evidenz-Test nicht verändern.
+        executor.rwx_registry = RWXRegistry()
         task = self._search_task()
 
-        block = executor._check_tool_execution_capability(
-            task, {"identifier": "web_search", "name": "web_search"}
-        )
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "0", "ISAAC_RWX_ADVISORY": "1"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search", "name": "web_search"}
+            )
 
         self.assertIsNone(block)
         entries = [
@@ -285,10 +292,158 @@ class TestIsaac20Capabilities(unittest.TestCase):
             )
         )
 
+    def test_string_declaration_enforces_execute_boundary(self):
+        from executor import Executor, Task, TaskType
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = RWXRegistry()
+        executor.set_capability_policy(
+            RWXPolicy("tool:protected-tool", read=True, source="test")
+        )
+        task = Task(
+            id="tool-rwx-string",
+            typ=TaskType.CODE,
+            prompt="use protected tool",
+            beschreibung="string-form boundary",
+            required_capabilities=["read:tool:protected-tool"],
+        )
+
+        error = executor._check_tool_execution_capability(
+            task,
+            {"identifier": "protected-tool", "name": "Protected"},
+        )
+
+        self.assertIn("R/W/X blockiert", error)
+        entries = [
+            entry for entry in task.decision_trace.entries
+            if entry.event == "tool_execution_capability"
+        ]
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(entries[0].data["declared"])
+
+    def test_string_declaration_passes_with_execute_grant(self):
+        from executor import Executor, Task, TaskType
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = RWXRegistry()
+        executor.set_capability_policy(
+            RWXPolicy("tool:protected-tool", execute=True, source="test")
+        )
+        task = Task(
+            id="tool-rwx-string-allow",
+            typ=TaskType.CODE,
+            prompt="use protected tool",
+            beschreibung="string-form boundary",
+            required_capabilities=["execute:tool:protected-tool"],
+        )
+
+        self.assertIsNone(
+            executor._check_tool_execution_capability(
+                task,
+                {"identifier": "protected-tool", "name": "Protected"},
+            )
+        )
+
+    def test_rwx_execute_grant_cannot_unlock_tool_policy_denied_tool(self):
+        """R/W/X ist zusätzliche Schranke, keine Freigabe an tool_policy vorbei."""
+        from executor import Executor, Task, TaskType
+        from tool_policy import ToolDecisionReason, ToolPolicy
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = RWXRegistry()
+        executor.set_capability_policy(
+            RWXPolicy("tool:web_search", execute=True, source="owner-policy")
+        )
+        task = Task(
+            id="rwx-vs-tool-policy",
+            typ=TaskType.CHAT,
+            prompt="Was ist 2+2?",
+            beschreibung="normal chat must not trigger tools",
+        )
+        task.tool_policy = ToolPolicy(allow_tools=False)
+
+        eligibility = executor._evaluate_tool_eligibility(task, task.prompt, 0)
+
+        self.assertFalse(eligibility.eligible)
+        self.assertEqual(
+            eligibility.reason, ToolDecisionReason.BLOCKED_ALLOW_TOOLS_FALSE
+        )
+        self.assertFalse(any(
+            entry.event == "tool_execution_capability"
+            for entry in task.decision_trace.entries
+        ))
+
     def test_legacy_mapping_is_additive(self):
         self.assertEqual(capability_from_legacy_action("file_read"), Capability.READ)
         self.assertEqual(capability_from_legacy_action("file_write"), Capability.WRITE)
         self.assertEqual(capability_from_legacy_action("system_command"), Capability.EXECUTE)
+
+
+class TestRwxPolicyPersistence(unittest.TestCase):
+    """A1: explizite Policies überleben den Neustart, defekter State erteilt nichts."""
+
+    def setUp(self):
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        self.path = Path(tmpdir.name) / "rwx_policies.json"
+
+    def test_explicit_policy_survives_restart(self):
+        registry = RWXRegistry(path=self.path)
+        registry.set_policy(
+            RWXPolicy("tool:web_search", execute=True, source="owner-policy", version=2)
+        )
+
+        restored = build_persistent_registry(self.path)
+
+        decision = restored.evaluate(
+            CapabilityRequest("tool:web_search", Capability.EXECUTE)
+        )
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.policy_source, "owner-policy")
+        self.assertEqual(decision.policy_version, 2)
+        self.assertFalse(
+            restored.evaluate(
+                CapabilityRequest("tool:not-granted", Capability.EXECUTE)
+            ).allowed
+        )
+
+    def test_corrupt_state_file_starts_with_implicit_deny(self):
+        self.path.write_text("{kaputt", encoding="utf-8")
+
+        restored = build_persistent_registry(self.path)
+
+        self.assertFalse(
+            restored.evaluate(
+                CapabilityRequest("tool:web_search", Capability.EXECUTE)
+            ).allowed
+        )
+
+    def test_non_boolean_grant_does_not_widen_policy(self):
+        self.path.write_text(
+            json.dumps({
+                "version": 1,
+                "policies": [
+                    {"resource": "tool:web_search", "execute": "true"},
+                    {"resource": "", "execute": True},
+                    "kaputt",
+                ],
+            }),
+            encoding="utf-8",
+        )
+
+        restored = build_persistent_registry(self.path)
+
+        self.assertFalse(
+            restored.evaluate(
+                CapabilityRequest("tool:web_search", Capability.EXECUTE)
+            ).allowed
+        )
+
+    def test_missing_file_creates_no_state_until_a_policy_exists(self):
+        registry = build_persistent_registry(self.path)
+
+        self.assertFalse(self.path.exists())
+        self.assertEqual(registry.path, self.path)
 
 
 if __name__ == "__main__":

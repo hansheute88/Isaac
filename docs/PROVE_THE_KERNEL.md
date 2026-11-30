@@ -24,9 +24,12 @@ Standardisierte Kategorien:
 ### Was der Benchmark belegt – und was nicht
 
 Der Lauf misst die Pipeline gegen den Stub `BenchmarkRelay` (Kategorie E: Demo/Simulation),
-nicht gegen Live-Provider. Belegt sind: Classification/Routing, Aufruf des Retrieval-Pfads,
-Strategy-Ausführung, Governance-Pfad, TaskGraph, DecisionTrace-Redaktion und Learning-Commit.
-Nicht belegt sind Antwortqualität, Provider-Fallback und Verhalten bei echten Timeouts.
+nicht gegen Live-Provider. Aus dem Kernel-Lauf (`handle_message()`) belegt sind:
+Classification/Routing, Aufruf des Retrieval-Pfads, Strategy-Ausführung und Governance-Pfad.
+TaskGraph, DecisionTrace-Redaktion und Learning-Commit sind **Komponenten-Prüfungen**: sie
+laufen auf separat konstruierten `Task`-, `DecisionTrace`- und Learning-Objekten und belegen
+nicht, dass `handle_message()` dieselben Artefakte korrekt erzeugt und committet. Nicht belegt
+sind Antwortqualität, Provider-Fallback und Verhalten bei echten Timeouts.
 
 Der Harness bindet den Stub explizit an `IsaacKernel` und `Executor` (beide frieren
 `get_relay()` im `__init__` ein) und schlägt fehl, wenn der Stub nie aufgerufen wurde oder eine
