@@ -101,6 +101,27 @@ Ideen von [Aider](https://github.com/Aider-AI/aider) (RepoMap + SEARCH/REPLACE +
   - Native Prompt-Refinement-Schleife (`learning_engine` / `low_complexity.py`): Analysiert Misklafflikationen und optimiert dynamische Prompt- & Routing-Regeln in `data/runtime_settings.json` ohne Kernel-Code-Mutation.
 - **Do-NOT:** `import dspy`, schwere Teleprompter/Optimizer-Frameworks als Runtime-Abhängigkeit, unkontrollierte Live-Code-Mutation.
 
+### 9. Deklarative Skills mit Progressive Disclosure (Agent-Skills-Muster)
+
+- **Muster:** Prozeduren als versionierte `SKILL.md`-Dateien; im Prompt nur
+  Name/Beschreibung/Trigger, Body auf Anfrage.
+- **Isaac:** `skills.py` + `skills/` + `[available_skills]` in
+  `format_retrieval_context()` (max. 2 Skills, ≤ 900 Zeichen) + MCP
+  `resource://skills` / `isaac.skills`.
+- **Grenze:** Skills sind Kontext, keine Tool-Freigabe; `strategy` +
+  `tool_policy` bleiben autoritativ.
+- **Do-NOT:** Skill-Executor, Auto-Execute, Skill-Lernen ohne Review.
+
+### 10. Gedächtnisnutzung messen statt behaupten (Memory-Benchmark-Idee)
+
+- **Muster:** Retrieval-Qualität über Zähler und leere Treffer beobachten,
+  bevor Speicher umgebaut wird (MemoryAgentBench/MEMTIER: der Engpass ist die
+  Evidenzauswahl, nicht die Speichermenge).
+- **Isaac:** `memory_usage.py` — JSONL-Zähler je Blocktyp, `empty_rate`,
+  Extern-Anteil, gehashte Query; ein Hook in `build_retrieval_context()`.
+- **Grenze:** reine Beobachtung, keine Inhalte, kein zweiter Pfad.
+- **Do-NOT:** Rohgespräche loggen, Schema migrieren, Auto-Tuning aus Zählern.
+
 ## Auswahlregel für künftige Übernahmen
 
 1. Passt es zur Pipeline `classify → retrieve → strategy → task → execute → evaluate → memory`?
