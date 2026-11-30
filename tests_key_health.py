@@ -206,5 +206,76 @@ class TestKeyHealth(unittest.TestCase):
         self.assertTrue(key_health.format_table(report).startswith("Isaac Key-Health"))
 
 
+class TestKeyHealthModelCheck(unittest.TestCase):
+    def _probe(self, *, model_env=("ISAAC_TEST_MODEL",), model_url=""):
+        return key_health.Probe(
+            "unit",
+            ("ISAAC_TEST_KEY",),
+            "https://example.invalid/models",
+            key_health._bearer,
+            "Unit",
+            model_env,
+            model_url,
+        )
+
+    def test_configured_model_missing_is_reported(self):
+        body = json.dumps({"data": [{"id": "model-a"}, {"id": "model-b"}]})
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "llama-3.1-8b-instant"},
+            clear=False,
+        ):
+            with patch.object(key_health, "_http_get", return_value=(200, body, None)):
+                row = key_health.probe_provider(self._probe())
+        self.assertEqual(row["status"], key_health.MODEL_MISSING)
+        self.assertIn("llama-3.1-8b-instant", row["detail"])
+        self.assertNotIn("unit-secret-value", json.dumps(row))
+
+    def test_configured_model_present_stays_ok(self):
+        body = json.dumps({"data": [{"id": "model-a"}, {"id": "model-b"}]})
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "model-a"},
+            clear=False,
+        ):
+            with patch.object(key_health, "_http_get", return_value=(200, body, None)):
+                row = key_health.probe_provider(self._probe())
+        self.assertEqual(row["status"], key_health.OK)
+        self.assertIn("present", row["detail"])
+
+    def test_separate_model_url_is_fetched(self):
+        body = json.dumps({"data": [{"id": "model-a"}]})
+        probe = self._probe(model_url="https://example.invalid/models-list")
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "model-a"},
+            clear=False,
+        ):
+            with patch.object(
+                key_health,
+                "_http_get",
+                side_effect=[(200, "{}", None), (200, body, None)],
+            ) as http_get:
+                row = key_health.probe_provider(probe)
+        self.assertEqual(http_get.call_count, 2)
+        self.assertEqual(row["status"], key_health.OK)
+
+    def test_model_missing_counts_as_failed_report(self):
+        body = json.dumps({"data": [{"id": "model-a"}]})
+        probe = self._probe()
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "dead-model"},
+            clear=False,
+        ):
+            with patch.object(key_health, "PROBES", (probe,)), patch.object(
+                key_health, "_http_get", return_value=(200, body, None)
+            ):
+                report = key_health.run_key_health(timeout=1)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["providers"][0]["status"], key_health.MODEL_MISSING)
+
+
 if __name__ == "__main__":
     unittest.main()
