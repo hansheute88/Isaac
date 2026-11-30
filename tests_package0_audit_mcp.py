@@ -299,6 +299,25 @@ class MCPPauseTest(unittest.TestCase):
         self.assertTrue(allowed["ok"])
         self.assertEqual(registry.calls, 1)
 
+    def test_real_registry_owner_path_passes_pause_but_not_remote(self):
+        from mcp_registry import MCPRegistry
+
+        registry = MCPRegistry()
+        registry.register_tool(
+            "isaac.query_memory",
+            {"description": "test read", "inputSchema": {"type": "object"}},
+            handler=lambda **kwargs: {"ok": True, "output": "ok"},
+        )
+        service = IsaacMCPService(registry)
+        self._gate._paused = True
+
+        blocked = service.invoke("isaac.query_memory", {"query": "x"})
+        self.assertFalse(blocked["ok"])
+        allowed = service.invoke(
+            "isaac.query_memory", {"query": "x"}, owner_path=True
+        )
+        self.assertTrue(allowed["ok"], allowed)
+
     def test_http_pause_returns_423_and_loopback_owner_stays_available(self):
         from app import app
 

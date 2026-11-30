@@ -138,7 +138,12 @@ def resources():
 @mcp_api.post("/resource/read")
 def read_resource():
     data=request.get_json(silent=True) or {}
-    result=_registry().read_resource((data.get("uri") or "").strip(),**dict(data.get("params") or {}))
+    params=dict(data.get("params") or {})
+    params.pop("pause_exempt", None)
+    service=_service()
+    result=_registry().read_resource((data.get("uri") or "").strip(),
+                                     pause_exempt=service.is_loopback(request.remote_addr),
+                                     **params)
     return jsonify(result),(200 if result.get("ok") else 404)
 
 

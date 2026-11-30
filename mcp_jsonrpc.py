@@ -144,7 +144,11 @@ class MCPJsonRpcHandler:
         uri = (params.get("uri") or "").strip()
         if not uri:
             raise MCPRpcError(INVALID_PARAMS, "resources/read requires uri")
-        result = self.registry.read_resource(uri, **dict(params.get("params") or {}))
+        resource_params = dict(params.get("params") or {})
+        resource_params.pop("pause_exempt", None)
+        result = self.registry.read_resource(
+            uri, pause_exempt=self.owner_path, **resource_params
+        )
         if not result.get("ok"):
             raise MCPRpcError(APPLICATION_ERROR, result.get("error","resource read failed"), {"uri":uri})
         schema = next((r for r in self.registry.resources() if r.get("uri") == uri), {})

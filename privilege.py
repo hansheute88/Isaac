@@ -96,20 +96,24 @@ class PrivilegeGate:
         self._audit_fn = fn
 
     # ── Autorisierung ─────────────────────────────────────────────────────────
-    def authorize(self, aktion: str, ctx: PrivCtx) -> tuple[bool, str]:
+    def authorize(self, aktion: str, ctx: PrivCtx,
+                  *, pause_exempt: bool = False) -> tuple[bool, str]:
         """
         Gibt (erlaubt, grund) zurück.
         Wird von @require_privilege aufgerufen.
-        
+
         Im Admin-Modus: Alle Aktionen sind sofort erlaubt (logging bleibt aktiv).
+        pause_exempt ist ausschließlich für den expliziten lokalen Owner-Pfad
+        gedacht; die Level-, Trace-, Direktiven- und Constitution-Prüfungen
+        bleiben unverändert.
         """
         # Admin-Modus: Alle Aktionen direkt erlaubt (aber trotzdem gelogged)
         if get_config().privilege_mode == "admin":
             self._log_decision(aktion, ctx, True, "ADMIN_MODE (vorautorisiert)")
             return True, "ADMIN_MODE"
         
-        # Paused-Check (nur Steffen darf noch agieren)
-        if self._paused and ctx.level < Level.STEFFEN:
+        # Paused-Check (nur Steffen oder der explizite Owner-Pfad darf agieren)
+        if self._paused and ctx.level < Level.STEFFEN and not pause_exempt:
             grund = "Isaac ist pausiert. Nur Steffen-Level erlaubt."
             self._log_decision(aktion, ctx, False, grund)
             return False, grund

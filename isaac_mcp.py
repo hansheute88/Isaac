@@ -300,12 +300,14 @@ class IsaacMCPService:
                     caller=caller,
                     caller_level=caller_level,
                     allow_owner_override=trusted_internal,
+                    pause_exempt=owner_path or trusted_internal,
                 )
         except TypeError:
             # Backward-compatible fallback for third-party/custom registries
             # implementing the old two-argument invoke_tool contract.
             with bind_action_id(action_id):
                 result = self.registry.invoke_tool(tool_name, args)
+
         except Exception as exc:
             AuditLog.error("MCP", "tool_invoke_failed", type(exc).__name__)
             record_tool_execution_result(
