@@ -26,7 +26,10 @@ from config   import get_config, Level
 from privilege import get_gate, steffen_ctx
 from audit    import AuditLog
 from task_tool_state import get_task_tool_state_store
-from monitor_evidence import merge_runs as merge_evidence_runs, write_evidence
+from monitor_evidence import (
+    merge_runs as merge_evidence_runs, write_evidence,
+    persisted_gate_summary, verify_pair,
+)
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
 from relay    import get_relay
@@ -1148,14 +1151,33 @@ class DashboardHTTPServer:
                     return web.json_response(
                         {"ok": False, "error": "Beleg-Export nur von localhost"}, status=403)
                 data = await _request_json(request)
+                manifest = data.get("manifest")
+                verification = None
+                own = None
+                if isinstance(manifest, dict):
+                    # Unabhängiger Gegencheck: der Server liest selbst aus
+                    # task_results/audit.jsonl und vergleicht mit dem Manifest.
+                    own = persisted_gate_summary()
+                    verification = verify_pair(
+                        data.get("markdown"), manifest,
+                        expected_persisted=own.get("laeufe_mit_gate"))
+                    verification["own"] = own
                 try:
-                    result = write_evidence(data.get("markdown"), data.get("payload") or {})
+                    result = write_evidence(data.get("markdown"), data.get("payload") or {},
+                                            manifest=manifest, verification=verification)
                 except ValueError as e:
                     return web.json_response({"ok": False, "error": str(e)}, status=400)
                 except OSError as e:
                     return web.json_response(
                         {"ok": False, "error": f"Schreiben fehlgeschlagen: {e}"}, status=500)
-                return web.json_response({"ok": True, **result})
+                body = {"ok": True, **result}
+                if verification:
+                    body["close"] = {
+                        "stimmig": bool(verification.get("ok")),
+                        "eigene_werte": {k: own.get(k) for k in
+                                         ("laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")},
+                    }
+                return web.json_response(body)
 
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
             app.router.add_post("/api/evidence/export", export_evidence)

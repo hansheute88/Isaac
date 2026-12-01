@@ -800,10 +800,13 @@ kbd {
 }
 .sheet-head {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px;
 }
 .sheet-title { font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.03em; }
 .sheet-meta { font-family: var(--font-mono); font-size: 0.66rem; color: var(--text-dim); line-height: 1.65; }
+.sheet-head > div:first-child { min-width: 0; }
+.verify-line code { font-family: var(--font-mono); font-size: 0.95em; }
 .sheet section { margin-top: 16px; }
 .sheet h4 {
   font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.12em;
@@ -2459,6 +2462,7 @@ function denialRuns() {
     return {
       id: String(t.id || ''), status: String(t.status || '—'), at: String(t.erstellt || ''),
       statusLetzter: String(t.status_letzter || ''), statusFinal: t.status_final !== false,
+      quelle: String(t.herkunft || 'live'),
       checks: gate.length, denied: gate.filter(d => d.allowed !== true).length,
     };
   })
@@ -2669,6 +2673,26 @@ function renderEvidenceStage() {
         ? 'Serverkopie: <code>' + esc(ex.md) + '</code><br>'
         : 'Serverkopie: nicht möglich (' + esc(ex.server_fehler || '—') + ')<br>'}Download: <code>${esc(ex.download || '—')}</code> · ${esc(ex.md_bytes)} B · sha256 ${esc(String(ex.sha256 || '').slice(0, 12))}</div>`
     : '<div class="why" id="evidence-export-status">Noch kein Export in dieser Sitzung.</div>';
+  // Verifikationszeile im Blattkopf: das Urteil des Browsers und, wenn
+  // erreichbar, das des Servers — beide über dieselben Hashes.
+  const lv = ex && ex.local_verification ? ex.local_verification : null;
+  const sv = ex && ex.verification ? ex.verification : null;
+  const passed = lv ? lv.checks.filter(c => c.ok).length : 0;
+  const vOk = lv ? lv.ok && (!sv || sv.ok) : null;
+  const vMark = vOk === null ? '○' : (vOk ? '✓' : '✗');
+  const vBits = [];
+  if (lv) vBits.push('Browser ' + passed + '/' + lv.checks.length + (lv.ok ? '' : ' FEHLER'));
+  vBits.push(sv ? ('Server ' + (sv.ok ? 'ok' : 'ABWEICHUNG')) : 'Server nicht erreichbar');
+  const verifyLine = ex
+    ? `<div id="evidence-verify" class="verify-line" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.45);font-size:11.5px;line-height:1.55;max-width:100%;overflow-wrap:anywhere;">
+         <strong>${esc(vMark)} Verifikation:</strong> ${esc(vBits.join(' · '))} ·
+         Manifest <code>${esc(ex.manifest_download || '—')}</code> (${esc(ex.manifest_bytes || 0)} B)<br>
+         sha256 <code title="${esc(ex.sha256 || '')}">${esc(String(ex.sha256 || '').slice(0, 16))}…</code> ·
+         Kettenkopf <code title="${esc(ex.chain_head || '')}">${esc(String(ex.chain_head || '').slice(0, 16))}…</code> über ${esc(ex.chain_rows || 0)} Läufe
+       </div>`
+    : `<div id="evidence-verify" class="verify-line" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.45);font-size:11.5px;max-width:100%;overflow-wrap:anywhere;">
+         <strong>○ Verifikation:</strong> noch kein Export in dieser Sitzung — Blatt und Manifest entstehen zusammen.
+       </div>`;
 
   return `
     <article class="sheet" id="evidence-sheet" aria-label="Belegblatt: was das Dashboard messbar belegt">
@@ -2686,6 +2710,7 @@ function renderEvidenceStage() {
           ${exportInfo}
         </div>
       </div>
+      ${verifyLine}
 
       <section>
         <h4>Zählwerk</h4>
@@ -2796,6 +2821,90 @@ async function sha256Hex(text) {
 /* Export in zwei Wegen, immer mit demselben Text: die Serverkopie (nur lokal,
    damit das Belegblatt den Puffer überlebt) und ein echter Download (überall).
    Der Text wird VOR dem Senden berechnet und identisch verwendet. */
+const CHAIN_FORMAT = "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''";
+
+// Ein Glied des Kettenkopfs. Die Zeichenkette ist zeichengleich mit
+// monitor_evidence.chain_link() — sonst wäre der Kopf nicht nachrechenbar.
+async function chainLink(id, ts, checks, denied, quelle, prev) {
+  const allowed = Math.max(0, (checks | 0) - (denied | 0));
+  return sha256Hex([String(id || ''), String(ts || ''), String(checks | 0), String(denied | 0),
+    String(allowed), String(quelle || 'live'), String(prev || '')].join('|'));
+}
+
+// Manifest: Zahlen aus demselben Modell, das das Blatt rendert — nicht neu gezählt.
+async function manifestFor(name, bytes, digest) {
+  const m = evidenceModel();
+  const kv = Object.fromEntries(m.kennzahlen.map(x => [x.k, x.v]));
+  const ps = persistedStats();
+  let prev = '';
+  const laeufe = [];
+  for (const r of denialRuns()) {
+    const ts = String(r.at || '').slice(0, 19);
+    const link = await chainLink(r.id, ts, r.checks, r.denied, r.quelle, prev);
+    laeufe.push({
+      id: r.id, ts, checks: r.checks, denied: r.denied,
+      allowed: Math.max(0, r.checks - r.denied), quelle: r.quelle,
+      prev_hash: prev, hash: link,
+    });
+    prev = link;
+  }
+  return {
+    schema: 'isaac-evidence-manifest/1',
+    erzeugt: m.erzeugt,
+    // Vollständiger Zeitpunkt (UTC, ISO 8601): die Blattüberschrift zeigt nur
+    // die Uhrzeit der Ansicht, das Manifest muss auch das Datum tragen.
+    erzeugt_iso: new Date().toISOString(),
+    datei: name,
+    bytes: bytes,
+    md_sha256: digest,
+    kennzahlen: {
+      task_laeufe: kv['Task-Läufe sichtbar'],
+      laeufe_mit_gate: kv['Läufe mit Gate-Event'],
+      pruefungen: kv['Gate-Prüfungen'],
+      verweigert: kv['davon verweigert'],
+      erlaubt: kv['davon erlaubt'],
+    },
+    fenster: 'letzte 30 Läufe mit Gate-Event, aufsteigend nach ts',
+    quellen: { laeufe: 'data/isaac.db → task_results; live: executor.all_tasks()', gate: 'audit.jsonl → capability-Events' },
+    herkunft: { live: ps.live, db: ps.db },
+    chain_format: CHAIN_FORMAT,
+    chain_head: prev,
+    laeufe: laeufe,
+    luecken: [
+      'Status je Lauf: audit.jsonl kennt kein "failed"; nicht abgeschlossene Läufe bleiben ohne Status',
+      'mode und declared: in keinem Audit-Event gespeichert',
+      'Ausführungsereignisse: nur im Speicher des Executors, nicht persistiert',
+    ],
+  };
+}
+
+// Prüft die eigene Ausgabe im Browser — dieselben fünf Regeln wie verify_evidence.py.
+async function verifyLocal(markdown, manifest) {
+  const checks = [];
+  const add = (name, ok, detail) => { checks.push({ name, ok: !!ok, detail }); return !!ok; };
+  const sha = await sha256Hex(markdown);
+  add('md_sha256', sha === manifest.md_sha256, sha.slice(0, 12) + '…');
+  add('bytes', new TextEncoder().encode(markdown).length === manifest.bytes, manifest.bytes + ' B');
+  const kv = Object.fromEntries(evidenceModel().kennzahlen.map(x => [x.k, x.v]));
+  add('zahlen', kv['Task-Läufe sichtbar'] === manifest.kennzahlen.task_laeufe
+    && kv['Läufe mit Gate-Event'] === manifest.kennzahlen.laeufe_mit_gate
+    && kv['Gate-Prüfungen'] === manifest.kennzahlen.pruefungen
+    && kv['davon verweigert'] === manifest.kennzahlen.verweigert
+    && kv['davon erlaubt'] === manifest.kennzahlen.erlaubt, '5 Kennzahlen');
+  let prev = '', chainOk = true;
+  for (const r of manifest.laeufe) {
+    const link = await chainLink(r.id, r.ts, r.checks, r.denied, r.quelle, prev);
+    if (link !== r.hash || r.prev_hash !== prev) chainOk = false;
+    prev = link;
+  }
+  add('kette', chainOk && prev === manifest.chain_head,
+    prev.slice(0, 12) + '… in ' + manifest.laeufe.length + ' Gliedern');
+  add('summen', manifest.laeufe.reduce((n, r) => n + r.checks, 0) === manifest.kennzahlen.pruefungen
+    && manifest.laeufe.reduce((n, r) => n + r.denied, 0) === manifest.kennzahlen.verweigert,
+    'Kette gegen Kennzahlen');
+  return { ok: checks.every(c => c.ok), checks };
+}
+
 async function exportEvidence() {
   const model = evidenceModel();
   const markdown = evidenceMarkdown(model);
@@ -2806,12 +2915,19 @@ async function exportEvidence() {
     + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0')
     + String(now.getSeconds()).padStart(2, '0');
   const name = 'beleg-' + stamp + '.md';
+  const manifestName = 'beleg-' + stamp + '.manifest.json';
+  const bytes = new TextEncoder().encode(markdown).length;
+  const manifest = await manifestFor(name, bytes, digest);
+  const manifestText = JSON.stringify(manifest, null, 2);
+  const manifestBytes = new TextEncoder().encode(manifestText).length;
+  const manifestSha = await sha256Hex(manifestText);
+
   let server = null, problem = '';
   try {
     const res = await fetch('/api/evidence/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ markdown, payload: model }),
+      body: JSON.stringify({ markdown, payload: model, manifest }),
     });
     const body = await res.json().catch(() => ({ ok: false, error: 'Antwort unlesbar (HTTP ' + res.status + ')' }));
     if (body && body.ok) server = body;
@@ -2819,19 +2935,33 @@ async function exportEvidence() {
   } catch (e) {
     problem = (e && e.message) ? e.message : 'Netzwerkfehler';
   }
+  const localVerification = await verifyLocal(markdown, manifest);
   const downloaded = downloadText(name, markdown);
+  const manifestDownloaded = downloadText(manifestName, manifestText, 'application/json');
   STATE.lastExportMarkdown = markdown;
+  STATE.lastExportManifest = manifest;
   STATE.lastExport = {
     md: server ? server.md : null,
+    manifest_file: server ? server.manifest : null,
     download: downloaded ? name : null,
-    md_bytes: new TextEncoder().encode(markdown).length,
+    manifest_download: manifestDownloaded ? manifestName : null,
+    md_bytes: bytes,
     sha256: digest,
+    manifest_bytes: manifestBytes,
+    manifest_sha256: manifestSha,
+    chain_head: manifest.chain_head,
+    chain_rows: manifest.laeufe.length,
+    local_verification: localVerification,
+    verification: (server && server.verification) || null,
+    server_close: (server && server.close) || null,
     server_fehler: problem || null,
   };
-  toast(server
-    ? ('Beleg gespeichert: ' + server.md + ' (' + server.md_bytes + ' B)')
-    : ('Beleg heruntergeladen: ' + name + ' — Serverkopie nicht möglich (' + problem + ')'),
-    server ? 'ok' : 'err');
+  const passed = localVerification.checks.filter(c => c.ok).length;
+  toast((server
+    ? 'Beleg + Manifest gespeichert: ' + server.md + ' (' + server.md_bytes + ' B)'
+    : 'Beleg + Manifest heruntergeladen — Serverkopie nicht möglich (' + problem + ')')
+    + ' · Browser-Prüfung ' + passed + '/' + localVerification.checks.length,
+    localVerification.ok && (!server || !server.verification || server.verification.ok) ? 'ok' : 'err');
   renderStage();
 }
 

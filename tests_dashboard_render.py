@@ -710,3 +710,140 @@ class TestPersistedEvidence(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEvidenceManifest(unittest.TestCase):
+    """Zyklus 10: Manifest, Kettenkopf und Offline-Prüfung.
+
+    Der Prüfpfad muss ohne Dashboard, ohne Server und ohne Datenbank
+    funktionieren — deshalb prüfen die Tests nur Blatt und Manifest.
+    """
+
+    def setUp(self):
+        import monitor_evidence as me
+        self.me = me
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_manifest_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.saved_dir = os.environ.get("ISAAC_EVIDENCE_DIR")
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.tmp / "evidenz")
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        if self.saved_dir is None:
+            os.environ.pop("ISAAC_EVIDENCE_DIR", None)
+        else:
+            os.environ["ISAAC_EVIDENCE_DIR"] = self.saved_dir
+
+    def _markdown(self, laeufe=3, pruefungen=9, verweigert=7, erlaubt=2):
+        return (
+            "# Isaac · Belegblatt\n\n"
+            "Erzeugt 2026-12-01 17:00:00 · Telemetrie jetzt\n\n"
+            "## Zählwerk\n\n"
+            "| Kennzahl | Wert | Quelle im Datensatz |\n"
+            "|---|---|---|\n"
+            "| Task-Läufe sichtbar | 90 | tasks[] |\n"
+            "| Läufe mit Gate-Event | %d | decision_trace |\n"
+            "| Gate-Prüfungen | %d | Summe |\n"
+            "| davon verweigert | %d | allowed !== true |\n"
+            "| davon erlaubt | %d | allowed === true |\n\n"
+            "## Läufe mit Gate-Event\n\n"
+            "| Lauf | Status | Zeit | Verweigert | Quote |\n"
+            "|---|---|---|---|---|\n"
+        ) % (laeufe, pruefungen, verweigert, erlaubt)
+
+    def _pair(self, runs=None):
+        runs = runs or [
+            {"id": "8ad93051", "ts": "2026-12-01 16:07:59", "checks": 3, "denied": 3, "quelle": "task_results"},
+            {"id": "3662b7f2", "ts": "2026-11-30 04:22:57", "checks": 3, "denied": 2, "quelle": "task_results"},
+            {"id": "087b5aa2", "ts": "2026-12-01 16:30:28", "checks": 3, "denied": 2, "quelle": "live"},
+        ]
+        rows, head = self.me.chain_rows(runs)
+        checks = sum(r["checks"] for r in rows)
+        denied = sum(r["denied"] for r in rows)
+        markdown = self._markdown(len(rows), checks, denied, checks - denied)
+        raw = markdown.encode("utf-8")
+        manifest = {
+            "schema": self.me.MANIFEST_SCHEMA,
+            "datei": "beleg-test.md",
+            "bytes": len(raw),
+            "md_sha256": hashlib.sha256(raw).hexdigest(),
+            "kennzahlen": {
+                "task_laeufe": 90, "laeufe_mit_gate": len(rows), "pruefungen": checks,
+                "verweigert": denied, "erlaubt": checks - denied,
+            },
+            "chain_format": self.me.CHAIN_FORMAT,
+            "chain_head": head,
+            "laeufe": rows,
+        }
+        return markdown, manifest
+
+    def test_chain_link_is_pinned_to_one_canonical_string(self):
+        # Festgenagelt, damit Browser (crypto.subtle) und Python (hashlib)
+        # nicht unbemerkt auseinanderlaufen.
+        expect = hashlib.sha256(b"abc|2026-12-01 16:07:59|3|3|0|task_results|").hexdigest()
+        self.assertEqual(self.me.chain_link("abc", "2026-12-01 16:07:59", 3, 3, "task_results", ""), expect)
+        self.assertEqual(self.me.CHAIN_FORMAT,
+                         "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''")
+
+    def test_good_pair_verifies_and_reports_the_same_numbers(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest, expected_persisted=2)
+        self.assertTrue(result["ok"], [c for c in result["checks"] if not c["ok"]])
+        self.assertEqual(result["numbers"]["laeufe_mit_gate"], 3)
+        self.assertEqual(result["numbers"]["pruefungen"], 9)
+        self.assertEqual(result["chain_head"], manifest["chain_head"])
+        self.assertEqual(result["rows"], 3)
+
+    def test_changed_byte_in_the_sheet_fails(self):
+        markdown, manifest = self._pair()
+        tampered = markdown.replace("| Gate-Prüfungen | 9 |", "| Gate-Prüfungen | 8 |")
+        result = self.me.verify_pair(tampered, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("md_sha256", failed, "geänderte Bytes müssen am Hash auffallen")
+        self.assertIn("zahlen_blatt_manifest", failed, "und an der Zahl")
+
+    def test_changed_manifest_number_fails(self):
+        markdown, manifest = self._pair()
+        manifest["kennzahlen"]["verweigert"] = 6
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        checks = {c["check"]: c for c in result["checks"]}
+        self.assertFalse(checks["zahlen_blatt_manifest"]["ok"])
+        self.assertIn("verweigert", checks["zahlen_blatt_manifest"]["detail"])
+
+    def test_reordered_chain_fails(self):
+        markdown, manifest = self._pair()
+        manifest["laeufe"] = list(reversed(manifest["laeufe"]))
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        checks = {c["check"]: c for c in result["checks"]}
+        self.assertFalse(checks["kette"]["ok"])
+        self.assertIn("prev_hash", checks["kette"]["detail"])
+
+    def test_cli_passes_on_intact_files_and_fails_on_a_tampered_copy(self):
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-test.md"
+        manifest_path = self.tmp / "beleg-test.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self.assertEqual(verify_evidence.main([str(md_path)]), 0, "unveränderte Datei muss durchgehen")
+
+        tampered = self.tmp / "kopie.md"
+        tampered.write_text(markdown.replace("| 90 |", "| 91 |"), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(tampered), "--manifest", str(manifest_path)]), 1,
+                         "manipulierte Kopie muss durchfallen")
+        self.assertEqual(verify_evidence.main([str(self.tmp / "fehlt.md")]), 2)
+
+    def test_write_evidence_stores_manifest_with_verification(self):
+        markdown, manifest = self._pair()
+        result = self.me.write_evidence(markdown, {}, manifest=manifest)
+        self.assertIn("manifest", result)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(stored["verification"]["ok"])
+        self.assertEqual(stored["chain_head"], manifest["chain_head"])
+        self.assertEqual(Path(result["manifest"]).name,
+                         Path(result["md"]).with_suffix(".manifest.json").name)
+        self.assertEqual(result["sha256"], manifest["md_sha256"])

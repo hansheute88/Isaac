@@ -1272,3 +1272,149 @@ Konkret offen: (a) Trace je Lauf persistieren (Kernel, Owner-Freigabe),
 | P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
 | P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
 | P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |
+
+## Zyklus 10 — 2026-12-01
+
+**Leitthema: Ein Beleg, den man ohne Dashboard prüfen kann — und der erkennt, wenn jemand ihn verändert hat.**
+
+Zyklus 9 endete mit einer ehrlichen Lücke: das Belegblatt überlebt den Neustart, aber die Datei war nur ein Markdown-Blatt — ihre Herkunft musste man glauben. Zyklus 10 liefert das Manifest und einen Prüfpfad, der ohne Isaac läuft.
+
+### Erst der Bestand, dann der Kettenkopf
+
+Read-only gelesen (`data/isaac.db` → `task_results`, 99 Zeilen; `audit.jsonl`), bevor eine Zeile Code entstand:
+
+| Feld | Woher | Im Kopf? | Warum |
+|---|---|---|---|
+| `id` | `task_results.id` | ja | Identität des Laufs |
+| `ts` | `task_results.ts`, auf 19 Zeichen gekürzt wie im Blatt | ja | Reihenfolge, im Blatt sichtbar |
+| `checks` | Anzahl `capability`-Events je `task_id` | ja | genau die Zahl der Spalte |
+| `denied` | davon `allowed !== true` | ja | genau die Zahl der Spalte |
+| `allowed` | `checks − denied` | ja, abgeleitet | im Blatt als Zeile |
+| `quelle` | `herkunft` (`live` / `task_results`) | ja | Provenienz, im Blatt benannt |
+| Status | letztes `task`-Event | **nein** | Audit kennt kein `failed`, viele Läufe haben keinen Abschluss |
+| `mode`, `declared` | in keinem Event vorhanden | **nein** | nicht erfindbar |
+| Ausführungsereignisse | nur im Speicher des Executors | **nein** | nicht persistiert |
+
+Ein Kopf über Felder, die es nicht gibt, wäre Zierde. Der Kopf deckt genau die Zeilen, die das Blatt zeigt — und die drei Lücken stehen als `luecken[]` im Manifest.
+
+### Eine Formel, zwei Sprachen
+
+```
+sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''
+```
+
+Python: `monitor_evidence.chain_link()` (hashlib). Browser: `chainLink()` (crypto.subtle). Ein Test nagelt die Zeichenkette auf einen festen Hash fest (`chain_link_is_pinned_to_one_canonical_string`), damit beide Seiten nicht unbemerkt auseinanderlaufen.
+
+### Das Manifest
+
+`beleg-<stamp>.manifest.json`, Schema `isaac-evidence-manifest/1`:
+
+| Feld | Inhalt |
+|---|---|
+| `schema` | `isaac-evidence-manifest/1` |
+| `erzeugt` / `erzeugt_iso` | Blattzeit + vollständiger UTC-Zeitpunkt (ISO 8601) |
+| `datei`, `bytes`, `md_sha256` | Name, Größe und SHA-256 des Blatts |
+| `kennzahlen` | `task_laeufe`, `laeufe_mit_gate`, `pruefungen`, `verweigert`, `erlaubt` — aus demselben `evidenceModel()`, das das Blatt rendert |
+| `fenster` | „letzte 30 Läufe mit Gate-Event, aufsteigend nach ts" |
+| `quellen`, `herkunft` | woher die Felder stammen, live/DB-Zahl |
+| `chain_format`, `chain_head`, `laeufe[]` | Kette mit `prev_hash`/`hash` je Glied |
+| `luecken[]` | die drei nicht ableitbaren Punkte, ausdrücklich benannt |
+| `verification` | Urteil des Servers beim Schreiben (nur in der Serverkopie) |
+
+Beim Schreiben prüft der Server **unabhängig**: `persisted_gate_summary()` liest `task_results`/`audit.jsonl` selbst, `verify_pair()` prüft Blatt + Manifest, das Ergebnis steht als `verification` im Manifest, `close.stimmig` in der Antwort.
+
+### Der Prüfpfad
+
+`python verify_evidence.py <blatt.md> [--manifest …] [--json]` — kein Dashboard, keine Datenbank, kein Schlüssel, nur zwei Dateien. Fünf Prüfungen: `md_sha256`, `bytes`, `zahlen_blatt_manifest`, `kette` (jedes Glied neu gerechnet, in Manifest-Reihenfolge), `kette_gegen_kennzahlen` (Summen). Exit-Codes: **0** unverändert, **1** Abweichung, **2** Datei nicht lesbar.
+
+### Beide Richtungen, echte Läufe
+
+**Erfolg** (Download 16:54, `beleg-20261201-115424.md`, 3589 B, `sha256 d0644a55…`, Manifest 3691 B):
+
+```
+[OK] schema · md_sha256 · bytes · zahlen_blatt_manifest · kette · kette_gegen_kennzahlen
+Kettenkopf 306994490deb… aus 8 Gliedern
+ERGEBNIS  Beleg unverändert  (Exit 0)
+```
+
+**Negativ 1 — ein Zeichen im Blatt** („Task-Läufe sichtbar 99 → 98"), gleiche Größe, gleiche Zahlenbreite:
+
+```
+[FEHL] md_sha256: Datei 8462caf7743d… · Manifest d0644a55227c…
+[FEHL] zahlen_blatt_manifest: task_laeufe: Blatt 98 ≠ Manifest 99
+ERGEBNIS  Abweichung: md_sha256, zahlen_blatt_manifest.   (Exit 1)
+```
+
+**Negativ 2 — Manifest-Zahl** (`verweigert 24 → 23`): Exit 1, `zahlen_blatt_manifest` und `kette_gegen_kennzahlen`.
+**Negativ 3 — Kettenglied** (`checks 3 → 4`): Exit 1, `kette: Glied 3 (f7ac7aa1): hash passt nicht zu den Feldern; Glied 4 (9468fe11): prev_hash passt nicht zur Vorgängerkette` — ein Eingriff in ein Glied bricht alle folgenden.
+**Negativ 4 — Aufruffehler** (Manifest fehlt): Exit 2 mit klarer Meldung, nicht als „bestanden" getarnt.
+
+### Ansicht, Datei, Manifest und Prüfausgabe zeigen dasselbe
+
+| Ort | SHA-256 | Kettenkopf | Zahlen |
+|---|---|---|---|
+| Browser (Blattkopf) | `d0644a55227c…` | `306994490deb0090…`, 8 Läufe | 99 · 8 · 24 · 24 · 0 |
+| Datei (sha256sum) | `d0644a55…` | – | 99 · 8 · 24 · 24 · 0 |
+| Manifest | `md_sha256 = d0644a55…`, 3589 B | `306994490deb…`, 8 Glieder | identisch |
+| `verify_evidence.py` | `d0644a55…` | `306994490deb…` | identisch |
+
+Der Browser prüft seine eigene Ausgabe mit denselben fünf Regeln (`verifyLocal()`): **5/5**. Die Serverkopie (localhost) prüft zusätzlich gegen den eigenen DB-Lesestand: **7/7** inklusive `server_abgleich: Manifest nennt 8 persistierte Läufe · Server liest 8`.
+
+### Neustart
+
+Server 12751 → beendet → neu gestartet (PID 15237), HTTP 200/200. Gate-Zahlen und Kettenkopf **identisch**: 8 Läufe, 24 Prüfungen, 24 verweigert, 0 erlaubt, Kopf `306994490deb…`. Das heruntergeladene Paar wurde nach dem Neustart erneut offline geprüft: Exit 0.
+
+**Befund am Rande:** `Task-Läufe sichtbar` stieg 93 → 99, weil jeder Serverstart seine eigenen Smoke-Tasks schreibt (`code: sortiere eine Liste`, `Suche: Wetter Berlin`, `unterbrochener CHAT`, 16:51:31 und 16:52:32). Das Blatt zählt sie wahrheitsgemäß mit; die Gate-Zahlen bleiben unberührt. Neuer Punkt P2: Boot-Tasks markieren oder ausschließen.
+
+### Optik/Funktion: Verifikationszeile im Blattkopf
+
+Sichtbarer Status direkt im Blatt: `✓ Verifikation: Browser 5/5 · Server nicht erreichbar · Manifest … (3691 B)` plus SHA-256 und Kettenkopf, jeweils mit vollem Wert im `title`.
+
+Der erste Einbau **brach** die 1440-px-Ansicht: die Zeile stand in der linken Kopfspalte, der unbrechbare Dateiname lief in die Export-Spalte. Gemessen, dann behoben — eigene Zeile unter dem Kopf, `overflow-wrap:anywhere`, `flex-wrap:wrap`, `min-width:0`:
+
+| Messung | 1440 px | 390 px | Druck |
+|---|---|---|---|
+| Überlappung Verifikation ↔ Export | **0 px²** | – | – |
+| Text über den Viewport | 0 Knoten | 0 Knoten | – |
+| `scrollWidth` | 815 (Blatt) | **390** bei `innerWidth 390` | – |
+| auslaufende Knoten | 0 | **0** | – |
+| Schrift/Hintergrund | – | – | `#000` auf `#fff`, Header + `aside` aus, Verifikationszeile sichtbar |
+
+### Recherche: Offline-Verifikation von Audit-Paketen (datiert)
+
+| Projekt | Datum | Lizenz | Was es lehrt |
+|---|---|---|---|
+| kobe-finance/provance-verify | 23.10.2026 | Apache-2.0 | Exit 0/1/2 = verifiziert / Prüfung fehlgeschlagen / Eingabe unlesbar — dieselbe Konvention, die hier unabhängig entstand; `--json`; jede Datei gegen SHA-256, Hashes über RFC 8785 (JCS) |
+| policygate-ai/evidence-verifier | 22.11.2026 | Apache-2.0 | ein einzelnes Python-Skript **im Pack**; `SPEC.md` so präzise, dass ein Dritter einen eigenen Verifier schreiben kann; Roots im Pack werden nie vertraut |
+| substrateagnostic/agentledger | 25.12.2025 | MIT | `produce` schreibt `hash_manifest.json` + `entries.ndjson`; Kette + Merkle-Root + Ed25519, Kanonisierung nach RFC 8785 |
+| b7n0de/proofbundle | 16.11.2026 | MIT | Exit 0/1/2/3 (verifiziert / fehlgeschlagen / malformed / Policy); eine Datei, kein Server, kein Netz |
+| FiniumAI/evidence-verify | 27.09.2026 | Apache-2.0 | stdlib-only, re-hasht jedes File, aggregierter Root-Hash, RFC-3161 optional |
+| audit-labs/evidence-seal | – | GPL-3.0 | Manifest mit SHA-256 je Datei + Merkle-Fingerprint; `verify` **nennt jede geänderte Datei** |
+| bkuan001/halo-record | 01.11.2026 | MIT | `evidence.csv.manifest.json` mit `csv_sha256` + Kettenkopf; `halo verify` Exit 1 (kaputt) / 3 (leere Kette) |
+| praesidia.ai (Leitfaden) | 17.10.2026 | Verifier Apache-2.0 | sechs Proof-Zeilen, eine `RESULT`-Zeile, eigener Exit-Code; sagt ausdrücklich, was ein „Pass" **nicht** beweist |
+| deepsweep.ai Evidence Kit | – | – | „zwei kurze Python-Dateien, nichts zu installieren"; Trennung von Beweis und Nicht-Beweis |
+| Compliance-AIops | 12.07.2026 | – | `hash = SHA-256(prev_hash ‖ canonical_json(record))`, Genesis `prev` = 64 Nullen, `chainHead` reproduzierbar |
+| mrpkk/attest | – | Apache-2.0 | Konformitätskorpus mit Vektoren, die **abgelehnt** werden müssen |
+
+Isaac liegt mit diesem Zyklus auf derselben Linie wie provance-verify und halo-record — mit einer bewussten Bescheidenheit: kein Signaturschlüssel, keine externe Zeitankerung, also **Integrität ohne Herkunftsbeweis**. Wer die Datei weiterreicht, kann prüfen, dass sie unverändert ist; nicht, dass Isaac sie erzeugt hat.
+
+### Prüfungen dieses Zyklus
+
+- volle Suite: **291 Tests OK** (284 + 7 neue in `TestEvidenceManifest`)
+- `node --check` OK (128 270 Zeichen Inline-JS)
+- `sanity_check.py`: OK
+- Serverstart, HTTP `/` + `/healthz`: 200/200; WS-Init + `tasks_request` im Browserdurchlauf
+- Export, Download beider Dateien, Offline-Prüfung, drei Negativtests, Serverkopie mit Gegencheck, Neustart, 1440/390/Druck — alles selbst ausgeführt
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Trace je Lauf persistieren | der Kopf belegt die Zeilen; die Ausführung selbst bleibt ungespeichert |
+| P1 | Signatur + Zeitanker (Ed25519, RFC 3161) | heute Integrität ohne Herkunft (Vorbild agentledger/evidence-verifier) |
+| P1 | Gate-Zustand „held" | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Boot-Smoke-Tasks markieren | zählen sonst als echte Läufe (93 → 99 nach zwei Starts) |
+| P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |

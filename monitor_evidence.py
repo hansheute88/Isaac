@@ -216,16 +216,176 @@ def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], d
     return merged[:limit], meta
 
 
+# ── Manifest und Offline-Prüfung (Zyklus 10) ────────────────────────────────
+# Der Kettenkopf deckt genau die Zeilen, die das Blatt als „Läufe mit
+# Gate-Event" zeigt. Am Bestand entschieden (2026-12-01): `task_results` liefert
+# `id` und `ts`, `audit.jsonl` die Zahl der Prüfungen und Verweigerungen je
+# `task_id`, die Herkunft (`live` / `task_results`) steht im Datensatz. Status,
+# `mode` und `declared` sind **nicht** gespeichert — sie gehören deshalb nicht
+# in den Kopf; ein Kopf über erfundene Felder wäre wertlos.
+MANIFEST_SCHEMA = "isaac-evidence-manifest/1"
+CHAIN_FORMAT = "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''"
+CHAIN_FIELDS = ("id", "ts", "checks", "denied", "allowed", "quelle", "prev")
+
+
+def chain_link(task_id: str, ts: str, checks: int, denied: int, quelle: str, prev: str) -> str:
+    """Ein Glied des Kettenkopfs — dieselbe Zeichenkette wie im Browser."""
+    checks = int(checks or 0)
+    denied = int(denied or 0)
+    allowed = max(0, checks - denied)
+    raw = "|".join([str(task_id or ""), str(ts or ""), str(checks), str(denied),
+                    str(allowed), str(quelle or "live"), str(prev or "")])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def chain_rows(runs) -> tuple[list[dict], str]:
+    """Baut die Kette in Manifest-Reihenfolge (ts, id aufsteigend)."""
+    ordered = sorted(
+        (r for r in (runs or []) if isinstance(r, dict)),
+        key=lambda r: (str(r.get("ts") or ""), str(r.get("id") or "")),
+    )
+    rows: list[dict] = []
+    prev = ""
+    for r in ordered:
+        checks = int(r.get("checks") or 0)
+        denied = int(r.get("denied") or 0)
+        quelle = str(r.get("quelle") or "live")
+        link = chain_link(r.get("id"), r.get("ts"), checks, denied, quelle, prev)
+        rows.append({
+            "id": str(r.get("id") or ""), "ts": str(r.get("ts") or ""),
+            "checks": checks, "denied": denied, "allowed": max(0, checks - denied),
+            "quelle": quelle, "prev_hash": prev, "hash": link,
+        })
+        prev = link
+    return rows, prev
+
+
+def _walk_chain(rows: list[dict]) -> tuple[str, list[str]]:
+    """Rechnet die Manifest-Kette in ihrer eigenen Reihenfolge nach."""
+    prev = ""
+    problems: list[str] = []
+    for i, row in enumerate(rows, 1):
+        if str(row.get("prev_hash") or "") != prev:
+            problems.append(f"Glied {i} ({row.get('id')}): prev_hash passt nicht zur Vorgängerkette")
+        expect = chain_link(row.get("id"), row.get("ts"), row.get("checks", 0),
+                            row.get("denied", 0), row.get("quelle"), prev)
+        if str(row.get("hash") or "") != expect:
+            problems.append(f"Glied {i} ({row.get('id')}): hash passt nicht zu den Feldern")
+        prev = expect
+    return prev, problems
+
+
+def parse_markdown_numbers(markdown: str) -> dict:
+    """Liest die Kennzahlen aus der Zählwerk-Tabelle des Belegblatts."""
+    wanted = {
+        "Task-Läufe sichtbar": "task_laeufe",
+        "Läufe mit Gate-Event": "laeufe_mit_gate",
+        "Gate-Prüfungen": "pruefungen",
+        "davon verweigert": "verweigert",
+        "davon erlaubt": "erlaubt",
+    }
+    found: dict = {}
+    in_section = False
+    for line in (markdown or "").splitlines():
+        if line.startswith("## "):
+            in_section = line[3:].strip() == "Zählwerk"
+            continue
+        if not in_section or not line.startswith("| "):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:-1]]
+        if len(cells) < 2:
+            continue
+        key = wanted.get(cells[0])
+        if not key:
+            continue
+        try:
+            found[key] = int(cells[1])
+        except ValueError:
+            found[key] = cells[1]
+    return found
+
+
+def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None) -> dict:
+    """Prüft Blatt + Manifest ohne Dashboard. Reine Funktion, kein Zustand."""
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str = "") -> bool:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        return bool(ok)
+
+    if not isinstance(manifest, dict):
+        return {"ok": False, "checks": [{"check": "manifest", "ok": False,
+                                         "detail": "kein Manifest-Objekt"}],
+                "numbers": {}, "chain_head": None}
+
+    add("schema", manifest.get("schema") == MANIFEST_SCHEMA, str(manifest.get("schema")))
+    raw = (markdown or "").encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    add("md_sha256", digest == manifest.get("md_sha256"),
+        f"Datei {digest[:12]}… · Manifest {str(manifest.get('md_sha256'))[:12]}…")
+    try:
+        size = int(manifest.get("bytes"))
+    except (TypeError, ValueError):
+        size = -1
+    add("bytes", len(raw) == size, f"Datei {len(raw)} B · Manifest {size} B")
+
+    numbers = parse_markdown_numbers(markdown)
+    declared = manifest.get("kennzahlen") if isinstance(manifest.get("kennzahlen"), dict) else {}
+    diffs = [f"{k}: Blatt {numbers.get(k)} ≠ Manifest {declared.get(k)}"
+             for k in ("task_laeufe", "laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")
+             if numbers.get(k) != declared.get(k)]
+    add("zahlen_blatt_manifest", not diffs, "; ".join(diffs) or "alle fünf Kennzahlen gleich")
+
+    rows = [r for r in (manifest.get("laeufe") or []) if isinstance(r, dict)]
+    head, problems = _walk_chain(rows)
+    add("kette", not problems and head == (manifest.get("chain_head") or ""),
+        "; ".join(problems[:3]) or f"Kopf {head[:12]}… aus {len(rows)} Gliedern")
+    add("kette_gegen_kennzahlen",
+        len(rows) == declared.get("laeufe_mit_gate")
+        and sum(int(r.get("checks") or 0) for r in rows) == declared.get("pruefungen")
+        and sum(int(r.get("denied") or 0) for r in rows) == declared.get("verweigert")
+        and sum(int(r.get("allowed") or 0) for r in rows) == declared.get("erlaubt"),
+        f"{len(rows)} Glieder · {sum(int(r.get('checks') or 0) for r in rows)} Prüfungen")
+
+    if expected_persisted is not None:
+        persisted = sum(1 for r in rows if str(r.get("quelle") or "") == "task_results")
+        add("server_abgleich", persisted == expected_persisted,
+            f"Manifest nennt {persisted} persistierte Läufe · Server liest {expected_persisted}")
+
+    return {"ok": all(c["ok"] for c in checks), "checks": checks,
+            "numbers": numbers, "chain_head": head,
+            "rows": len(rows), "bytes": len(raw), "sha256": digest}
+
+
+def persisted_gate_summary(limit: int = 30) -> dict:
+    """Was der Server selbst sieht: Läufe mit Gate im selben Fenster wie das Blatt."""
+    runs = [r for r in persisted_runs(200) if r.get("trace_vorhanden")]
+    runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))[-limit:]
+    checks = sum(len(r.get("decision_trace") or []) for r in runs)
+    denied = sum(1 for r in runs for g in (r.get("decision_trace") or [])
+                 if isinstance(g, dict) and g.get("allowed") is not True)
+    return {
+        "laeufe_mit_gate": len(runs),
+        "pruefungen": checks,
+        "verweigert": denied,
+        "erlaubt": max(0, checks - denied),
+        "ids": [str(r.get("id") or "") for r in runs],
+    }
+
+
 def evidence_dir() -> Path:
     override = os.getenv("ISAAC_EVIDENCE_DIR")
     return Path(override) if override else Path("workspace") / "evidence"
 
 
-def write_evidence(markdown: str, payload: dict) -> dict:
-    """Schreibt das Belegblatt als .md und .json; liefert Pfade und Prüfsumme.
+def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
+                   verification: dict | None = None) -> dict:
+    """Schreibt Belegblatt, Nutzlast und Manifest; liefert Pfade und Prüfsumme.
 
     Der Inhalt kommt aus der Ansicht (ein Modell, zwei Ausgaben) — hier wird
     nichts neu gerechnet, damit Datei und Bildschirm nicht auseinanderlaufen.
+    Das Manifest wird vor dem Schreiben gegen das Blatt geprüft; das Ergebnis
+    steht als `verification` darin, auch wenn es negativ ist.
     """
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValueError("markdown fehlt")
@@ -243,7 +403,7 @@ def write_evidence(markdown: str, payload: dict) -> dict:
         json.dumps(payload if isinstance(payload, dict) else {}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    return {
+    result = {
         "md": str(md_path),
         "json": str(json_path),
         "md_bytes": md_path.stat().st_size,
@@ -251,3 +411,19 @@ def write_evidence(markdown: str, payload: dict) -> dict:
         "sha256": hashlib.sha256(raw).hexdigest(),
         "erzeugt": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
+
+    if isinstance(manifest, dict):
+        if not isinstance(verification, dict):
+            verification = verify_pair(markdown, manifest)
+        stored = dict(manifest)
+        stored["verification"] = {
+            "geprueft_am": result["erzeugt"],
+            "ok": verification["ok"],
+            "checks": verification["checks"],
+        }
+        manifest_path = target / f"beleg-{stamp}.manifest.json"
+        manifest_path.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
+        result["manifest"] = str(manifest_path)
+        result["manifest_bytes"] = manifest_path.stat().st_size
+        result["verification"] = verification
+    return result
