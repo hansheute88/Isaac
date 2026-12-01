@@ -129,6 +129,23 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   am Tool-Boundary (Policy nötig, sonst Block). Auch dann gilt: R/W/X ist eine zusätzliche
   Schranke, `tool_policy` und die übrigen Autoritäten bleiben unverändert.
 
+### Zielabschluss und Lernnachweise
+
+Der Goal-Pfad verlangt erfolgreichen Taskstatus, Score-Schwelle und einen zulässigen
+Arbeitsmodus. Plan-/Inquiry-Antworten und Kriterien-Schlüsselwörter schließen keine Arbeit ab.
+Der Parent wird nur automatisch erledigt, wenn alle Subgoals erledigt sind; pausierte oder
+fehlgeschlagene Schritte müssen ausdrücklich aufgelöst werden. Unbekannte/inaktive Ziele
+und fremde Subgoal-IDs werden vor Memory-/Inquiry-Schreibzugriffen abgewiesen.
+
+Die formale Lernprüfung verwirft nicht prüfbare oder teilweise fehlende Task-Referenzen.
+Wenn eine DecisionTrace verlangt wird, muss sie typisiert und nicht leer sein.
+Fehlversuche dürfen als Lernevidenz dienen; die Referenzprüfung ersetzt weder Replay-
+und Regressionstests noch den Nachweis einer messbar besseren Folgeentscheidung.
+Der Goal-Score ist weiterhin kein unabhängiger Nachweis realer Erfolgskriterien.
+
+Regressionen: `tests_goal_completion` und `tests_prove_the_kernel`; beide werden zusätzlich
+zur bestehenden Kernsuite durch den Python-Workflow ausgeführt.
+
 ## 8. Wie das geprüft wird
 
 ```bash
