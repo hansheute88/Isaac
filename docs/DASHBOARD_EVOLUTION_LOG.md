@@ -1002,3 +1002,118 @@ bleibt unverändert gültig. Der nächste reguläre Takt setzt sie fort.
 | P2 | Capability-Deklaration der Katalog-Werkzeuge | Erst dann entsteht ein Balken mit `allowed = true`; `tool_policy.py`/Katalog, also Kernel |
 | P2 | Kette persistieren (Kopf je Lauf) | `audit.py`-Arbeit |
 | P3 | Recall-IDs, Tool-Latenz, Freigabe-Inbox | weiterhin Kernel-nah |
+
+## Zyklus 8 — 2026-12-01
+
+### 1. Auftrag
+
+Regulärer 30-Minuten-Takt. §9 aus Zyklus 7 führt vier Punkte, alle kernel- oder
+owner-blockiert (Gate-Zustand „held", Erfolgspfad ohne Provider-Schlüssel,
+`record_*`-Verdrahtung ohne Freigabe, Capability-Deklaration in `tool_policy.py`).
+Für diesen Takt war damit kein P1-Punkt machbar — also ein reiner Kategorie-D-Punkt.
+
+### 2. Befund (gemessen, nicht vermutet)
+
+`grep -c '@media print' dashboard.html` ergab **0**. Das Cockpit hatte elf Ansichten,
+eine Befehlspalette, vier Themes und einen Druckknopf-freien Verweigerungs-Verlauf:
+Alles, was das Dashboard belegt, war nur auf dem Bildschirm lesbar. Für ein System,
+dessen Kernaussage „auditierbare Evidenz" ist, ist das eine funktionale Lücke, keine
+Optik-Kosmetik: Wer einen Lauf belegen will, konnte ihn nicht mitnehmen.
+
+### 3. Umsetzung: Belegblatt (Ansicht 11)
+
+Neue Ansicht `evidence` — `renderEvidenceStage()` — mit fünf Abschnitten:
+
+| Abschnitt | Inhalt | Quelle |
+|-----------|--------|--------|
+| Zählwerk | Task-Läufe, Läufe mit Gate, Prüfungen, verweigert, erlaubt, Quote, unklare Ausführungen, Audit-Puffer | `tasks[]`, `audit.total_buffer` |
+| Policy-Gate nach Quelle | Prüfungen je Quelle, verweigerte Werkzeuge, Modus, nicht deklarierte Capability | `policyStats()` |
+| Verlauf je Tag | Läufe / Prüfungen / Verweigert / Quote je Tag | `denialDays()` |
+| Läufe mit Gate-Event | je Lauf: Status, Zeit, Verweigert/Prüfungen, Quote | `denialRuns()` |
+| **Nicht in diesem Blatt** | vier bis fünf Sätze darüber, was der Beleg *nicht* sagt | abgeleitet aus den Zählern |
+
+Der letzte Abschnitt ist der eigentliche Unterschied: Das Blatt nennt seine Grenzen
+selbst — keine Antwortqualität, kein Blick über den Puffer hinaus, und ob ein
+erlaubter Balken existiert, wird **gezählt** (`allowed = checks - denied`) und nicht
+behauptet. Fehlt eine Quelle, steht die Lücke als Lücke da („Ohne Gate-Event entsteht
+kein Tag"), niemals eine 0 mit Bedeutung.
+
+Ergänzt: Nav-Eintrag 11, Befehlspalette („Belegblatt" und „Belegblatt drucken"),
+Titel `BELEG · WAS MESSBAR IST`, und ein `@media print`, das Header, beide
+Seitenleisten, Panel-Kopf, Palette und Toasts ausblendet und das Blatt schwarz auf
+weiß setzt (Theme-Variablen sind auf Papier unbrauchbar).
+
+### 4. B33 — der Verlauf überlebt keinen Neustart (Befund, nicht behoben)
+
+Beim Aufbau des Belegs fiel auf: `data/isaac.db` enthält **81** Zeilen in
+`task_results`, die Live-Task-Liste meldete nach dem Neustart aber **0**. Der
+Verweigerungs-Verlauf und das Belegblatt lesen ausschließlich den Live-Puffer —
+nach einem Neustart ist die Evidenz im UI weg, obwohl sie in der Datenbank steht.
+Das ist eine Herkunftsfrage der Daten (Hydration im Monitor/Task-Store), also
+Kategorie B/C, **nicht** in diesem Takt angefasst. Festgehalten als offener Punkt.
+
+### 5. B34 — Mobil-Überlauf des Blatts (behoben)
+
+Erste Messung bei 390 px: Blatt **393 px** breit, **64** Knoten über dem Viewport
+(`docOverflow` blieb 0, weil der Scroll-Container den Überlauf aufnahm — der Fehler
+war also unsichtbar, aber vorhanden). Fünf Spalten mit ISO-Zeitstempeln sprengten
+die Breite. Fix scoped auf `max-width: 520px`: Blatt-Padding 12/10 px, Tabellen
+0,62 rem, Zellen 3/4 px, plus `overflow-wrap: anywhere` an den Zellen.
+Nachher: Blatt **345 px** bei 390 px Fenster, **0** auslaufende Knoten.
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** |
+| Neue Assertions (Belegblatt, Zählwerk, Quellen, Tag, Läufe, Grenzen, Herkunft, Druck-Aktion) | grün, im bestehenden Render-Test |
+| `node --check` (Inline-Skript, 110 504 Zeichen) | OK |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTTP `/` und `/healthz` | 200 / 200 |
+| WS (`ws://…:3004/ws`) | `init`-Frame, `tasks_request` → `tasks` |
+| Browser 1440 px (Theme `studio-dark`) | Blatt 815 px, `docOverflow` 0, kein `undefined`/`NaN` |
+| Druck-Emulation (Chromium `media: print`) | `body` #fff / Text #000, Blattrahmen 0 px, Header und beide `aside` `display: none` |
+| Browser 390 px | Blatt 345 px, 0 auslaufende Knoten |
+
+Die Zahlen im Screenshot sind echte Läufe dieses Takts: `22479fbc` (16:06:26) und
+`8ad93051` (16:07:59), je **3 Gate-Events**, alle `implicit-deny` — 6 von 6
+verweigert, Quote 100 %, 91 Audit-Einträge im Puffer. Keine Zahl wurde gesetzt.
+
+### 7. Umfang
+
+Geändert: `dashboard.html` (Kategorie D, ~120 Zeilen JS + CSS) und
+`tests_dashboard_render.py` (Kategorie E, neun Assertions). **Kein** Kernel-Modul,
+`tool_policy.py` unverändert, `record_success()`/`record_failure()` weiterhin nicht
+verdrahtet, `data/neural_weights.json` unverändert (0,7141 auf `integration:strategy`).
+
+### 8. Recherche (Stand 2026-12-01)
+
+Der Begriff „Beleg" ist in der Nachbarschaft angekommen — belastbar belegt:
+
+| Fund | Datum | Was es zeigt | Delta zu Isaac |
+|------|-------|--------------|----------------|
+| [agentmetry](https://github.com/blitzcrieg1/agentmetry) (Apache 2.0, public alpha) | 2026-07-02 | `agentmetry export --evidence` / `--compliance-digest`, `verify` rechnet den Evidence-Pack-Hash nach, `prove` liefert einen Inclusion-Proof, JSONL-Kette | Isaac hat die Kette, aber **keinen Export**: das Blatt ist Ansicht, keine Datei |
+| [AgentLens](https://new.benhalpern.com/spanobserver/agentlens-ai-agent-audit-trail-hash-chaining-opentelemetry-and-mcp-33i) | 2026-11-15 | SHA-256-Kette über jedes Event, Bruch genau an der manipulierten Zeile; Hinweis, dass es **keine Signatur** ist | Isaac sagt das schon („gleiche Bauart, nicht gleiche Gewähr"); ein Signaturnachweis fehlt beiden |
+| [agentlighthouse](https://github.com/neural-nomad1709/agentlighthouse) | 2026 | explizites Deny schlägt Allow, ungelistet = `default` deny-all; Evidence-Dashboard mit „blocked-or-held rate", p50/p95, Farbdisziplin: `unverified` amber, **nie** rot „BROKEN" | Isaac hat die Farbdisziplin („unklar → Mensch"), aber keine p95 und keinen Held-Zustand |
+| [AgenTrust Telemetry v2](https://agentrust-io.com/research/agentrust-telemetry/v2/paper.pdf) + [Acceptance Before Export](https://agentrust-io.com/research/telemetry-evidence-acceptance/v3/paper.pdf) | 2026-10-01 | „sampled operational telemetry is complete audit evidence" ist ein **Fehlschluss**; Vollständigkeit ist eine Produzenten-Behauptung, die der Akkumulator protokolliert, nicht misst | genau die Haltung von „Nicht in diesem Blatt" — Isaac formuliert sie nur, jene formalisieren sie |
+| [OTel GenAI + Weaver live-check](https://opentelemetry.io/blog/2026/agent-harness-genai-instrumentation) | 2026 | SemConv-Verstöße als `violation`/`improvement`/`information`, Nonzero-Exit bei Verstoß | Isaac prüft seine Traces nicht gegen ein Schema — offener Punkt |
+| AIM (OpenA2A) Observability | 2026 | Authorization-Spans mit `agent.id`, Capability, Outcome über OTLP | Isaacs Gate-Events sind trace-lokal, nicht OTLP-fähig |
+
+Damit ist die Einordnung ehrlich: **das Belegblatt ist keine Erfindung**, es ist der
+Anschluss an einen Trend (agentmetry, agentlighthouse, AgenTrust) — mit einer
+Eigenheit, die dort so nicht steht: der ausdrückliche Negativ-Abschnitt als Teil des
+Dokuments. Nächster sinnvoller Schritt wäre kein neues Panel, sondern `--evidence`:
+das Blatt als JSON/Markdown-Datei mit denselben Zählern, damit es den Puffer überlebt
+(B33). Das braucht einen Schreibpfad — also Owner-Entscheidung, nicht UI.
+
+### 9. Offene Prioritäten
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | **B33** Verlauf nach Neustart aus `task_results` hydratisieren | Kategorie B/C; ohne das ist jede Evidenz nur bis zum nächsten Restart sichtbar |
+| P1 | Gate-Zustand „held" sichtbar machen | dritte Entscheidung in `tool_policy.py`, nur mit Owner-Freigabe |
+| P1 | Erfolgspfad im Browser | blockiert ohne Provider-Schlüssel |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Beleg als Datei (`--evidence`-Äquivalent) | braucht Schreibpfad; würde B33 entschärfen |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | p95 und Held-Quote im Verlauf | Vorbild agentlighthouse; reine UI, sobald der Zustand existiert |

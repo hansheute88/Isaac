@@ -786,6 +786,62 @@ kbd {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ── Belegblatt (Zyklus 8) ─────────────────────────────
+   Eine Seite, die nur zählt, was im geladenen State steht. Sie ist bewusst
+   druckbar: Belege sollen das Cockpit überleben. */
+.sheet {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 18px 20px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+.sheet-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px;
+}
+.sheet-title { font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.03em; }
+.sheet-meta { font-family: var(--font-mono); font-size: 0.66rem; color: var(--text-dim); line-height: 1.65; }
+.sheet section { margin-top: 16px; }
+.sheet h4 {
+  font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--text-dim); font-weight: 500; margin-bottom: 6px;
+}
+.sheet table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.7rem; }
+.sheet th, .sheet td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.sheet th { color: var(--text-dim); font-weight: 500; text-transform: uppercase; font-size: 0.58rem; letter-spacing: 0.08em; }
+.sheet th.n, .sheet td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sheet .why { font-size: 0.7rem; color: var(--text-dim); line-height: 1.6; }
+.sheet code { font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted); }
+.sheet ul.neg { margin: 0; padding-left: 16px; font-size: 0.72rem; color: var(--text-dim); line-height: 1.65; }
+/* Bei 390 px gemessen: fünf Spalten drücken das Blatt 23 px über den Viewport
+   (393 px Blatt bei 390 px Fenster). Enger setzen, statt seitlich zu schieben. */
+@media (max-width: 520px) {
+  .sheet { padding: 12px 10px; }
+  .sheet table { font-size: 0.62rem; }
+  .sheet th, .sheet td { padding: 3px 4px; }
+  .sheet th { font-size: 0.54rem; letter-spacing: 0.04em; }
+  .sheet .why, .sheet ul.neg { font-size: 0.68rem; }
+}
+
+/* Druck: nur das Belegblatt, schwarz auf weiß. Die Theme-Variablen sind im
+   Druck unbrauchbar (heller Text auf Papier), deshalb explizite Farben. */
+@media print {
+  @page { margin: 14mm 12mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .studio-header, aside.studio-panel, .panel-head, .chat-box,
+  #palette, .toasts, .no-print { display: none !important; }
+  .studio-shell { display: block !important; height: auto !important; overflow: visible !important; }
+  main.studio-panel { border: none !important; }
+  #stage-content { overflow: visible !important; height: auto !important; padding: 0 !important; }
+  .sheet { border: none !important; border-radius: 0 !important; padding: 0 !important; max-width: none !important; background: #fff !important; }
+  .sheet *, .sheet h4, .sheet th, .sheet td, .sheet .why, .sheet ul.neg, .sheet code {
+    color: #000 !important; border-color: #999 !important; background: transparent !important;
+  }
+  .sheet section, .sheet tr { break-inside: avoid; }
+}
 </style>
 </head>
 <body>
@@ -869,8 +925,11 @@ kbd {
         <button type="button" class="nav-item" data-nav="signals" onclick="setNav('signals')">
           <span class="idx">10</span><span class="icon">◬</span><span class="nlbl">Signale</span>
         </button>
+        <button type="button" class="nav-item" data-nav="evidence" onclick="setNav('evidence')">
+          <span class="idx">11</span><span class="icon">▦</span><span class="nlbl">Belegblatt</span>
+        </button>
         <button type="button" class="nav-item" data-nav="settings" onclick="setNav('settings')">
-          <span class="idx">11</span><span class="icon">🎛</span><span class="nlbl">Runtime</span>
+          <span class="idx">12</span><span class="icon">🎛</span><span class="nlbl">Runtime</span>
         </button>
       </nav>
 
@@ -1109,6 +1168,7 @@ const NAV_TITLES = {
   neural: 'NEURALE TELEMETRIE',
   governance: 'GOVERNANCE · GEDÄCHTNIS',
   signals: 'SIGNALE · ANOMALIEN · LATENZ',
+  evidence: 'BELEG · WAS MESSBAR IST',
   settings: 'RUNTIME',
 };
 
@@ -1260,6 +1320,7 @@ function renderStage() {
     case 'neural': stage.innerHTML = renderNeuralStage(); break;
     case 'governance': stage.innerHTML = renderGovernanceStage(); break;
     case 'signals': stage.innerHTML = renderSignalsStage(); break;
+    case 'evidence': stage.innerHTML = renderEvidenceStage(); break;
     case 'settings': stage.innerHTML = renderSettingsStage(); break;
     default: stage.innerHTML = renderCockpit();
   }
@@ -2494,6 +2555,125 @@ function renderPolicyCard() {
     </div>`;
 }
 
+/* Belegblatt (Zyklus 8): zählt ausschließlich Felder, die bereits geladen
+   sind. Fehlt eine Quelle, steht die Lücke als Lücke im Blatt — kein Wert
+   wird ergänzt, geschätzt, geglättet oder als Erfolg umgedeutet. */
+function renderEvidenceStage() {
+  const all = taskList();
+  const runs = denialRuns();
+  const days = denialDays(runs);
+  const pol = policyStats();
+  const unclear = unclearTotals();
+  const audit = STATE.systemState.audit || {};
+  const checks = runs.reduce((s, r) => s + r.checks, 0);
+  const denied = runs.reduce((s, r) => s + r.denied, 0);
+  const allowed = Math.max(0, checks - denied);
+  const rate = checks ? Math.round((denied / checks) * 100) : 0;
+  const pct = (d, c) => (c ? Math.round((d / c) * 100) + '%' : '—');
+  const z = v => (v === null || v === undefined || v === '') ? '—' : v;
+  const sorted = obj => Object.entries(obj && typeof obj === 'object' ? obj : {}).sort((a, b) => b[1] - a[1]);
+  const dump = obj => sorted(obj).map(([k, v]) => k + ' ' + v).join(' · ') || '—';
+  const conn = STATE.ws ? (STATE.ws.readyState === 1 ? 'offen' : 'getrennt') : 'nicht verbunden';
+  const row = (k, v, q) => `<tr><td>${esc(k)}</td><td class="n">${esc(z(v))}</td><td class="why">${esc(q)}</td></tr>`;
+  const runRows = runs.slice().reverse().map(r => `<tr>
+        <td>${esc(shortId(r.id))}</td>
+        <td>${esc(r.status)}</td>
+        <td>${esc((r.at || '').slice(0, 19) || 'ohne Zeit')}</td>
+        <td class="n">${esc(r.denied)}/${esc(r.checks)}</td>
+        <td class="n">${esc(pct(r.denied, r.checks))}</td>
+      </tr>`).join('');
+
+  return `
+    <article class="sheet" aria-label="Belegblatt: was das Dashboard messbar belegt">
+      <div class="sheet-head">
+        <div>
+          <div class="sheet-title">Isaac · Belegblatt</div>
+          <div class="sheet-meta" style="margin-top:4px;">
+            Erzeugt ${esc(clockTime())} · Telemetrie ${esc(lastStateAtLabel())}<br>
+            Theme ${esc(themeNameNow())} · WS ${esc(conn)}
+          </div>
+        </div>
+        <div class="no-print">
+          <button type="button" class="btn btn-sm" onclick="window.print()" title="Drucken oder als PDF sichern">Drucken / PDF</button>
+        </div>
+      </div>
+
+      <section>
+        <h4>Zählwerk</h4>
+        <table>
+          <thead><tr><th>Kennzahl</th><th class="n">Wert</th><th>Quelle im Datensatz</th></tr></thead>
+          <tbody>
+            ${row('Task-Läufe im State', all.length, 'tasks[]')}
+            ${row('Läufe mit Gate-Event', runs.length, 'decision_trace: tool_execution_capability')}
+            ${row('Gate-Prüfungen', checks, 'Summe je Lauf, höchstens die letzten 30 Läufe')}
+            ${row('davon verweigert', denied, 'allowed !== true')}
+            ${row('davon erlaubt', allowed, 'allowed === true')}
+            ${row('Verweigerungsquote', checks ? rate + '%' : '—', 'verweigerte geteilt durch geprüfte Prüfungen, gerundet')}
+            ${row('Ausführungen ohne status_code', z(unclear.count), 'als „unklar" markiert, nicht als Fehlercode erfunden')}
+            ${row('Audit-Einträge im Puffer', num(audit.total_buffer, 0), 'audit.total_buffer')}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h4>Policy-Gate nach Quelle</h4>
+        <table>
+          <thead><tr><th>Quelle</th><th class="n">Prüfungen</th></tr></thead>
+          <tbody>
+            ${sorted(pol.sources).length
+              ? sorted(pol.sources).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')
+              : '<tr><td colspan="2" class="why">Keine Quelle im Trace — es liegt kein Gate-Event vor.</td></tr>'}
+          </tbody>
+        </table>
+        <div class="why" style="margin-top:6px;">
+          Verweigerte Werkzeuge: ${esc(dump(pol.tools))}<br>
+          Modus: ${esc(dump(pol.modes))}<br>
+          Capability nicht deklariert: ${esc(pol.undeclared)} von ${esc(pol.checks)} Prüfungen
+        </div>
+      </section>
+
+      <section>
+        <h4>Verlauf je Tag</h4>
+        <table>
+          <thead><tr><th>Tag</th><th class="n">Läufe</th><th class="n">Prüfungen</th><th class="n">Verweigert</th><th class="n">Quote</th></tr></thead>
+          <tbody>
+            ${days.length
+              ? days.map(([day, d]) => `<tr><td>${esc(day)}</td><td class="n">${esc(d.runs)}</td><td class="n">${esc(d.checks)}</td><td class="n">${esc(d.denied)}</td><td class="n">${esc(pct(d.denied, d.checks))}</td></tr>`).join('')
+              : '<tr><td colspan="5" class="why">Ohne Gate-Event entsteht kein Tag.</td></tr>'}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h4>Läufe mit Gate-Event</h4>
+        <table>
+          <thead><tr><th>Lauf</th><th>Status</th><th>Zeit</th><th class="n">Verweigert</th><th class="n">Quote</th></tr></thead>
+          <tbody>
+            ${runRows || `<tr><td colspan="5" class="why">Kein Lauf hat das Gate erreicht — ${esc(all.length)} Task-Lauf/Läufe im State, keiner mit <code>tool_execution_capability</code>-Event.</td></tr>`}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h4>Nicht in diesem Blatt</h4>
+        <ul class="neg">
+          <li>Kein Nachweis von Antwortqualität: das Blatt zählt Zustände, keine Inhalte und keine Modellausgaben.</li>
+          <li>Kein Nachweis über Läufe außerhalb des aktuellen Puffers — ${esc(all.length)} Task-Läufe sind alles, was jetzt lesbar ist.</li>
+          ${allowed
+            ? `<li>${esc(allowed)} von ${esc(checks)} Prüfungen wurden erlaubt — beide Ausgänge stehen im Blatt.</li>`
+            : `<li>Alle ${esc(checks)} Prüfungen endeten verweigert; ein erlaubter Balken existiert in diesem Datensatz nicht.</li>`}
+          <li>Keine Prognose und keine Glättung: jede Zeile ist eine Zählung aus dem geladenen Datensatz.</li>
+        </ul>
+      </section>
+
+      <div class="why" style="margin-top:16px;border-top:1px solid var(--border);padding-top:8px;">
+        Quellen: Decision Traces (<code>tool_execution_capability</code>, <code>strategy_selected</code>),
+        <code>audit.total_buffer</code>, Policy-Statistik aus <code>tool_policy</code>.
+        Gezählt, nicht geschätzt. Das Blatt wird clientseitig aus dem geladenen State erzeugt und schreibt nichts.
+      </div>
+    </article>`;
+}
+
 function renderSignalsStage() {
   const anoms = anomalyItems();
   const needs = needsYouItems();
@@ -3080,6 +3260,7 @@ const NAV_COMMANDS = [
   { label: 'Neural', group: 'Ansicht', run: () => setNav('neural') },
   { label: 'Governance', group: 'Ansicht', run: () => setNav('governance') },
   { label: 'Signale & Latenz', group: 'Ansicht', run: () => setNav('signals') },
+  { label: 'Belegblatt', group: 'Ansicht', run: () => setNav('evidence') },
   { label: 'Runtime', group: 'Ansicht', run: () => setNav('settings') },
 ];
 
@@ -3088,6 +3269,7 @@ const ACTION_COMMANDS = [
   { label: 'Status anfordern', group: 'Aktion', run: () => requestState() },
   { label: 'Tasks aktualisieren', group: 'Aktion', run: () => requestTasks() },
   { label: 'Telemetrie neu laden', group: 'Aktion', run: () => send({ typ: 'state_request' }) },
+  { label: 'Belegblatt drucken', group: 'Aktion', run: () => { setNav('evidence'); window.print(); } },
   { label: 'Theme: Studio Dark', group: 'Theme', run: () => setTheme('studio-dark') },
   { label: 'Theme: Tactile Amber', group: 'Theme', run: () => setTheme('tactile-amber') },
   { label: 'Theme: Cyber Emerald', group: 'Theme', run: () => setTheme('cyber-emerald') },

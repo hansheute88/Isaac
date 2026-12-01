@@ -542,6 +542,28 @@ class TestDashboardRender(unittest.TestCase):
             self.assertIn("Kontrast (WCAG 2.1)", settings_view, "Kontrast-Panel fehlt")
             self.assertIn("WCAG", settings_view, "WCAG-Hinweis fehlt")
 
+            # Zyklus 8: druckbares Belegblatt, ausschließlich aus geladenen Feldern
+            payload = Path(tmp) / "payload_evidence.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["evidence"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            evidence = json.loads(proc.stdout)["views"]["evidence"]
+            self.assertIn("Belegblatt", evidence, "Belegblatt-View fehlt")
+            self.assertIn("Zählwerk", evidence, "Zählwerk-Tabelle fehlt")
+            self.assertIn("Policy-Gate nach Quelle", evidence, "Quellen-Tabelle fehlt")
+            self.assertIn("Verlauf je Tag", evidence, "Tages-Tabelle fehlt")
+            self.assertIn("Läufe mit Gate-Event", evidence, "Lauf-Tabelle fehlt")
+            # Das Blatt muss seine Grenzen selbst benennen, nicht nur Zahlen zeigen.
+            self.assertIn("Nicht in diesem Blatt", evidence, "Grenzen-Abschnitt fehlt")
+            self.assertIn("Gezählt, nicht geschätzt", evidence, "Herkunftshinweis fehlt")
+            self.assertIn("Drucken / PDF", evidence, "Druck-Aktion fehlt")
+            self.assertIn("tool_execution_capability", evidence, "Quellenangabe im Blatt fehlt")
+
 
 if __name__ == "__main__":
     unittest.main()
