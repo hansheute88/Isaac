@@ -462,6 +462,13 @@ _PRIVATE_KEY_RE = re.compile(
     r"-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
     re.DOTALL,
 )
+# A field limit can cut the block before its END marker. Once a block has
+# started, redact everything that survived the cut instead of leaving the
+# header and partial key material in the log.
+_PRIVATE_KEY_TRUNCATED_RE = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*\Z",
+    re.DOTALL,
+)
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
 _API_KEY_RE = re.compile(
     r"\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|xox[baprs]|AKIA|ASIA)[-_A-Za-z0-9]{8,}\b",
@@ -487,6 +494,7 @@ def redact_audit_text(value: str) -> str:
     if not isinstance(value, str) or not value:
         return value
     redacted = _PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", value)
+    redacted = _PRIVATE_KEY_TRUNCATED_RE.sub("[REDACTED_PRIVATE_KEY]", redacted)
     redacted = _BEARER_RE.sub("Bearer [REDACTED]", redacted)
     redacted = _JWT_RE.sub("[REDACTED_JWT]", redacted)
     redacted = _API_KEY_RE.sub("[REDACTED_API_KEY]", redacted)

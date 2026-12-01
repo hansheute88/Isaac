@@ -154,6 +154,19 @@ class AuditSealTest(unittest.TestCase):
         self.assertEqual(last["total_tokens"], 12)
         self.assertEqual(last["hash"], "abc123")
 
+    def test_truncated_private_key_block_is_redacted_at_field_boundary(self):
+        prefix = "x" * 460
+        private_key = (
+            "-----BEGIN PRIVATE KEY-----\n"
+            + "c2VjcmV0" * 20
+            + "\n-----END PRIVATE KEY-----"
+        )
+        AuditLog.steffen_input(prefix + private_key)
+        raw = audit.AUDIT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("-----BEGIN", raw)
+        self.assertNotIn("c2VjcmV0", raw)
+        self.assertIn("[REDACTED_PRIVATE_KEY]", raw)
+
     def test_raw_owner_mode_is_audited_and_keeps_payload(self):
         os.environ["ISAAC_AUDIT_RAW"] = "1"
         AuditLog.steffen_input("raw a@example.com")
