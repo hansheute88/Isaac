@@ -13,10 +13,12 @@ laufen immer. Kein Netzwerkzugriff.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -221,6 +223,20 @@ def _tasks_fixture() -> dict:
                     "latency_ms": 1.75, "input_tokens": 1373, "output_tokens": 9,
                     "provider": "none", "ok": False}},
                 {"phase": "learning", "event": "turn_complete", "data": {}},
+            ],
+        },
+        # Zyklus 9: aus task_results hydratisiert, Trace aus audit.jsonl
+        # rekonstruiert. Bewusst ohne `typ`, `mode` und `declared` — genau die
+        # Felder, die die Persistenz nicht führt (Lücke, keine 0).
+        "8ad93051": {
+            "id": "8ad93051", "status": "done", "beschreibung": "Suche: audit.jsonl",
+            "erstellt": "2026-12-01T16:07:59", "herkunft": "task_results",
+            "trace_vorhanden": True, "trace_quelle": "audit.jsonl",
+            "decision_trace": [
+                {"event": "tool_execution_capability", "ts": "2026-12-01T16:07:59", "data": {
+                    "allowed": False, "policy_source": "implicit-deny",
+                    "resource": "tool:catalog_public_stackoverflow_search",
+                    "reason": "capability denied by policy", "herkunft": "audit.jsonl"}},
             ],
         },
     }
@@ -563,6 +579,133 @@ class TestDashboardRender(unittest.TestCase):
             self.assertIn("Gezählt, nicht geschätzt", evidence, "Herkunftshinweis fehlt")
             self.assertIn("Drucken / PDF", evidence, "Druck-Aktion fehlt")
             self.assertIn("tool_execution_capability", evidence, "Quellenangabe im Blatt fehlt")
+            # Zyklus 9: Herkunft und Lücken stehen im Blatt, nicht nur Zahlen.
+            self.assertIn("aus der Datenbank", evidence, "Herkunft task_results fehlt")
+            self.assertIn("ohne gespeicherten Trace", evidence, "Trace-Lücke nicht benannt")
+            self.assertIn("Als Datei exportieren", evidence, "Export-Aktion fehlt")
+            self.assertIn("audit.jsonl", evidence, "Trace-Quelle fehlt im Blatt")
+            self.assertIn("8ad93051", evidence, "persistierter Lauf fehlt in den Läufen")
+
+
+class TestPersistedEvidence(unittest.TestCase):
+    """Zyklus 9: Persistenz und Export (Kategorie E, rein lesend geprüft).
+
+    Baut einen echten Minibestand (`isaac.db` + `audit.jsonl`) im Tempordner
+    und prüft, dass ausschließlich gespeicherte Felder gezählt werden.
+    """
+
+    def setUp(self):
+        import monitor_evidence as me
+        self.me = me
+        self.tmp = tempfile.mkdtemp(prefix="isaac_evidence_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self._saved = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR", "ISAAC_EVIDENCE_DIR")}
+        os.environ["ISAAC_DATA_DIR"] = self.tmp
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(Path(self.tmp) / "evidenz")
+        self.addCleanup(self._restore_env)
+        me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _restore_env(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _write_fixture(self, with_audit=True):
+        con = sqlite3.connect(Path(self.tmp) / "isaac.db")
+        con.execute(
+            "CREATE TABLE task_results (id TEXT PRIMARY KEY, ts TEXT NOT NULL,"
+            " description TEXT NOT NULL, result TEXT NOT NULL, score REAL DEFAULT 0.0,"
+            " iterations INTEGER DEFAULT 1, provider TEXT DEFAULT '', tags TEXT DEFAULT '[]')"
+        )
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [
+                ("8ad93051", "2026-12-01 16:07:59", "Suche: audit", "ok", 7.5, 1, "groq", "[]"),
+                ("5b5d3fed", "2026-12-01 16:06:26", "Suche: politik", "ok", 6.0, 1, "groq", "[]"),
+                ("3662b7f2", "2026-12-01 16:05:00", "Suche: gate", "ok", 5.0, 1, "groq", "[]"),
+            ],
+        )
+        con.commit()
+        con.close()
+        if not with_audit:
+            return
+        events = [
+            {"typ": "task", "task_id": "8ad93051", "status": "created", "ts": "2026-12-01T16:07:59"},
+            {"typ": "task", "task_id": "8ad93051", "status": "done", "ts": "2026-12-01T16:08:04"},
+            {"typ": "task", "task_id": "5b5d3fed", "status": "failed", "ts": "2026-12-01T16:06:30"},
+            # Nur created/running: kein Abschluss-Event, also kein Status.
+            {"typ": "task", "task_id": "3662b7f2", "status": "created", "ts": "2026-12-01T16:05:00"},
+            {"typ": "task", "task_id": "3662b7f2", "status": "running", "ts": "2026-12-01T16:05:01"},
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:catalog_public_stackoverflow_search",
+             "reason": "capability denied by policy", "ts": "2026-12-01T16:08:00"},
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:bridge_jules",
+             "reason": "capability denied by policy", "ts": "2026-12-01T16:08:01"},
+        ]
+        (Path(self.tmp) / "audit.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+    def test_runs_status_and_trace_come_from_stored_events(self):
+        self._write_fixture()
+        runs = {r["id"]: r for r in self.me.persisted_runs()}
+        self.assertEqual(set(runs), {"8ad93051", "5b5d3fed", "3662b7f2"})
+        first = runs["8ad93051"]
+        self.assertEqual(first["status"], "done", "letzter task-Status gilt")
+        self.assertEqual(first["herkunft"], "task_results")
+        self.assertTrue(first["trace_vorhanden"])
+        self.assertEqual(len(first["decision_trace"]), 2)
+        entry = first["decision_trace"][0]
+        self.assertEqual(entry["event"], "tool_execution_capability")
+        self.assertFalse(entry["data"]["allowed"])
+        self.assertEqual(entry["data"]["policy_source"], "implicit-deny")
+        self.assertNotIn("mode", entry["data"], "mode ist nicht gespeichert — nicht erfunden")
+        self.assertNotIn("declared", entry["data"], "declared ist nicht gespeichert")
+        second = runs["5b5d3fed"]
+        self.assertEqual(second["status"], "failed")
+        self.assertFalse(second["trace_vorhanden"])
+        self.assertEqual(second["decision_trace"], [], "ohne Events kein erfundener Trace")
+        third = runs["3662b7f2"]
+        self.assertIsNone(third["status"], "running ist kein Abschluss — nicht als Status ausgeben")
+        self.assertEqual(third["status_letzter"], "running")
+        self.assertFalse(third["status_final"])
+
+    def test_live_runs_win_and_gaps_are_counted(self):
+        self._write_fixture()
+        live = [{"id": "8ad93051", "erstellt": "2026-12-01T16:07:59", "decision_trace": []}]
+        merged, meta = self.me.merge_runs(live)
+        ids = [t["id"] for t in merged]
+        self.assertEqual(ids.count("8ad93051"), 1, "kein Duplikat aus der DB")
+        self.assertEqual(meta["live"], 1)
+        self.assertEqual(meta["persistiert"], 2)
+        self.assertEqual(meta["persistiert_mit_trace"], 0)
+        self.assertEqual(meta["persistiert_ohne_trace"], 2)
+
+    def test_missing_audit_leaves_status_unknown(self):
+        self._write_fixture(with_audit=False)
+        runs = self.me.persisted_runs()
+        self.assertEqual(len(runs), 3)
+        self.assertTrue(all(r["status"] is None for r in runs), "kein Status erfunden")
+        self.assertTrue(all(not r["trace_vorhanden"] for r in runs))
+
+    def test_export_writes_file_with_matching_checksum(self):
+        self._write_fixture()
+        markdown = "# Isaac · Belegblatt\n\n| Kennzahl | Wert |\n|---|---:|\n| Test | 1 |\n"
+        result = self.me.write_evidence(markdown, {"kennzahlen": [{"k": "Test", "v": 1}]})
+        md_path = Path(result["md"])
+        json_path = Path(result["json"])
+        self.assertTrue(md_path.exists() and json_path.exists())
+        self.assertEqual(md_path.read_text(encoding="utf-8"), markdown)
+        self.assertEqual(result["md_bytes"], len(markdown.encode("utf-8")))
+        self.assertEqual(result["sha256"], hashlib.sha256(markdown.encode("utf-8")).hexdigest())
+        self.assertEqual(json.loads(json_path.read_text(encoding="utf-8"))["kennzahlen"][0]["v"], 1)
+
+    def test_export_rejects_empty_markdown(self):
+        with self.assertRaises(ValueError):
+            self.me.write_evidence("   ", {})
 
 
 if __name__ == "__main__":

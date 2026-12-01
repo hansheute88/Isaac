@@ -26,6 +26,7 @@ from config   import get_config, Level
 from privilege import get_gate, steffen_ctx
 from audit    import AuditLog
 from task_tool_state import get_task_tool_state_store
+from monitor_evidence import merge_runs as merge_evidence_runs, write_evidence
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
 from relay    import get_relay
@@ -69,6 +70,17 @@ def _is_port_in_use(host: str, port: int) -> bool:
 def is_localhost_request(remote: str) -> bool:
     """Dashboard-Resume/Checkpoints nur von localhost (Phase 3.4.3)."""
     return (remote or "").strip() in {"127.0.0.1", "::1", "localhost", ""}
+
+
+def _tasks_payload(executor, limit: int = 200) -> dict:
+    """Live-Puffer plus persistierte Läufe (task_results + audit.jsonl).
+
+    Zyklus 9: nach einem Neustart ist der Live-Puffer leer, die Läufe stehen
+    aber in `task_results`. `merge_runs` ergänzt sie, ohne live Gesehenes zu
+    überschreiben; fehlende Traces bleiben als Lücke markiert.
+    """
+    tasks, meta = merge_evidence_runs(executor.all_tasks(limit), limit)
+    return {"typ": "tasks", "tasks": tasks, "herkunft_meta": meta}
 
 
 def _request_json(request):
@@ -181,7 +193,7 @@ class MonitorServer:
         log.info("Client (aiohttp/ws): %s", request.remote)
 
         await self._send(adapter, {"typ": "init", "state": self._build_state()})
-        await self._send(adapter, {"typ": "tasks", "tasks": self.executor.all_tasks(100)})
+        await self._send(adapter, _tasks_payload(self.executor, 100))
         await self._send(adapter, {"typ": "audit", "entries": AuditLog.recent(60)})
 
         try:
@@ -226,7 +238,7 @@ class MonitorServer:
         log.info(f"Client: {ws.remote_address}")
 
         await self._send(ws, {"typ": "init", "state": self._build_state()})
-        await self._send(ws, {"typ": "tasks", "tasks": self.executor.all_tasks(100)})
+        await self._send(ws, _tasks_payload(self.executor, 100))
         await self._send(ws, {"typ": "audit", "entries": AuditLog.recent(60)})
 
         try:
@@ -260,7 +272,7 @@ class MonitorServer:
         elif t == "state_request":
             await self._send(ws, {"typ": "state", "state": self._build_state()})
         elif t == "tasks_request":
-            await self._send(ws, {"typ": "tasks", "tasks": self.executor.all_tasks(200)})
+            await self._send(ws, _tasks_payload(self.executor, 200))
         elif t == "audit_request":
             await self._send(ws, {"typ": "audit", "entries": AuditLog.recent(msg.get("n", 100))})
         elif t == "ping":
@@ -1126,7 +1138,27 @@ class DashboardHTTPServer:
             app.router.add_post("/api/tools/toggle", toggle_tool)
             app.router.add_post("/api/tools/suggest", suggest_tool)
             app.router.add_get("/api/runtime/settings", runtime_settings)
+            async def export_evidence(request):
+                """Schreibt das Belegblatt als Datei (Kategorie D, nur lokal).
+
+                Der Inhalt kommt aus der Ansicht; hier wird nichts nachgerechnet,
+                damit Datei und Bildschirm nicht auseinanderlaufen.
+                """
+                if not is_localhost_request(request.remote):
+                    return web.json_response(
+                        {"ok": False, "error": "Beleg-Export nur von localhost"}, status=403)
+                data = await _request_json(request)
+                try:
+                    result = write_evidence(data.get("markdown"), data.get("payload") or {})
+                except ValueError as e:
+                    return web.json_response({"ok": False, "error": str(e)}, status=400)
+                except OSError as e:
+                    return web.json_response(
+                        {"ok": False, "error": f"Schreiben fehlgeschlagen: {e}"}, status=500)
+                return web.json_response({"ok": True, **result})
+
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
+            app.router.add_post("/api/evidence/export", export_evidence)
             app.router.add_get("/api/providers", providers_list)
             app.router.add_post("/api/providers/upsert", providers_upsert)
             app.router.add_post("/api/providers/delete", providers_delete)

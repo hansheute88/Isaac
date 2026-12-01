@@ -824,6 +824,11 @@ kbd {
   .sheet th, .sheet td { padding: 3px 4px; }
   .sheet th { font-size: 0.54rem; letter-spacing: 0.04em; }
   .sheet .why, .sheet ul.neg { font-size: 0.68rem; }
+  /* Zwei Spalten statt drei: die Quellenangabe bleibt im Export erhalten,
+     gedruckt und gelesen zählt auf dem Telefon die Zahl. */
+  .sheet th.src, .sheet td.src { display: none; }
+  .sheet-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .sheet-head .no-print { align-items: flex-start !important; }
 }
 
 /* Druck: nur das Belegblatt, schwarz auf weiß. Die Theme-Variablen sind im
@@ -2453,6 +2458,7 @@ function denialRuns() {
     const gate = gateEvents(t);
     return {
       id: String(t.id || ''), status: String(t.status || '—'), at: String(t.erstellt || ''),
+      statusLetzter: String(t.status_letzter || ''), statusFinal: t.status_final !== false,
       checks: gate.length, denied: gate.filter(d => d.allowed !== true).length,
     };
   })
@@ -2473,6 +2479,7 @@ function denialDays(runs) {
 
 function renderDenialHistoryCard() {
   const runs = denialRuns();
+  const ps = persistedStats();
   if (!runs.length) {
     // Kein Gate-Event ist selbst ein Befund: die Strategie kann Werkzeuge vorher abschalten.
     const all = taskList();
@@ -2485,7 +2492,7 @@ function renderDenialHistoryCard() {
     return `<div class="info-card">
       <h3>Verweigerungs-Verlauf <span class="badge badge-dim">0 Gate-Events</span></h3>
       <div class="empty" style="padding:10px;"><span class="etitle">Kein Lauf hat das Gate erreicht</span>
-        ${esc(all.length)} Task-Lauf/Läufe im State, davon <strong>${esc(noTools)}</strong> mit <code>allow_tools = false</code> in der Strategie —
+        ${esc(all.length)} Task-Lauf/Läufe im State (${esc(ps.db)} davon aus task_results), davon <strong>${esc(noTools)}</strong> mit <code>allow_tools = false</code> in der Strategie —
         die Werkzeuge werden also vor der Freigabeprüfung abgeschaltet. Ein Balken entsteht erst, wenn ein Lauf das Gate erreicht.
       </div>
       <div class="eyebrow" style="margin-top:6px;line-height:1.55;">
@@ -2503,8 +2510,10 @@ function renderDenialHistoryCard() {
     <h3 class="wrap">Verweigerungs-Verlauf
       <span class="badge ${denied ? 'badge-amber' : 'badge-emerald'}">${esc(denied)} von ${esc(checks)} verweigert</span>
       <span class="badge badge-dim">${esc(runs.length)} Läufe mit Gate</span>
+      ${ps.db ? `<span class="badge badge-dim">${esc(ps.db)} aus DB</span>` : ''}
     </h3>
     <div class="eyebrow">Verweigerungen je Lauf (chronologisch)</div>
+    ${ps.db ? `<div class="eyebrow">${esc(ps.db)} Lauf/Läufe aus task_results · ${esc(ps.mitTrace)} mit Trace aus audit.jsonl, ${esc(ps.ohneTrace)} ohne (Lücke, keine 0)</div>` : ''}
     ${sparkline(runs.map(r => ({
       v: r.denied, ok: r.denied === 0,
       label: shortId(r.id) + ' · ' + r.status + ' · ' + r.denied + '/' + r.checks + ' verweigert',
@@ -2515,7 +2524,7 @@ function renderDenialHistoryCard() {
       <span>${esc(withDenial)} von ${esc(runs.length)} Läufen betroffen</span>
     </div>
     ${runs.slice(-4).map(r => `<div class="kv">
-        <span class="k">${esc(shortId(r.id))} · ${esc(r.status)}${r.at ? ' · ' + esc(r.at.slice(11, 19)) : ''}</span>
+        <span class="k">${esc(shortId(r.id))} · ${esc(r.status)}${r.statusLetzter && !r.statusFinal ? ' (audit: ' + esc(r.statusLetzter) + ')' : ''}${r.at ? ' · ' + esc(r.at.slice(11, 19)) : ''}</span>
         <span class="v">${esc(r.denied)} von ${esc(r.checks)}${r.denied ? ' · ' + esc(Math.round((r.denied / r.checks) * 100)) + '%' : ''}</span>
       </div>`).join('')}
     ${days.length > 1 ? `<div class="eyebrow" style="margin-top:8px;">Tagesquote</div>
@@ -2555,10 +2564,25 @@ function renderPolicyCard() {
     </div>`;
 }
 
-/* Belegblatt (Zyklus 8): zählt ausschließlich Felder, die bereits geladen
-   sind. Fehlt eine Quelle, steht die Lücke als Lücke im Blatt — kein Wert
-   wird ergänzt, geschätzt, geglättet oder als Erfolg umgedeutet. */
-function renderEvidenceStage() {
+/* Belegblatt (Zyklus 8/9): ein Modell, zwei Ausgaben. Die Ansicht rendert aus
+   `evidenceModel()`, der Export schreibt dasselbe Modell als Markdown — die
+   Zahlen können nicht auseinanderlaufen, weil sie nur einmal gezählt werden.
+   Quelle je Lauf: live aus dem WS-Puffer oder persistiert aus task_results
+   (`herkunft: 'task_results'`, Trace rekonstruiert aus audit.jsonl). */
+function persistedStats() {
+  const all = taskList();
+  const db = all.filter(t => String(t.herkunft || '') === 'task_results');
+  return {
+    live: all.length - db.length,
+    db: db.length,
+    mitTrace: db.filter(t => t.trace_vorhanden === true).length,
+    ohneTrace: db.filter(t => t.trace_vorhanden === false).length,
+  };
+}
+
+/* Zählt ausschließlich Felder, die bereits geladen sind. Fehlt eine Quelle,
+   steht die Lücke als Lücke im Modell — kein Wert wird ergänzt oder geschätzt. */
+function evidenceModel() {
   const all = taskList();
   const runs = denialRuns();
   const days = denialDays(runs);
@@ -2569,49 +2593,105 @@ function renderEvidenceStage() {
   const denied = runs.reduce((s, r) => s + r.denied, 0);
   const allowed = Math.max(0, checks - denied);
   const rate = checks ? Math.round((denied / checks) * 100) : 0;
+  const ps = persistedStats();
   const pct = (d, c) => (c ? Math.round((d / c) * 100) + '%' : '—');
-  const z = v => (v === null || v === undefined || v === '') ? '—' : v;
   const sorted = obj => Object.entries(obj && typeof obj === 'object' ? obj : {}).sort((a, b) => b[1] - a[1]);
   const dump = obj => sorted(obj).map(([k, v]) => k + ' ' + v).join(' · ') || '—';
   const conn = STATE.ws ? (STATE.ws.readyState === 1 ? 'offen' : 'getrennt') : 'nicht verbunden';
-  const row = (k, v, q) => `<tr><td>${esc(k)}</td><td class="n">${esc(z(v))}</td><td class="why">${esc(q)}</td></tr>`;
-  const runRows = runs.slice().reverse().map(r => `<tr>
+
+  const kennzahlen = [
+    { k: 'Task-Läufe sichtbar', v: all.length, q: 'tasks[] = live + task_results' },
+    { k: 'davon live im Puffer', v: ps.live, q: 'executor.all_tasks()' },
+    { k: 'davon aus der Datenbank', v: ps.db, q: 'task_results' },
+    { k: 'davon ohne gespeicherten Trace', v: ps.ohneTrace, q: 'kein capability-Event in audit.jsonl — Lücke, keine 0' },
+    { k: 'Läufe mit Gate-Event', v: runs.length, q: 'decision_trace: tool_execution_capability' },
+    { k: 'Gate-Prüfungen', v: checks, q: 'Summe je Lauf, höchstens die letzten 30' },
+    { k: 'davon verweigert', v: denied, q: 'allowed !== true' },
+    { k: 'davon erlaubt', v: allowed, q: 'allowed === true' },
+    { k: 'Verweigerungsquote', v: checks ? rate + '%' : '—', q: 'verweigerte geteilt durch geprüfte Prüfungen, gerundet' },
+    { k: 'Ausführungen ohne status_code', v: unclear.count, q: 'als „unklar" markiert, nicht als Fehlercode erfunden' },
+    { k: 'Audit-Einträge im Puffer', v: num(audit.total_buffer, 0), q: 'audit.total_buffer' },
+  ];
+
+  const grenzen = [
+    'Kein Nachweis von Antwortqualität: das Blatt zählt Zustände, keine Inhalte und keine Modellausgaben.',
+    'Kein Nachweis über Läufe außerhalb des Lesefensters — ' + all.length + ' Läufe sind alles, was jetzt lesbar ist.',
+    allowed
+      ? allowed + ' von ' + checks + ' Prüfungen wurden erlaubt — beide Ausgänge stehen im Blatt.'
+      : 'Alle ' + checks + ' Prüfungen endeten verweigert; ein erlaubter Balken existiert in diesem Datensatz nicht.',
+    ps.ohneTrace
+      ? ps.ohneTrace + ' Läufe stammen aus der Datenbank ohne gespeicherten Trace; ihre Gate-Zahl ist unbekannt, nicht null.'
+      : 'Jeder Lauf aus der Datenbank trägt Gate-Events aus audit.jsonl.',
+    'Gate-Events aus audit.jsonl tragen weder `mode` noch `declared` — beides bleibt dort unbekannt statt angenommen.',
+    'Der Abschlussstatus persistierter Läufe steht nicht im Audit-Log (dort nur created/running/done, kein failed); er bleibt unbekannt statt aus dem Ergebnis erschlossen.',
+    'Ausführungsereignisse (execution_failed, model_call) werden nicht persistiert — „ohne status_code" zählt daher nur live gelesene Läufe.',
+    'Keine Prognose und keine Glättung: jede Zeile ist eine Zählung aus dem geladenen Datensatz.',
+  ];
+
+  return {
+    erzeugt: clockTime(), telemetrie: lastStateAtLabel(),
+    theme: themeNameNow(), verbindung: conn,
+    herkunft: ps,
+    kennzahlen,
+    quellen: sorted(pol.sources).map(([k, v]) => ({ quelle: k, pruefungen: v })),
+    werkzeuge: dump(pol.tools), modus: dump(pol.modes),
+    undeclared: pol.undeclared, pruefungen: pol.checks,
+    tage: days.map(([tag, d]) => ({
+      tag, laeufe: d.runs, pruefungen: d.checks, verweigert: d.denied,
+      quote: pct(d.denied, d.checks),
+    })),
+    laeufe: runs.slice().reverse().map(r => ({
+      id: r.id, status: r.status, zeit: (r.at || '').slice(0, 19) || 'ohne Zeit',
+      statusHinweis: (r.statusLetzter && !r.statusFinal) ? 'audit: ' + r.statusLetzter + ', kein Abschluss' : '',
+      verweigert: r.denied, pruefungen: r.checks, quote: pct(r.denied, r.checks),
+    })),
+    grenzen,
+    quellenangabe: 'Decision Traces (tool_execution_capability, strategy_selected), task_results, '
+      + 'audit.jsonl, audit.total_buffer, Policy-Statistik aus tool_policy. Gezählt, nicht geschätzt. '
+      + 'Das Blatt wird clientseitig aus dem geladenen State erzeugt; der Export schreibt genau diese Zahlen.',
+  };
+}
+
+function renderEvidenceStage() {
+  const m = evidenceModel();
+  const z = v => (v === null || v === undefined || v === '') ? '—' : v;
+  const row = x => `<tr><td>${esc(x.k)}</td><td class="n">${esc(z(x.v))}</td><td class="why src">${esc(x.q)}</td></tr>`;
+  const runRows = m.laeufe.map(r => `<tr>
         <td>${esc(shortId(r.id))}</td>
-        <td>${esc(r.status)}</td>
-        <td>${esc((r.at || '').slice(0, 19) || 'ohne Zeit')}</td>
-        <td class="n">${esc(r.denied)}/${esc(r.checks)}</td>
-        <td class="n">${esc(pct(r.denied, r.checks))}</td>
+        <td>${esc(z(r.status))}${r.statusHinweis ? ` <span class="why">(${esc(r.statusHinweis)})</span>` : ''}</td>
+        <td>${esc(r.zeit)}</td>
+        <td class="n">${esc(r.verweigert)}/${esc(r.pruefungen)}</td>
+        <td class="n">${esc(r.quote)}</td>
       </tr>`).join('');
+  const ex = STATE.lastExport;
+  const exportInfo = ex
+    ? `<div class="why" id="evidence-export-status">${ex.md
+        ? 'Serverkopie: <code>' + esc(ex.md) + '</code><br>'
+        : 'Serverkopie: nicht möglich (' + esc(ex.server_fehler || '—') + ')<br>'}Download: <code>${esc(ex.download || '—')}</code> · ${esc(ex.md_bytes)} B · sha256 ${esc(String(ex.sha256 || '').slice(0, 12))}</div>`
+    : '<div class="why" id="evidence-export-status">Noch kein Export in dieser Sitzung.</div>';
 
   return `
-    <article class="sheet" aria-label="Belegblatt: was das Dashboard messbar belegt">
+    <article class="sheet" id="evidence-sheet" aria-label="Belegblatt: was das Dashboard messbar belegt">
       <div class="sheet-head">
         <div>
           <div class="sheet-title">Isaac · Belegblatt</div>
           <div class="sheet-meta" style="margin-top:4px;">
-            Erzeugt ${esc(clockTime())} · Telemetrie ${esc(lastStateAtLabel())}<br>
-            Theme ${esc(themeNameNow())} · WS ${esc(conn)}
+            Erzeugt ${esc(m.erzeugt)} · Telemetrie ${esc(m.telemetrie)}<br>
+            Theme ${esc(m.theme)} · WS ${esc(m.verbindung)}
           </div>
         </div>
-        <div class="no-print">
+        <div class="no-print" style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
+          <button type="button" class="btn btn-sm" onclick="exportEvidence()" title="Beleg als Datei schreiben">Als Datei exportieren</button>
           <button type="button" class="btn btn-sm" onclick="window.print()" title="Drucken oder als PDF sichern">Drucken / PDF</button>
+          ${exportInfo}
         </div>
       </div>
 
       <section>
         <h4>Zählwerk</h4>
         <table>
-          <thead><tr><th>Kennzahl</th><th class="n">Wert</th><th>Quelle im Datensatz</th></tr></thead>
-          <tbody>
-            ${row('Task-Läufe im State', all.length, 'tasks[]')}
-            ${row('Läufe mit Gate-Event', runs.length, 'decision_trace: tool_execution_capability')}
-            ${row('Gate-Prüfungen', checks, 'Summe je Lauf, höchstens die letzten 30 Läufe')}
-            ${row('davon verweigert', denied, 'allowed !== true')}
-            ${row('davon erlaubt', allowed, 'allowed === true')}
-            ${row('Verweigerungsquote', checks ? rate + '%' : '—', 'verweigerte geteilt durch geprüfte Prüfungen, gerundet')}
-            ${row('Ausführungen ohne status_code', z(unclear.count), 'als „unklar" markiert, nicht als Fehlercode erfunden')}
-            ${row('Audit-Einträge im Puffer', num(audit.total_buffer, 0), 'audit.total_buffer')}
-          </tbody>
+          <thead><tr><th>Kennzahl</th><th class="n">Wert</th><th class="src">Quelle im Datensatz</th></tr></thead>
+          <tbody>${m.kennzahlen.map(row).join('')}</tbody>
         </table>
       </section>
 
@@ -2620,15 +2700,15 @@ function renderEvidenceStage() {
         <table>
           <thead><tr><th>Quelle</th><th class="n">Prüfungen</th></tr></thead>
           <tbody>
-            ${sorted(pol.sources).length
-              ? sorted(pol.sources).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(v)}</td></tr>`).join('')
+            ${m.quellen.length
+              ? m.quellen.map(q => `<tr><td>${esc(q.quelle)}</td><td class="n">${esc(q.pruefungen)}</td></tr>`).join('')
               : '<tr><td colspan="2" class="why">Keine Quelle im Trace — es liegt kein Gate-Event vor.</td></tr>'}
           </tbody>
         </table>
         <div class="why" style="margin-top:6px;">
-          Verweigerte Werkzeuge: ${esc(dump(pol.tools))}<br>
-          Modus: ${esc(dump(pol.modes))}<br>
-          Capability nicht deklariert: ${esc(pol.undeclared)} von ${esc(pol.checks)} Prüfungen
+          Verweigerte Werkzeuge: ${esc(m.werkzeuge)}<br>
+          Modus: ${esc(m.modus)}<br>
+          Capability nicht deklariert: ${esc(m.undeclared)} von ${esc(m.pruefungen)} Prüfungen${m.herkunft.mitTrace ? ' (mode/declared nur aus Live-Traces)' : ''}
         </div>
       </section>
 
@@ -2637,8 +2717,8 @@ function renderEvidenceStage() {
         <table>
           <thead><tr><th>Tag</th><th class="n">Läufe</th><th class="n">Prüfungen</th><th class="n">Verweigert</th><th class="n">Quote</th></tr></thead>
           <tbody>
-            ${days.length
-              ? days.map(([day, d]) => `<tr><td>${esc(day)}</td><td class="n">${esc(d.runs)}</td><td class="n">${esc(d.checks)}</td><td class="n">${esc(d.denied)}</td><td class="n">${esc(pct(d.denied, d.checks))}</td></tr>`).join('')
+            ${m.tage.length
+              ? m.tage.map(d => `<tr><td>${esc(d.tag)}</td><td class="n">${esc(d.laeufe)}</td><td class="n">${esc(d.pruefungen)}</td><td class="n">${esc(d.verweigert)}</td><td class="n">${esc(d.quote)}</td></tr>`).join('')
               : '<tr><td colspan="5" class="why">Ohne Gate-Event entsteht kein Tag.</td></tr>'}
           </tbody>
         </table>
@@ -2649,29 +2729,110 @@ function renderEvidenceStage() {
         <table>
           <thead><tr><th>Lauf</th><th>Status</th><th>Zeit</th><th class="n">Verweigert</th><th class="n">Quote</th></tr></thead>
           <tbody>
-            ${runRows || `<tr><td colspan="5" class="why">Kein Lauf hat das Gate erreicht — ${esc(all.length)} Task-Lauf/Läufe im State, keiner mit <code>tool_execution_capability</code>-Event.</td></tr>`}
+            ${runRows || `<tr><td colspan="5" class="why">Kein Lauf hat das Gate erreicht — ${esc(m.kennzahlen[0].v)} Task-Lauf/Läufe sichtbar, keiner mit <code>tool_execution_capability</code>-Event.</td></tr>`}
           </tbody>
         </table>
       </section>
 
       <section>
         <h4>Nicht in diesem Blatt</h4>
-        <ul class="neg">
-          <li>Kein Nachweis von Antwortqualität: das Blatt zählt Zustände, keine Inhalte und keine Modellausgaben.</li>
-          <li>Kein Nachweis über Läufe außerhalb des aktuellen Puffers — ${esc(all.length)} Task-Läufe sind alles, was jetzt lesbar ist.</li>
-          ${allowed
-            ? `<li>${esc(allowed)} von ${esc(checks)} Prüfungen wurden erlaubt — beide Ausgänge stehen im Blatt.</li>`
-            : `<li>Alle ${esc(checks)} Prüfungen endeten verweigert; ein erlaubter Balken existiert in diesem Datensatz nicht.</li>`}
-          <li>Keine Prognose und keine Glättung: jede Zeile ist eine Zählung aus dem geladenen Datensatz.</li>
-        </ul>
+        <ul class="neg">${m.grenzen.map(g => `<li>${esc(g)}</li>`).join('')}</ul>
       </section>
 
       <div class="why" style="margin-top:16px;border-top:1px solid var(--border);padding-top:8px;">
-        Quellen: Decision Traces (<code>tool_execution_capability</code>, <code>strategy_selected</code>),
-        <code>audit.total_buffer</code>, Policy-Statistik aus <code>tool_policy</code>.
-        Gezählt, nicht geschätzt. Das Blatt wird clientseitig aus dem geladenen State erzeugt und schreibt nichts.
+        ${esc(m.quellenangabe)}
       </div>
     </article>`;
+}
+
+/* Dieselben Zahlen als Markdown. Kein zweiter Zählweg: `evidenceModel()` ist
+   die einzige Quelle für Ansicht und Datei. */
+function evidenceMarkdown(m) {
+  const z = v => (v === null || v === undefined || v === '') ? '—' : String(v);
+  const out = [];
+  out.push('# Isaac · Belegblatt', '');
+  out.push('Erzeugt ' + m.erzeugt + ' · Telemetrie ' + m.telemetrie + '  ');
+  out.push('Theme ' + m.theme + ' · WS ' + m.verbindung, '');
+  out.push('## Zählwerk', '', '| Kennzahl | Wert | Quelle im Datensatz |', '|---|---:|---|');
+  m.kennzahlen.forEach(x => out.push('| ' + x.k + ' | ' + z(x.v) + ' | ' + x.q + ' |'));
+  out.push('', '## Policy-Gate nach Quelle', '', '| Quelle | Prüfungen |', '|---|---:|');
+  if (m.quellen.length) m.quellen.forEach(q => out.push('| ' + q.quelle + ' | ' + q.pruefungen + ' |'));
+  else out.push('| — | keine Quelle im Trace |');
+  out.push('', 'Verweigerte Werkzeuge: ' + m.werkzeuge,
+           'Modus: ' + m.modus,
+           'Capability nicht deklariert: ' + m.undeclared + ' von ' + m.pruefungen + ' Prüfungen'
+             + (m.herkunft.mitTrace ? ' (mode/declared nur aus Live-Traces)' : ''), '');
+  out.push('## Verlauf je Tag', '', '| Tag | Läufe | Prüfungen | Verweigert | Quote |', '|---|---:|---:|---:|---:|');
+  if (m.tage.length) m.tage.forEach(d => out.push('| ' + d.tag + ' | ' + d.laeufe + ' | ' + d.pruefungen + ' | ' + d.verweigert + ' | ' + d.quote + ' |'));
+  else out.push('| — | ohne Gate-Event entsteht kein Tag | | | |');
+  out.push('', '## Läufe mit Gate-Event', '', '| Lauf | Status | Zeit | Verweigert | Quote |', '|---|---|---|---:|---:|');
+  if (m.laeufe.length) m.laeufe.forEach(r => out.push('| ' + r.id + ' | ' + (r.statusHinweis ? '— (' + r.statusHinweis + ')' : z(r.status)) + ' | ' + r.zeit + ' | ' + r.verweigert + '/' + r.pruefungen + ' | ' + r.quote + ' |'));
+  else out.push('| — | kein Lauf hat das Gate erreicht | | | |');
+  out.push('', '## Nicht in diesem Blatt', '');
+  m.grenzen.forEach(g => out.push('- ' + g));
+  out.push('', '---', '', m.quellenangabe, '');
+  return out.join('\n');
+}
+
+function downloadText(name, text, mime) {
+  try {
+    const blob = new Blob([text], { type: (mime || 'text/markdown') + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+    return true;
+  } catch (e) { return false; }
+}
+
+async function sha256Hex(text) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return ''; }
+}
+
+/* Export in zwei Wegen, immer mit demselben Text: die Serverkopie (nur lokal,
+   damit das Belegblatt den Puffer überlebt) und ein echter Download (überall).
+   Der Text wird VOR dem Senden berechnet und identisch verwendet. */
+async function exportEvidence() {
+  const model = evidenceModel();
+  const markdown = evidenceMarkdown(model);
+  const digest = await sha256Hex(markdown);
+  const now = new Date();
+  const stamp = now.getFullYear().toString()
+    + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0')
+    + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0')
+    + String(now.getSeconds()).padStart(2, '0');
+  const name = 'beleg-' + stamp + '.md';
+  let server = null, problem = '';
+  try {
+    const res = await fetch('/api/evidence/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown, payload: model }),
+    });
+    const body = await res.json().catch(() => ({ ok: false, error: 'Antwort unlesbar (HTTP ' + res.status + ')' }));
+    if (body && body.ok) server = body;
+    else problem = (body && body.error) || ('HTTP ' + res.status);
+  } catch (e) {
+    problem = (e && e.message) ? e.message : 'Netzwerkfehler';
+  }
+  const downloaded = downloadText(name, markdown);
+  STATE.lastExportMarkdown = markdown;
+  STATE.lastExport = {
+    md: server ? server.md : null,
+    download: downloaded ? name : null,
+    md_bytes: new TextEncoder().encode(markdown).length,
+    sha256: digest,
+    server_fehler: problem || null,
+  };
+  toast(server
+    ? ('Beleg gespeichert: ' + server.md + ' (' + server.md_bytes + ' B)')
+    : ('Beleg heruntergeladen: ' + name + ' — Serverkopie nicht möglich (' + problem + ')'),
+    server ? 'ok' : 'err');
+  renderStage();
 }
 
 function renderSignalsStage() {
@@ -3261,6 +3422,7 @@ const NAV_COMMANDS = [
   { label: 'Governance', group: 'Ansicht', run: () => setNav('governance') },
   { label: 'Signale & Latenz', group: 'Ansicht', run: () => setNav('signals') },
   { label: 'Belegblatt', group: 'Ansicht', run: () => setNav('evidence') },
+  { label: 'Beleg als Datei exportieren', group: 'Aktion', run: () => { setNav('evidence'); exportEvidence(); } },
   { label: 'Runtime', group: 'Ansicht', run: () => setNav('settings') },
 ];
 

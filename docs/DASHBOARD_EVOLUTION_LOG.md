@@ -1117,3 +1117,158 @@ das Blatt als JSON/Markdown-Datei mit denselben Zählern, damit es den Puffer ü
 | P2 | Beleg als Datei (`--evidence`-Äquivalent) | braucht Schreibpfad; würde B33 entschärfen |
 | P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
 | P3 | p95 und Held-Quote im Verlauf | Vorbild agentlighthouse; reine UI, sobald der Zustand existiert |
+
+## Zyklus 9 — 2026-12-01
+
+### 1. Auftrag
+
+Leitthema: **Evidenz überlebt den Neustart.** Nach Zyklus 8 stand der Beleg nur im
+Live-Puffer: nach einem Serverstart zeigte der Verlauf 0 Läufe, obwohl 81 Zeilen in
+`task_results` lagen. Dazu der selbst benannte nächste Schritt `--evidence`
+(dasselbe Blatt als Datei).
+
+### 2. Befund am realen Bestand (nicht angenommen)
+
+Vor jeder Zeile Code wurde geprüft, was tatsächlich gespeichert ist:
+
+| Quelle | Was drin steht | Was **nicht** drin steht |
+|---|---|---|
+| `task_results` (89 Zeilen) | `id, ts, description, result, score, iterations, provider, tags` | **keine Spalte für den Decision Trace**, kein Status |
+| `audit.jsonl` · `typ="task"` (344) | `task_id, status, score, detail, ts` | Status nur `created`/`running`/`done`/`tool_result` — **kein `failed`** |
+| `audit.jsonl` · `typ="capability"` (105) | `task_id, allowed, resource, policy_source, reason, ts` | kein `mode`, kein `declared` |
+| Identitäten | alle **89** `task_results`-IDs kommen in den `task`-Events vor; **7** Läufe haben `capability`-Events | zwei weitere `capability`-IDs (`t-trace-*`) stammen aus Tests |
+
+Daraus folgt: der **Lauf** kommt aus `task_results`, der **Status** aus dem letzten
+`task`-Event, die **Gate-Prüfungen** aus den `capability`-Events. Alles andere bleibt
+Lücke. Ein Trace lässt sich nicht rekonstruieren, weil er nie geschrieben wurde.
+
+### 3. Umsetzung
+
+**Neu: `monitor_evidence.py`** (Kategorie D, rein lesend, kein Kernel-Import):
+`persisted_runs()` liest `task_results` (read-only SQLite-URI) und `audit.jsonl`
+einmal je Änderung (Cache 2 s, weil der WS-Poll im 0,5-s-Takt läuft) und baut
+Läufe im Format der Live-Tasks. `merge_runs()` legt Live-Läufe zuerst und ergänzt
+nur, was nicht live ist — nie überschreiben, nie duplizieren.
+
+**Status als Lücke:** `done` ist final, `running` nicht. Ein Lauf mit letztem
+Audit-Stand `running` bekommt `status: null`, `status_letzter: "running"`,
+`status_final: false`. Die UI zeigt `— (audit: running, kein Abschluss)`. Vorher
+hätte sie „running" behauptet — also einen laufenden Task, der seit Stunden fertig ist.
+
+**`monitor_server.py`:** `_tasks_payload()` liefert live + persistiert plus
+`herkunft_meta` (live / persistiert / mit Trace / ohne Trace). Alle drei
+`tasks`-Sendestellen nutzen ihn.
+
+**`dashboard.html`:** `persistedStats()`; Verlaufskarte und Belegblatt zeigen
+„davon aus der Datenbank", „davon ohne gespeicherten Trace"; das Blatt nennt die
+drei neuen Lücken (Status, `mode`/`declared`, Ausführungsereignisse).
+
+**Export (zwei Wege, ein Text):** `evidenceModel()` ist die einzige Zählquelle;
+`renderEvidenceStage()` und `evidenceMarkdown()` lesen dasselbe Modell, damit
+Bildschirm und Datei nicht auseinanderlaufen können. `exportEvidence()` schreibt
+per `POST /api/evidence/export` eine Serverkopie (`workspace/evidence/beleg-*.md`
++ `.json`, nur von localhost) **und** lädt dieselbe Datei herunter; beide tragen
+denselben SHA-256, den der Browser vor dem Senden berechnet.
+
+### 4. Der Beleg: Vorher → Neustart → Nachher
+
+Echter Lauf über den WebSocket (`087b5aa2`), dann Server beendet (PID 11876) und
+neu gestartet (PID 12751). Vorher: 1 live + 89 aus der DB. Nachher: 0 live, 90 aus
+der DB — dieselben Gate-Läufe, dieselben Zahlen.
+
+| Kennzahl | vor dem Neustart | nach dem Neustart |
+|---|---|---|
+| Task-Läufe sichtbar | 90 (1 live / 89 DB) | 90 (0 live / 90 DB) |
+| Läufe mit Gate-Event | 8 | **8** (identische IDs) |
+| Gate-Prüfungen | 24 | **24** |
+| davon verweigert / erlaubt | 24 / 0 | **24 / 0** |
+| Verlauf je Tag | 30.11.: 5/15 · 01.12.: 3/9 | **unverändert** |
+| Läufe ohne Trace (Lücke) | 82 | 82 |
+
+Der Dateidiff der beiden Exporte zeigt **nur** die ehrlichen Verschiebungen:
+live 1→0 / DB 89→90, `unklar` 1→0 und Audit-Puffer 72→44 (beides live-only Zähler),
+`mode`/`declared` unbekannt statt aus dem Live-Trace, und der Status von `087b5aa2`
+von `done` auf `— (audit: running, kein Abschluss)` — sein Abschluss wurde nie
+persistiert. Die Gate-Zahlen und alle Laufzeilen sind im Diff **nicht** enthalten.
+
+### 5. Datei = Ansicht (nachgewiesen, nicht behauptet)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Download (`beleg-20261201-113554.md`) | 3390 B, `sha256 3d114f81…` — identisch mit dem im Browser berechneten Hash |
+| Serverkopie aus genau dieser Datei (`POST`, localhost) | `workspace/evidence/beleg-20261201-163612.md`, 3390 B, gleicher Hash, `cmp` leer |
+| DOM ↔ Markdown (im Browser verglichen) | `equal: true`, 0 Abweichungen in Zählwerk, Tages- und Lauf-Tabelle |
+| Nach dem Neustart erneut | Export 3408 B, `sha256 5f581aae…`, DOM ↔ Datei wieder `equal: true` |
+| Nach den Text-Ergänzungen | Export 3589 B, `sha256 e8449374…`, DOM ↔ Datei `equal: true` |
+
+Der Preview-Tunnel kommt **nicht** von localhost; die Serverkopie antwortet dort
+ehrlich mit 403 („Beleg-Export nur von localhost"), der Download funktioniert
+trotzdem — die Statuszeile nennt beides. Die Serverkopie wurde deshalb vom
+Workspace aus mit genau der heruntergeladenen Datei geschrieben.
+
+### 6. B35 — Mobil-Layout des Blatts (behoben)
+
+Der 390-px-Screenshot zeigte die Tabelle dreispaltig zusammengequetscht
+(„davon ohne gespeichert en Trace"). Gemessen: 0 auslaufende Knoten, aber unlesbar.
+Fix scoped auf `max-width: 520px`: die Spalte „Quelle im Datensatz" wird
+ausgeblendet (sie steht im Export), der Blattkopf stapelt. Nachher 390 px:
+Blatt **345 px**, 0 auslaufende Knoten, `td.src` → `display: none`,
+`.sheet-head` → `column`. Bei 1440 px bleibt die Spalte sichtbar (Blatt 815 px).
+
+### 7. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Volle Suite | **284 Tests OK** (279 + 5 neue Persistenz-/Export-Tests) |
+| `tests_dashboard_render` | **14 Tests OK** |
+| `node --check` (Inline-Skript, 119 100 Zeichen) | OK |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTTP `/`, `/healthz` | 200 / 200 |
+| WS `:3004/ws` | `init`, `tasks_request` → 90 Tasks, `herkunft_meta` korrekt |
+| Server-Neustart | Live 0 → 90 persistierte Läufe, 8 Gate-Läufe mit identischen IDs |
+| Druck-Emulation | `body` #fff / #000, Blattrahmen 0, Header und `aside` `display: none` |
+| 1440 / 390 px | Overflow 0 / 0, 0 auslaufende Knoten |
+
+### 8. Umfang
+
+Geändert: `monitor_evidence.py` (neu, D), `monitor_server.py` (D, Payload + Route),
+`dashboard.html` (D), `tests_dashboard_render.py` (E, 5+2 Tests, 3 Assertions).
+`tool_policy.py`, `executor.py`, `memory.py` und `data/neural_weights.json`
+unverändert; `record_*` weiterhin nicht verdrahtet.
+
+### 9. Recherche (Stand 2026-12-01)
+
+Die Nachbarschaft löst genau diese Lücke — mit einem Muster, das Isaac noch fehlt:
+
+| Fund | Datum / Lizenz | Wie es die Persistenz-/Export-Lücke löst |
+|---|---|---|
+| [chainproof](https://github.com/vajramatt/chainproof) | 2026-08-16, MIT | durable missions, append-only Checkpoints; `chainproof export RUN_ID proof.json` + `verify-file` prüft Kette, Sequenz, Kopf **ohne** Datenbank |
+| [halo-record](https://github.com/bkuan001/halo-record) | MIT | `halo export … -o evidence.csv` **plus** `evidence.csv.manifest.json` mit `csv_sha256` — nachträgliche Bearbeitung bricht den Manifest-Bezug |
+| [agent-receipts/dashboard](https://github.com/agent-receipts/dashboard) | Go, lokal | reiner Leser auf der SQLite-Receipt-DB; Verify strukturell (ohne Schlüssel) oder vollständig (Ed25519) |
+| [agent-runner](https://github.com/Codagent-AI/agent-runner/blob/main/docs/run-state-and-audit.md) | — | Run-State **außerhalb** der Session: `state.json`, `audit.log` (JSONL), `run-metrics.json` — „inspected, resumed, debugged, audited after the CLI exits" |
+| [agentlog](https://github.com/rutts29/agentlog) | — | normalisiert on-device-Artefakte in ein **SQLite-Evidence-Ledger**; Dashboard und MCP lesen nur |
+| [agentpaas audit-export](https://github.com/AgentPaaS-ai/agentpaas/blob/main/docs/audit-export.md) | — | `audit export --output audit.jsonl`, `audit verify --file` prüft `seq`/`prev_hash`/`record_hash` auf einer zweiten Maschine |
+| [agentlens](https://github.com/agentkitai/agentlens) | MIT | flugschreiberartige Hash-Kette, explizit für EU-AI-Act-Art.-12-Rechenschaft |
+| [pushary](https://pushary.com/docs/agents/audit-log) | — | „Verifiable export" als JSON mit Kette + signierten Checkpoints, Prüfung ohne Konto/Schlüssel/Netz |
+| [durable-agents](https://github.com/AleBrito124356/durable-agents) | — | SQLite-Job-Store + JSONL-Logs sind die Quelle; das Dashboard ist ein statischer Leser davon |
+| [agent-replay](https://github.com/clay-good/agent-replay) | — | `export --format json/jsonl/golden` aus SQLite-Traces |
+
+**Was das für Isaac heißt:** Alle zehn trennen *Aufzeichnung* (per Run persistiert)
+von *Anzeige* (reiner Leser) — Isaac hat beides vermischt: der Trace lebt nur im
+Executor-Speicher, `task_results` hält nur das Ergebnis. Solange das so ist, kann
+kein Export die Gate-Zahl eines Laufs belegen, außer sie steht zufällig im Audit.
+Konkret offen: (a) Trace je Lauf persistieren (Kernel, Owner-Freigabe),
+(b) Manifest mit `md_sha256` + Kettenkopf (UI/Monitor, klein), (c) portables
+`verify` über die Kette (braucht (a)).
+
+### 10. Offene Prioritäten
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | **Trace je Lauf persistieren** (B33-Rest) | `executor.py`/`audit.py`; ohne das bleibt die Gate-Zahl persistierter Läufe eine Rekonstruktion aus dem Audit |
+| P1 | Manifest + Kettenkopf beim Export | Vorbild halo-record/chainproof; klein, aber ohne (P1) nur über Live-Traces ehrlich |
+| P1 | Gate-Zustand „held" | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |
