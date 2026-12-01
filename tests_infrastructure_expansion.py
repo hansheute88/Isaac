@@ -302,6 +302,65 @@ class TestResearchWatch(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertTrue(items[0].item_id.endswith("W-ok"))
 
+    def test_lobsters_is_a_default_source(self):
+        self.assertIn("lobsters", research_watch.DEFAULT_SOURCES)
+        self.assertIn("lobsters", research_watch.FETCHERS)
+
+    def test_parse_lobsters_uses_discussion_url_and_filters_old(self):
+        payload = [
+            {
+                "short_id": "abc123",
+                "title": "Agent memory in practice",
+                "url": "https://example.org/post",
+                "comments_url": "https://lobste.rs/s/abc123",
+                "created_at": "2026-11-29T10:00:00Z",
+                "score": 12,
+                "comment_count": 7,
+                "tags": ["ai", "memory"],
+            },
+            {
+                "short_id": "stale",
+                "title": "Old thread",
+                "created_at": "2020-01-01T00:00:00Z",
+            },
+        ]
+        items = research_watch.parse_lobsters(payload, days=30)
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item.source, "lobsters")
+        self.assertEqual(item.item_id, "abc123")
+        self.assertEqual(item.url, "https://lobste.rs/s/abc123")
+        self.assertEqual(item.meta["comments"], 7)
+        self.assertEqual(item.meta["article_url"], "https://example.org/post")
+
+    def test_fetch_lobsters_filters_the_newest_feed_locally(self):
+        rows = [
+            {
+                "short_id": "a1",
+                "title": "Notes on agent memory",
+                "created_at": "2026-11-30T08:00:00.000-06:00",
+                "tags": ["ai"],
+            },
+            {
+                "short_id": "b2",
+                "title": "Roc version 0.1.0",
+                "created_at": "2026-11-30T06:52:37.778-06:00",
+                "tags": ["release"],
+            },
+        ]
+        with patch.object(research_watch, "_lobsters_feed", return_value=rows):
+            items = research_watch.fetch_lobsters("agent memory", limit=4, days=30, timeout=1.0)
+        self.assertEqual([item.item_id for item in items], ["a1"])
+        self.assertEqual(items[0].url, "https://lobste.rs/s/a1")
+
+    def test_parse_lobsters_builds_discussion_url_from_short_id(self):
+        items = research_watch.parse_lobsters(
+            [{"short_id": "xyz789", "title": "MCP debate", "created_at": "2026-11-30T08:00:00Z"}],
+            days=30,
+        )
+        self.assertEqual(items[0].url, "https://lobste.rs/s/xyz789")
+        self.assertEqual(items[0].published, "2026-11-30")
+
     def test_openalex_inverted_abstract_and_dedupe(self):
         payload = {
             "results": [

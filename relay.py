@@ -126,6 +126,81 @@ class ProviderHealth:
         return time.monotonic() >= self.blacklisted_until
 
 
+CONTEXT_WINDOW_MARKERS = (
+    "context length",
+    "context_length",
+    "context window",
+    "context_window",
+    "maximum context",
+    "too many tokens",
+    "prompt is too long",
+    "input is too long",
+    "request is too large",
+    "request too large",
+    "token limit exceeded",
+    "exceeds the maximum",
+    "max_tokens_per_request",
+)
+
+RATE_LIMIT_MARKERS = (
+    "rate limit",
+    "ratelimit",
+    "rate_limit",
+    "too many requests",
+    "resource_exhausted",
+    "resource exhausted",
+    "insufficient_quota",
+    "quota exceeded",
+    "quota_exceeded",
+    "tokens per minute",
+    "requests per minute",
+    "429",
+)
+
+OFFLINE_MARKERS = (
+    "nicht erreichbar",
+    "connection refused",
+    "connect error",
+    "connect call failed",
+    "name or service not known",
+    "nodename nor servname",
+    "network is unreachable",
+    "offline",
+)
+
+
+def classify_provider_error(message: str) -> str:
+    """Split provider failures into reaction classes.
+
+    `context_window` must not be retried unchanged: the prompt has to shrink
+    or a bigger model has to take over. `rate_limit`/`quota` wants backoff and
+    possibly another provider. `offline` fails fast. Everything else is
+    `other` (retry with backoff).
+    """
+    text = (message or "").lower()
+    if any(marker in text for marker in CONTEXT_WINDOW_MARKERS):
+        return "context_window"
+    if any(marker in text for marker in RATE_LIMIT_MARKERS):
+        return "rate_limit"
+    if any(marker in text for marker in OFFLINE_MARKERS):
+        return "offline"
+    return "other"
+
+
+def shrink_prompt_for_context(prompt: str, *, keep_ratio: float = 0.6) -> str:
+    """Keep head and tail, drop the middle. Used only after a context error."""
+    text = prompt or ""
+    if len(text) <= 400:
+        return text
+    target = int(len(text) * min(0.9, max(0.1, keep_ratio)))
+    head = int(target * 0.6)
+    tail = max(0, target - head)
+    marker = "\n[...wegen Kontextfenster gekürzt...]\n"
+    if tail <= 0:
+        return text[:head]
+    return f"{text[:head]}{marker}{text[-tail:]}"
+
+
 class AsyncRelay:
     def __init__(self):
         self.cfg = get_config()
@@ -310,6 +385,8 @@ class AsyncRelay:
     ) -> str:
         cache_provider = f"{prov_name}:{model_override}" if model_override else prov_name
         for versuch in range(1, self.cfg.relay.max_retries + 1):
+            # full_prompt shrinks in place after a context-window error.
+
             try:
                 t0 = time.monotonic()
                 result, actual_tokens = await self._dispatch(
@@ -343,29 +420,57 @@ class AsyncRelay:
                 if use_cache:
                     self.cache.set(full_prompt, system, cache_provider, result)
                 return result
-            except RateLimitErr:
+            except RateLimitErr as e:
                 self._mark_failure(prov_name, "Rate Limit")
                 self._record_guardrail_failure(provider=prov_name, error="Rate Limit", task_id=task_id)
+                AuditLog.action(
+                    "Relay",
+                    f"backoff:{prov_name}",
+                    f"class=rate_limit attempt={versuch} reason={str(e)[:80]}",
+                    erfolg=False,
+                )
                 await asyncio.sleep(min(20, 5 * versuch))
             except ProviderErr as e:
                 msg = str(e)
+                msg_l = msg.lower()
+                classification = classify_provider_error(msg)
+                # Context window: shrink the prompt and retry immediately.
+                # Retrying an unchanged oversized prompt can only fail again,
+                # so no backoff and no provider blacklisting here.
+                if classification == "context_window" and versuch < self.cfg.relay.max_retries:
+                    shrunk = shrink_prompt_for_context(full_prompt)
+                    if len(shrunk) < len(full_prompt):
+                        before_chars = len(full_prompt)
+                        full_prompt = shrunk
+                        AuditLog.action(
+                            "Relay",
+                            f"context_shrink:{prov_name}",
+                            f"attempt={versuch} chars={before_chars}->{len(shrunk)} no_backoff",
+                            erfolg=False,
+                        )
+                        log.warning(
+                            "[Relay] Kontextfenster überschritten (%s): Prompt %s → %s Zeichen, neuer Versuch ohne Backoff",
+                            prov_name,
+                            before_chars,
+                            len(shrunk),
+                        )
+                        continue
                 self._mark_failure(prov_name, msg)
                 self._record_guardrail_failure(provider=prov_name, error=msg, task_id=task_id)
-                # Offline / connection errors: fail fast (no 3× ollama spam)
-                msg_l = msg.lower()
-                offline = any(
-                    m in msg_l
-                    for m in (
-                        "nicht erreichbar",
-                        "connection refused",
-                        "connect error",
-                        "connect call failed",
-                        "name or service not known",
-                        "nodename nor servname",
-                        "network is unreachable",
-                        "offline",
+                # Quota/429 delivered as a normal provider error: back off like a
+                # rate limit instead of retrying instantly or going offline.
+                if classification == "rate_limit":
+                    AuditLog.action(
+                        "Relay",
+                        f"backoff:{prov_name}",
+                        f"class=rate_limit attempt={versuch} reason={msg[:80]}",
+                        erfolg=False,
                     )
-                )
+                    if versuch < self.cfg.relay.max_retries:
+                        await asyncio.sleep(min(20, 5 * versuch))
+                        continue
+                # Offline / connection errors: fail fast (no 3× ollama spam)
+                offline = classification == "offline"
                 # Expected offline backends (esp. Ollama) must not hit Sentry via
                 # LoggingIntegration(event_level=ERROR) on AuditLog.error.
                 expected_offline = offline and (

@@ -137,6 +137,7 @@ standardmäßig bleiben Digests einfach im Arbeitsverzeichnis.
 | arXiv | `export.arxiv.org/api/query` | ✅ | 1 Request/Thema, `all:"<phrase>"` |
 | OpenAlex | `api.openalex.org/works` | ✅ | `from_publication_date` + `title_and_abstract.search`, sortiert nach Datum |
 | Hacker News | `hn.algolia.com/api/v1/search` | ✅ | Debatten, Tool-Releases |
+| Lobsters | `lobste.rs/newest.json` | ✅ | kein Key; keine JSON-Suche vorhanden (404), daher Feed einmal pro Lauf + lokaler Themenfilter. Link = Diskussion, Artikel in `meta.article_url` |
 | GitHub | `api.github.com/search/repositories` | ✅ | nur `in:name,description` (kein README-Rauschen); mit `GITHUB_TOKEN` höheres Limit |
 | Semantic Scholar | `api.semanticscholar.org/graph/v1` | ❌ opt-in | ohne `S2_API_KEY` fast immer 429 |
 
@@ -168,7 +169,7 @@ oder `ISAAC_RESEARCH_TOPICS_FILE`.
 ```bash
 --once | --loop --interval 1800
 --out research_digests
---sources arxiv,openalex,hackernews,github
+--sources arxiv,openalex,hackernews,lobsters,github
 --max-per-source 4 --days 30
 --timeout 20 --delay 1.0
 --fixtures datei.json     # deterministisch/offline

@@ -35,6 +35,21 @@ Siehe auch: `docs/OPEN_SOURCE_PATTERNS.md`, `docs/LOCAL_LLM.md`, `docs/OPEN_INTE
 | [mnemos](https://github.com/ncz-os/mnemos) · [MemMachine](https://github.com/MemMachine/MemMachine) | Memory-OS/Runtime | **nicht übernehmen** (Runtime-Ersatz) |
 | [ai-memory](https://github.com/akitaonrails/ai-memory) | git-backierte Markdown-Wiki | **nicht übernehmen** |
 
+### Scan 2026-12-01 (Memory-Provenienz, Skills-Spec, Tool-Budget)
+
+Details und Entscheidungen: `docs/OSS_LANDSCAPE_2026-12-01.md`.
+
+| Projekt / Quelle | Rolle | Isaac-Status |
+|------------------|-------|--------------|
+| [Hindsight](https://github.com/vectorize-io/hindsight) | Memory mit `reflect` | beobachten |
+| [Memstem](https://github.com/Memstem/memstem) | Markdown-kanonisch, Hybrid-RRF | Muster notiert |
+| [Memro](https://github.com/memrohq/memro) | typisierte Memories, Konflikt-Auflösung | Muster notiert |
+| [MLPal Memory](https://github.com/mlpal-ai/mlpal-memory) | bi-temporal + Provenienz | beobachten |
+| [Agent Skills Spec](https://agentskills.io/specification) | SKILL.md-Frontmatter | `skills.py` konform (ohne `allowed-tools`) |
+| [MCP Skills Extension](https://skills.extensions.modelcontextprotocol.io/) | Skills über MCP | `resource://skills` vorhanden |
+| [LiteLLM Reliability](https://docs.litellm.ai/docs/proxy/reliability) | `context_window_fallbacks` | Kandidat für `relay.py` |
+| [MCP Tool Design (AWS)](https://aws.amazon.com/blogs/machine-learning/mcp-tool-design-practical-approaches-and-tradeoffs/) | ≤8 Parameter, Lazy-Discovery | Bundles bleiben das Mittel |
+
 Details und Papers: `docs/INFRASTRUCTURE_2026-11-30.md`.
 Deklarative Skills: `docs/SKILLS.md`. 30-min-Kadenz: `docs/RESEARCH_WATCH.md`.
 
