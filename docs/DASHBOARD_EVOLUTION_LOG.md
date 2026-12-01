@@ -1666,3 +1666,110 @@ keine so kurze, offline laufende Kette aus Blatt → Manifest → Pin.
 | P2 | Rotation mit Endorsement + Keyset | `pin --key-id` allein lässt alte Belege ohne Übergang |
 | P2 | Trace je Lauf, Gate-Zustand „held“, `record_*` | unverändert kernel-/owner-blockiert |
 | P3 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 13 — 2026-12-01 · „Die Herkunft bekommt ein Gesicht“
+
+**Auftrag:** Die Herkunft des Belegs als eigenen, sichtbaren Bereich im Dashboard
+zeigen — erwarteter/gefundener `key_id`, Pin- und Backup-Zustand, und ein
+unübersehbarer Warnzustand statt stiller Normalanzeige. Eine Wahrheit: dieselbe
+Prüfung wie `verify_evidence.py`.
+
+### Befund vor dem Bau
+
+Zyklus 12 hatte Signatur, Pin und Backup — sichtbar war davon **eine Textzeile**
+unter dem Blattkopf, und die zeigte nur den `key_id` der Signatur. Der Pin-Zustand
+war im Browser gar nicht bekannt, der Backup-Zustand nirgends. Wer das Dashboard
+öffnete, sah „Herkunft: Signatur Ed25519 972f…“ und musste glauben, dass Pin und
+Backup stimmen. Genau die Lücke, die `policygate-ai/evidence-verifier` in seiner
+Ausgabe benennt: `KEY NOT PINNED: verified against the key inside this pack`.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_report()`** (`monitor_evidence.py`) | ruft `verify_pair()` auf dem jüngsten Blatt/Manifest und `verify_backup()`; liefert `zustand` (`ok`/`unpin`/`warn`/`leer`), `identitaet {erwartet, gefunden, gepinnt, wechsel}`, `pin`, `backup {ok, pfad, dateien, key_id, fehler}`, `beleg`, `pruefungen {ok, gesamt, fehlend}` |
+| **`GET /api/evidence/herkunft`** | Kategorie D, rein lesend; gibt genau diesen Bericht aus, ohne zweite Zählung |
+| **Panel `#evidence-herkunft`** | eigener Abschnitt „Herkunft & Signatur“ im Belegblatt: Zustands-Badge, ein Satz Klartext, sieben Zeilen (`Wirksam`, `Erwartet`, `Gefunden`, `Signatur`, `Zeitanker`, `Beleg`, `Backup`), Pfad- und Quellenzeile |
+| **Warnzustand** | `role="alert"`, Badge `badge-rose`, roter Rahmen `rgba(255,51,102,0.55)`, Satz in `#ff3366`: „nicht weiterreichen, bevor der Wechsel erklärt ist“ |
+| **Unpin-Zustand** | Badge `badge-amber` mit „Unversehrt · ungepinnt“ und dem Satz „Unversehrtheit ist belegt, Urheberschaft nicht“ |
+| **Ladepfad** | `loadHerkunft()` beim Rendern des Blatts und nach jedem Export; 15 s Cache, damit kein Poll-Loop entsteht; im Node-Harness ohne `fetch` bleibt der ehrliche Leerzustand |
+
+### Echte Läufe
+
+| Lauf | Was real passierte | Ergebnis im Dashboard |
+|---|---|---|
+| Normal | Export `beleg-20261201-211218.md` über `POST /api/evidence/export`, Pin `972f…` | `data-zustand="ok"`, Badge „Identität gepinnt und bestätigt“, `ERWARTET 972f371d59edf0d4 · Pin gesetzt`, `GEFUNDEN 972f371d59edf0d4`, `BACKUP gültig · 2 Dateien · key_id 972f…`, `BELEG … · 9/9 Prüfungen` |
+| Falscher Pin, echter Export | `pin --key-id 0123456789abcdef`, dann derselbe Export (`beleg-20261201-211145.md`) | Server: `close.stimmig false`, fehlende Checks `signatur, identitaet`; Dashboard: `role="alert"`, `IDENTITÄT WEICHT AB`, `ERWARTET 0123456789abcdef · Pin gesetzt`, `GEFUNDEN 972f371d59edf0d4`, `SIGNATUR nicht bestätigt`, `7/9` |
+| Fremder Schlüssel | Pin zurück auf `972f…`, fremdsigniertes Manifest (`f4efb5016a140fd6`) als jüngstes Paar | `ERWARTET 972f371d59edf0d4 · Pin gesetzt`, `GEFUNDEN f4efb5016a140fd6`, `warn` |
+| Zurück zum Normalzustand | neuen Export geschrieben | `zustand ok`, CLI `verify_evidence.py` **Exit 0**, 9/9 Checks, `identitaet` OK |
+
+Die Werte im Panel sind die Serverantwort; `verify_evidence.py` prüft dasselbe Paar mit
+`verify_pair()` und zeigt dieselben Zahlen (`9/9`), weil beide dieselbe Funktion rufen.
+
+### Optik (gemessen)
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blattbreite | 815 px | 345 px |
+| Panelbreite | 815 px | 323 px |
+| `scrollWidth` / `clientWidth` | 1440 / 1440 | 390 / 390 |
+| überstehende Knoten im Blatt | **0** | **0** |
+| Zeilenraster | 118 px + Rest | einspaltig gestapelt |
+
+Druck: `body` `#fff`/`#000`, Panel `background: rgba(0,0,0,0)` (transparent), Rahmen
+`rgb(153,153,153)`, alle Texte inkl. `h4` `rgb(0,0,0)`, `aside` `display: none`. Der
+Warnzustand druckt mit denselben `!important`-Regeln (`.sheet *`), also ebenfalls
+schwarz auf weiß — nur der Rahmen bleibt grau, nicht rose.
+
+Screenshots: `artifacts/zyklus13-herkunft-1440.png`,
+`zyklus13-herkunft-warnung-1440.png`, `zyklus13-herkunft-fremdschluessel-1440.png`
+(aufgenommen, **nicht** visuell nachgesehen — die Aussagen oben stammen aus DOM- und
+`getComputedStyle`-Messungen).
+
+### Prüfstand
+
+Server neu gestartet (PID 17980), `/` und `/healthz` je 200,
+`GET /api/evidence/herkunft` liefert den Bericht. `node --check` OK (137 320 Zeichen),
+`sanity_check.py` OK, Suite in zwei Blöcken **472 Tests OK** (363 + 109), keine
+Fehlschläge. Neu: `TestHerkunftReport` (5) und drei Harness-Assertions für den Block.
+
+### Grenzen — unverändert, im Panel sichtbar statt geglättet
+
+- **Ein Dateisystem:** das Backup liegt außerhalb des Repos, aber auf derselben
+  Maschine. Das Panel zeigt den Pfad; ein echter zweiter Ort bleibt `backup --to`.
+- **TOFU-Pin:** der Pin wurde beim ersten Signieren gesetzt. Das Panel sagt
+  „Pin gesetzt“, nicht „Pin verifiziert“.
+- **Kein Endorsement/Keyset:** ein Wechsel ist laut, aber nicht überbrückt — genau
+  das, was `marina` als „later phases“ bezeichnet.
+
+In diesem Zyklus wurde **keine** dieser Grenzen geschlossen; geschlossen wurde die
+vorherige Sichtbarkeitslücke.
+
+### Recherche (tatsächlich geöffnet, Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [botzrDev/aegis · ADR 0004](https://github.com/botzrDev/aegis/blob/main/docs/adr/0004-embedded-key-with-labelled-trust.md) | accepted 2026-08-10 | zwei Erfolgszustände: `Verified (pinned to <fp>)` und `Verified (unpinned)` — letzteres „internal consistency only, explicitly not a claim about provenance“; fremder `key_id` → **Tampered**. Deckungsgleich mit `ok`/`unpin`/`warn` |
+| [policygate-ai/evidence-verifier](https://github.com/policygate-ai/evidence-verifier) | 22.11.2026 | `KEY NOT PINNED: verified against the key inside this pack (kid …)`, `--expect-kid`; warnt, dass der Kid im selben Repo wie der Pack steht |
+| [vesmot74-code/evident-ledger · SIGNING_KEY_OPERATIONS](https://github.com/vesmot74-code/evident-ledger/blob/main/docs/SIGNING_KEY_OPERATIONS.md) | Restore-Drill 23.07.2026 | dokumentierter Drill: `sha256 active == backup PASS`, „no new-key WARNING“; Schlüsselverlust = „Severity Critical“, neue Identität, alte Proofs ungültig |
+| [Stellar-Agent-Guard dashboard · PR #564](https://github.com/Stellar-Agent-Guard/stellar-agent-guard-dashboard/pull/564) | 19.11.2026 | Provenienz **vor** der Aktion im UI: „Provenance is part of the verified identity“; ein abgeschnittener Hash genügt nicht, die Quelle muss benannt sein |
+| [Microsoft waza · Execution provenance](https://microsoft.github.io/waza/guides/execution-provenance/) | – | Lab-UI: vertrauenswürdigen Public Key einfügen, dann „verification state, signer, statement … and failure reasons“ |
+| [PyPI Security-Tab + depsignal](https://dev.to/techdevfun/pypi-added-a-security-tab-to-every-package-i-built-a-one-command-ci-gate-that-reads-it-50bd) | 15.11.2026 (PyPI 06.11.2026) | vier Provenienz-Warnungen `Incomplete · Inconsistent · Change · Loss` — Zustände, nicht nur ein grüner Haken |
+| [h2oai marina · learned bundles](https://h2oai.github.io/marina/docs/guides/learned-bundles/) | – | eingebetteter Public Key „is never trusted on its own“; Rotation mit Endorsement ausdrücklich „later phases“ |
+
+Unsicher: Lizenzen und genaue Versionen standen in den Auszügen nicht; die Datumsangaben
+sind die der jeweiligen Seite (Commit-/PR-Datum), nicht unabhängig geprüft. Nicht geöffnet:
+die vollständigen Repositories, nur die genannten Dateien/Auszüge.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Rotation mit Endorsement + Keyset | Wechsel bleibt sonst ein Bruch statt eines Übergangs (marina, opentine) |
+| P2 | Herkunft je Lauf, nicht nur je Blatt | das Panel prüft das jüngste Paar; ein alter Beleg braucht einen eigenen Aufruf |
+| P3 | Zustand im Cockpit spiegeln | der Warnzustand ist nur auf Ansicht 11 sichtbar |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |

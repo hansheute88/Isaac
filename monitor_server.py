@@ -28,7 +28,7 @@ from audit    import AuditLog
 from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
-    persisted_gate_summary,
+    persisted_gate_summary, herkunft_report,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -1183,7 +1183,20 @@ class DashboardHTTPServer:
                 }
                 return web.json_response(body)
 
+            async def evidence_herkunft(request):
+                """Herkunft des jüngsten Belegs — dieselbe Prüfung wie der CLI-Prüfer.
+
+                Kategorie D, rein lesend: der Bericht kommt aus `verify_pair()`
+                und `verify_backup()`, nicht aus einer zweiten Zählung.
+                """
+                try:
+                    return web.json_response(herkunft_report())
+                except Exception as e:            # nie ein erfundener Zustand
+                    return web.json_response(
+                        {"ok": False, "zustand": "leer", "fehler": str(e)}, status=500)
+
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
+            app.router.add_get("/api/evidence/herkunft", evidence_herkunft)
             app.router.add_post("/api/evidence/export", export_evidence)
             app.router.add_get("/api/providers", providers_list)
             app.router.add_post("/api/providers/upsert", providers_upsert)

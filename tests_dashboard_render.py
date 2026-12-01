@@ -585,6 +585,11 @@ class TestDashboardRender(unittest.TestCase):
             self.assertIn("Als Datei exportieren", evidence, "Export-Aktion fehlt")
             self.assertIn("audit.jsonl", evidence, "Trace-Quelle fehlt im Blatt")
             self.assertIn("8ad93051", evidence, "persistierter Lauf fehlt in den Läufen")
+            # Zyklus 13: Herkunft als eigener, gestalteter Block — im Harness ohne
+            # fetch ehrlich im Leerzustand, nicht als Tabellen-Attrappe.
+            self.assertIn("evidence-herkunft", evidence, "Herkunftsbereich fehlt")
+            self.assertIn("origin-card", evidence, "Herkunftsbereich nicht gestaltet")
+            self.assertIn("Noch kein Beleg geprüft", evidence, "Leerzustand der Herkunft fehlt")
 
 
 class TestPersistedEvidence(unittest.TestCase):
@@ -1147,6 +1152,82 @@ class TestKeyBackupAndIdentity(unittest.TestCase):
         self.es.sign_manifest({"probe": 2})
         self.assertEqual(self.es.read_pin(), "0123456789abcdef",
                          "ein Signieren darf den Pin nicht still zurücksetzen")
+
+
+class TestHerkunftReport(unittest.TestCase):
+    """Zyklus 13: der Herkunftsbereich liest dieselbe Prüfung wie der CLI-Prüfer."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        (self.dir / "beleg-probe.md").write_text(markdown, encoding="utf-8")
+        (self.dir / "beleg-probe.manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        self.kid = str(manifest["signatur"]["key_id"])
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_report_is_ok_with_pin_and_valid_backup(self):
+        self.es.backup_key()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "ok")
+        self.assertTrue(rep["identitaet"]["gepinnt"])
+        self.assertEqual(rep["identitaet"]["erwartet"], self.kid)
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+        self.assertTrue(rep["backup"]["ok"])
+        self.assertEqual(rep["backup"]["dateien"], 2)
+        self.assertEqual(rep["backup"]["key_id"], self.kid)
+        self.assertEqual(rep["beleg"]["md"], "beleg-probe.md")
+        self.assertEqual(rep["pruefungen"]["ok"], rep["pruefungen"]["gesamt"])
+        self.assertIn("verify_pair", rep["quelle"])
+
+    def test_foreign_key_against_pin_is_a_warning(self):
+        self.es.write_pin("0123456789abcdef")
+        self.es.backup_key()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "warn")
+        self.assertEqual(rep["identitaet"]["erwartet"], "0123456789abcdef")
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+        self.assertTrue(rep["identitaet"]["wechsel"])
+        self.assertIn("identitaet", rep["pruefungen"]["fehlend"])
+
+    def test_without_pin_it_says_unpinned(self):
+        self.es.pin_path().unlink()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "unpin")
+        self.assertFalse(rep["identitaet"]["gepinnt"])
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+
+    def test_missing_backup_is_reported_as_missing(self):
+        rep = self.me.herkunft_report()
+        self.assertFalse(rep["backup"]["ok"])
+        self.assertIn("Kein Backup-Manifest", rep["backup"]["fehler"])
+
+    def test_without_a_sheet_it_stays_empty(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "leer")
+        self.assertIsNone(rep["beleg"])
 
 
 class TestSmokeArtefacts(unittest.TestCase):

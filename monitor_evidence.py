@@ -31,8 +31,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-from evidence_signing import (CANON_FORMAT, anchor_chain_head, read_pin, sign_manifest,
-                              verify_anchor, verify_signature)
+from evidence_signing import (CANON_FORMAT, anchor_chain_head, backup_dir, key_identity,
+                              pin_path, read_pin, sign_manifest, verify_anchor,
+                              verify_backup, verify_signature)
 
 # Am Bestand gemessen: audit.jsonl schreibt die Status `created`, `running`,
 # `done` und `tool_result` — **kein** `failed`. Für Läufe, die nur `created`
@@ -495,6 +496,101 @@ def persisted_gate_summary(limit: int = 30) -> dict:
 def evidence_dir() -> Path:
     override = os.getenv("ISAAC_EVIDENCE_DIR")
     return Path(override) if override else Path("workspace") / "evidence"
+
+
+# ── Herkunftsbericht für die Ansicht (Zyklus 13) ────────────────────────────
+# Eine Wahrheit: dieser Bericht ruft dieselben Funktionen wie `verify_evidence.py`
+# (`verify_pair`) und wie die Sicherungs-CLI (`verify_backup`). Er zählt nichts
+# nach und erfindet keinen Zustand — das Dashboard rendert nur, was hier steht.
+
+def _neuestes_paar() -> tuple[Path | None, Path | None]:
+    """Das zuletzt geschriebene Blatt mit vorhandenem Manifest."""
+    target = evidence_dir()
+    if not target.is_dir():
+        return None, None
+    try:
+        kandidaten = sorted(target.glob("beleg-*.md"),
+                            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None, None
+    for md in kandidaten:
+        man = md.with_suffix(".manifest.json")
+        if man.is_file():
+            return md, man
+    return None, None
+
+
+def herkunft_report(md_path: str | Path | None = None,
+                    manifest_path: str | Path | None = None) -> dict:
+    """Zustand der Herkunft: erwarteter/gefundener `key_id`, Pin, Backup, Beleg."""
+    if md_path and manifest_path:
+        md_file, man_file = Path(md_path), Path(manifest_path)
+    else:
+        md_file, man_file = _neuestes_paar()
+
+    report: dict = {
+        "quelle": "verify_pair() — dieselbe Prüfung wie verify_evidence.py",
+        "zustand": "leer",
+        "beleg": None,
+        "identitaet": None,
+        "signatur": None,
+        "zeitanker": None,
+        "pruefungen": None,
+        "pin": {"datei": str(pin_path()), "gesetzt": bool(read_pin())},
+        "backup": None,
+        "arbeits_key": None,
+        "fehler": None,
+    }
+
+    try:
+        report["arbeits_key"] = key_identity()["key_id"]
+    except (FileNotFoundError, RuntimeError):
+        report["arbeits_key"] = None
+
+    try:
+        check = verify_backup()
+        report["backup"] = {"ok": True, "pfad": check["pfad"],
+                            "dateien": len(check["dateien"]), "key_id": check["key_id"],
+                            "fehler": None}
+    except (OSError, RuntimeError) as exc:
+        report["backup"] = {"ok": False, "pfad": str(backup_dir()), "dateien": 0,
+                            "key_id": None, "fehler": str(exc)}
+
+    if not (md_file and md_file.is_file() and man_file and man_file.is_file()):
+        return report
+
+    try:
+        markdown = md_file.read_text(encoding="utf-8")
+        manifest = json.loads(man_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        report["fehler"] = f"Beleg/Manifest nicht lesbar: {exc}"
+        return report
+
+    result = verify_pair(markdown, manifest)
+    herkunft = result.get("herkunft") or {}
+    sig = herkunft.get("signatur") or {}
+    anker = herkunft.get("zeitanker") or {}
+    ident = herkunft.get("identitaet") or {}
+    checks = result.get("checks") or []
+    sig_block = manifest.get("signatur") if isinstance(manifest.get("signatur"), dict) else {}
+
+    report.update({
+        "beleg": {"md": md_file.name, "manifest": man_file.name,
+                  "erzeugt": manifest.get("erzeugt_iso") or manifest.get("erzeugt"),
+                  "sha256": result.get("sha256"), "chain_head": result.get("chain_head")},
+        "identitaet": {"erwartet": ident.get("erwartet"), "gefunden": ident.get("gefunden"),
+                       "gepinnt": bool(ident.get("gepinnt")),
+                       "wechsel": bool(ident.get("wechsel"))},
+        "signatur": {"ok": bool(sig.get("ok")), "alg": str(sig_block.get("alg") or "—"),
+                     "key_id": sig.get("key_id")},
+        "zeitanker": {"ok": bool(anker.get("ok")), "gen_time": anker.get("gen_time"),
+                      "tsa": anker.get("tsa")},
+        "pruefungen": {"ok": sum(1 for c in checks if c.get("ok")), "gesamt": len(checks),
+                       "fehlend": [c["check"] for c in checks if not c.get("ok")]},
+        "zustand": ("warn" if not result.get("ok")
+                    else ("ok" if ident.get("gepinnt") else "unpin")),
+    })
+    return report
 
 
 def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,

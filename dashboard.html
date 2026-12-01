@@ -819,6 +819,27 @@ kbd {
 .sheet .why { font-size: 0.7rem; color: var(--text-dim); line-height: 1.6; }
 .sheet code { font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted); }
 .sheet ul.neg { margin: 0; padding-left: 16px; font-size: 0.72rem; color: var(--text-dim); line-height: 1.65; }
+/* Herkunft (Zyklus 13): eigener, ruhiger Block im Blatt — kein JSON, keine
+   Tabellen-Attrappe. Der Zustand steht in einem Satz, die Werte darunter. */
+.origin-card {
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 10px 12px; background: rgba(128,128,128,0.04);
+}
+.origin-card.warn { border-color: rgba(255,51,102,0.55); background: var(--rose-soft); }
+.origin-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.origin-satz { font-size: 0.72rem; line-height: 1.55; color: var(--text-muted); }
+.origin-card.warn .origin-satz { color: var(--accent-rose); font-weight: 600; }
+.origin-rows {
+  display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 3px 12px;
+  margin: 10px 0 0; font-family: var(--font-mono); font-size: 0.66rem; line-height: 1.5;
+}
+.origin-rows dt {
+  color: var(--text-dim); font-size: 0.55rem; letter-spacing: 0.08em;
+  text-transform: uppercase; padding-top: 2px;
+}
+.origin-rows dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.origin-pfad { margin-top: 8px; font-family: var(--font-mono); font-size: 0.6rem;
+  color: var(--text-dim); overflow-wrap: anywhere; }
 /* Bei 390 px gemessen: fünf Spalten drücken das Blatt 23 px über den Viewport
    (393 px Blatt bei 390 px Fenster). Enger setzen, statt seitlich zu schieben. */
 @media (max-width: 520px) {
@@ -827,6 +848,9 @@ kbd {
   .sheet th, .sheet td { padding: 3px 4px; }
   .sheet th { font-size: 0.54rem; letter-spacing: 0.04em; }
   .sheet .why, .sheet ul.neg { font-size: 0.68rem; }
+  .origin-rows { grid-template-columns: 1fr; gap: 0; }
+  .origin-rows dt { margin-top: 6px; }
+  .origin-rows dt:first-of-type { margin-top: 0; }
   /* Zwei Spalten statt drei: die Quellenangabe bleibt im Export erhalten,
      gedruckt und gelesen zählt auf dem Telefon die Zahl. */
   .sheet th.src, .sheet td.src { display: none; }
@@ -1021,6 +1045,8 @@ const PHASE_LABEL = {
 
 const STATE = {
   nav: localStorage.getItem('isaac.nav') || 'cockpit',
+  herkunft: null,
+  herkunftAt: 0,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -2692,7 +2718,83 @@ function evidenceModel() {
   };
 }
 
+/* Herkunft (Zyklus 13): der Server prüft das jüngste Blatt mit `verify_pair()`
+   — derselben Funktion wie verify_evidence.py — und liefert erwarteten und
+   gefundenen key_id, Pin- und Backup-Zustand. Hier wird nichts nachgerechnet. */
+async function loadHerkunft(force) {
+  if (typeof fetch !== 'function') return;          // Node-Harness hat kein fetch
+  const now = Date.now();
+  if (!force && STATE.herkunft && (now - STATE.herkunftAt) < 15000) return;
+  try {
+    const res = await fetch('/api/evidence/herkunft', { cache: 'no-store' });
+    const body = await res.json();
+    if (body && typeof body === 'object') {
+      STATE.herkunft = body;
+      STATE.herkunftAt = Date.now();
+      renderStage();
+    }
+  } catch (e) {
+    STATE.herkunft = { zustand: 'leer', fehler: (e && e.message) || 'Server nicht erreichbar' };
+    STATE.herkunftAt = Date.now();
+  }
+}
+
+function herkunftPanel(h) {
+  const st = (h && h.zustand) || 'leer';
+  const ident = (h && h.identitaet) || {};
+  const backup = (h && h.backup) || {};
+  const pin = (h && h.pin) || {};
+  const beleg = (h && h.beleg) || null;
+  const pr = (h && h.pruefungen) || null;
+  const sig = (h && h.signatur) || {};
+  const anker = (h && h.zeitanker) || {};
+  const k = v => (v === null || v === undefined || v === '') ? '—' : esc(v);
+  const badge = {
+    ok: ['badge-emerald', 'Identität gepinnt und bestätigt'],
+    unpin: ['badge-amber', 'Unversehrt · ungepinnt'],
+    warn: ['badge-rose', 'IDENTITÄT WEICHT AB'],
+    leer: ['badge-dim', 'Noch kein Beleg geprüft'],
+  }[st] || ['badge-dim', 'Zustand unbekannt'];
+  const satz = st === 'warn'
+    ? 'Der Beleg stammt von einem anderen Schlüssel als dem erwarteten — nicht weiterreichen, bevor der Wechsel erklärt ist.'
+    : st === 'unpin'
+      ? 'Unversehrtheit ist belegt, Urheberschaft nicht: es ist kein key_id hinterlegt, gegen den geprüft werden könnte.'
+      : st === 'ok'
+        ? 'Signatur und erwarteter Schlüssel stimmen überein; der Beleg ist unverändert und von der gepinnten Identität.'
+        : (h && h.fehler)
+          ? 'Herkunft nicht lesbar: ' + h.fehler
+          : 'Sobald ein Beleg exportiert ist, prüft der Server ihn mit derselben Funktion wie verify_evidence.py.';
+  const erwartet = ident.gepinnt
+    ? k(ident.erwartet) + ' · Pin ' + (pin.gesetzt ? 'gesetzt' : 'fehlt')
+    : 'kein Pin — nur Unversehrtheit';
+  const zeilen = [
+    ['Wirksam', k(sig.key_id || (h && h.arbeits_key)) + ' · ' + k(sig.alg || 'Ed25519')],
+    ['Erwartet', erwartet],
+    ['Gefunden', k(ident.gefunden)],
+    ['Signatur', sig.ok ? 'gültig über die kanonische Manifestform' : 'nicht bestätigt'],
+    ['Zeitanker', anker.ok ? (k(anker.gen_time) + ' · ' + k(anker.tsa)) : 'fehlt oder nicht bestätigt'],
+    ['Beleg', beleg ? (k(beleg.md) + ' · ' + (pr ? pr.ok + '/' + pr.gesamt + ' Prüfungen' : 'ungeprüft')) : '—'],
+    ['Backup', backup.ok
+      ? ('gültig · ' + (backup.dateien | 0) + ' Dateien · key_id ' + k(backup.key_id))
+      : ('FEHLT ODER UNGÜLTIG' + (backup.fehler ? ' — ' + backup.fehler : ''))],
+  ];
+  return `<section id="evidence-herkunft">
+        <h4>Herkunft &amp; Signatur</h4>
+        <div class="origin-card${st === 'warn' ? ' warn' : ''}" data-zustand="${esc(st)}"${st === 'warn' ? ' role="alert"' : ''}>
+          <div class="origin-head">
+            <span class="badge ${badge[0]}">${esc(badge[1])}</span>
+            <span class="origin-satz">${esc(satz)}</span>
+          </div>
+          <dl class="origin-rows">${zeilen.map(([dt, dd]) =>
+            `<dt>${esc(dt)}</dt><dd>${dd}</dd>`).join('')}</dl>
+          <div class="origin-pfad">Backup: ${esc(backup.pfad || '—')}${beleg ? ' · Beleg: ' + esc(beleg.manifest) : ''}</div>
+          <div class="origin-pfad">Quelle: ${esc((h && h.quelle) || 'verify_pair()')}</div>
+        </div>
+      </section>`;
+}
+
 function renderEvidenceStage() {
+  if (typeof fetch === 'function') loadHerkunft(false);
   const m = evidenceModel();
   const z = v => (v === null || v === undefined || v === '') ? '—' : v;
   const row = x => `<tr><td>${esc(x.k)}</td><td class="n">${esc(z(x.v))}</td><td class="why src">${esc(x.q)}</td></tr>`;
@@ -2767,6 +2869,8 @@ function renderEvidenceStage() {
         </div>
       </div>
       ${verifyLine}
+
+      ${herkunftPanel(STATE.herkunft)}
 
       <section>
         <h4>Zählwerk</h4>
@@ -3023,6 +3127,7 @@ async function exportEvidence() {
   const passed = localVerification.checks.filter(c => c.ok).length;
   const sigOk = !!(server && server.signatur && server.signatur.key_id);
   const ankerOk = !!(server && server.zeitanker && server.zeitanker.status === 'ok');
+  loadHerkunft(true);
   toast((server
     ? 'Beleg + Manifest gespeichert: ' + server.md + ' (' + server.md_bytes + ' B)'
     : 'Beleg + Manifest heruntergeladen — Serverkopie nicht möglich (' + problem + ')')
