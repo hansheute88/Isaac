@@ -60,6 +60,7 @@ DEFAULT_SOURCES: tuple[str, ...] = (
     "arxiv",
     "openalex",
     "hackernews",
+    "lobsters",
     "github",
 )
 
@@ -385,11 +386,93 @@ def fetch_github(query: str, *, limit: int, days: int, timeout: float) -> list[I
     return parse_github(payload, days=days)
 
 
+def parse_lobsters(payload: Any, *, days: int = 30) -> list[Item]:
+    """Lobsters search returns a bare list of stories.
+
+    The discussion page is the canonical URL (that is where the debate is);
+    the linked article stays in `meta`.
+    """
+    items: list[Item] = []
+    rows = payload if isinstance(payload, list) else (payload or {}).get("stories") or []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = _clean(row.get("title") or "", 300)
+        if not title:
+            continue
+        created = str(row.get("created_at") or "")
+        if created and not _recent(created, days):
+            continue
+        short_id = str(row.get("short_id") or "").strip()
+        if not short_id:
+            short_id = str(row.get("short_id_url") or "").rstrip("/").rsplit("/", 1)[-1]
+        discussion = str(row.get("comments_url") or "").strip()
+        if not discussion and short_id:
+            discussion = f"https://lobste.rs/s/{short_id}"
+        tags = row.get("tags") if isinstance(row.get("tags"), list) else []
+        items.append(
+            Item(
+                source="lobsters",
+                item_id=short_id or str(row.get("url") or title)[-64:],
+                title=title,
+                url=discussion or str(row.get("url") or ""),
+                published=created[:10],
+                meta={
+                    "score": int(row.get("score") or 0),
+                    "comments": int(row.get("comment_count") or 0),
+                    "tags": [str(tag) for tag in tags[:6]],
+                    "article_url": str(row.get("url") or ""),
+                },
+            )
+        )
+    return items
+
+
+# Lobsters has no JSON search endpoint (search.json is 404, the HTML page is
+# the only search). `newest.json` is open, keyless and cheap, so the feed is
+# fetched once per run and filtered locally by topic terms.
+_LOBSTERS_CACHE: dict[str, Any] = {"ts": 0.0, "rows": []}
+_LOBSTERS_TTL = 300.0
+
+
+def _lobsters_feed(*, timeout: float) -> list[dict[str, Any]]:
+    now = time.time()
+    cached = _LOBSTERS_CACHE.get("rows") or []
+    if cached and now - float(_LOBSTERS_CACHE.get("ts") or 0.0) < _LOBSTERS_TTL:
+        return cached
+    try:
+        payload = json.loads(_http_get("https://lobste.rs/newest.json", timeout=timeout))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        raise SourceError("lobsters", f"{type(exc).__name__}: {exc}") from exc
+    rows = [row for row in payload if isinstance(row, dict)] if isinstance(payload, list) else []
+    _LOBSTERS_CACHE.update({"ts": now, "rows": rows})
+    return rows
+
+
+def fetch_lobsters(query: str, *, limit: int, days: int, timeout: float) -> list[Item]:
+    rows = _lobsters_feed(timeout=timeout)
+    terms = [t for t in re.split(r"[^a-z0-9]+", (query or "").lower()) if len(t) >= 3]
+    matched: list[dict[str, Any]] = []
+    for row in rows:
+        haystack = " ".join(
+            [
+                str(row.get("title") or ""),
+                str(row.get("description_plain") or ""),
+                " ".join(str(tag) for tag in (row.get("tags") or [])),
+            ]
+        ).lower()
+        if terms and not any(term in haystack for term in terms):
+            continue
+        matched.append(row)
+    return parse_lobsters(matched, days=days)[: max(1, limit)]
+
+
 FETCHERS: dict[str, Callable[..., list[Item]]] = {
     "arxiv": fetch_arxiv,
     "openalex": fetch_openalex,
     "semantic_scholar": fetch_semantic_scholar,
     "hackernews": fetch_hackernews,
+    "lobsters": fetch_lobsters,
     "github": fetch_github,
 }
 
