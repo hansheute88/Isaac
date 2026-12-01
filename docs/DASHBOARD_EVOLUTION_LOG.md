@@ -1886,3 +1886,123 @@ Geöffnet wurden nur diese Seiten/Auszüge, nicht die vollständigen Repositorie
 | P2 | Historie exportieren | die Datei enthält die Historie noch nicht, nur das Manifest |
 | P3 | Eintrag anklickbar → Detail | heute zeigt die Zeile nur `7/9`; die fehlenden Checks stehen nur im Panel |
 | P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 15 — 2026-12-01 · „Die Herkunft reist mit“
+
+**Auftrag:** Der exportierte Beleg soll seine Herkunft selbst tragen — nicht nur das
+Dashboard. Wer die Datei weitergibt, sieht sonst keine Historie.
+
+### Befund
+
+Die Historie aus Zyklus 14 lebte im Browser: `herkunft_history()` wurde gerendert, aber
+nie geschrieben. Die Datei enthielt Beleg und Manifest, das Manifest eine Kurzfassung
+*einer* Signatur — nicht die Reihe der letzten fünf Paare. Nachbarn lösen das anders:
+`openartifact` wickelt einen SBOM-Download mit `?attest=true` in eine signierte DSSE-Hülle
+(„the document itself is the predicate“), `in-toto` hängt Provenienz-Statements an eine
+`.intoto.jsonl` neben dem Artefakt.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_markdown(report)`** | gibt `herkunft_report()` als ruhigen Abschnitt wieder — keine Prüfung, keine Zählung, reine Wiedergabe |
+| **`write_evidence()`** | hängt den Abschnitt an die Markdown-Datei, **bevor** Prüfsumme, Signatur und Anker entstehen; ein bereits vorhandener Abschnitt wird nicht verdoppelt |
+| **Neue Signatur** | weil der Text sich ändert, wird `md_sha256` neu gesetzt und die alte Signatur verworfen und neu gesetzt (der Anker hängt nur am Kettenkopf und bleibt gültig) |
+| **`beleg-*.json`** | trägt `herkunft` mit denselben Feldnamen wie die Server-Antwort: `historie.limit`, `historie.anzahl`, `historie.zustand`, `historie.eintraege[].{md,zustand,erwartet,gefunden,zeit,gepinnt}` |
+| **Antwort** | `markdown` enthält die **geschriebene** Fassung; das Dashboard lädt genau diese herunter und prüft lokal auf ihr |
+
+### Echter Lauf — Normal (Datei `beleg-20261201-212959.md`, 4 935 B)
+
+```
+## Herkunft der Belege
+
+Geprüft mit `verify_pair()` — derselbe Pfad wie `verify_evidence.py`. Neueste zuerst, 5 von 5.
+
+- `beleg-20261201-212132.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:21:32
+- `beleg-20261201-212047.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:47
+- `beleg-20261201-212041.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:41
+- `beleg-20261201-212039.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:39
+- `beleg-20261201-211218.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:12:18
+
+Grenzen: ein Dateisystem (das Backup liegt außerhalb des Repos, aber auf derselben Maschine), TOFU-Pin (gilt global für alle Belege), kein Endorsement/Keyset. Keine dieser Grenzen ist in diesem Beleg geschlossen.
+```
+
+Signatur `Ed25519 · 972f371d59edf0d4`, Anker `ok`, `close.stimmig true`,
+`verify_evidence.py` **Exit 0**.
+
+### Echter Lauf — Fremdschlüssel (`beleg-20261201-213010.md`)
+
+Ein zweites Paar (`beleg-20261201-213100`) wurde mit einem **anderen** Schlüssel
+(`2509b57380482020`) signiert und echt exportiert. Der Abschnitt der neuen Datei:
+
+```
+- `beleg-20261201-213100.md` · warn · erwartet 972f371d59edf0d4 · gefunden 2509b57380482020 · 2026-12-01 21:31:00
+- `beleg-20261201-212959.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:29:59
+
+**Warnung:** 1 von 5 Belegen stammt von einem anderen Schlüssel als dem erwarteten. Das Blatt ist unversehrt, aber nicht von der gepinnten Identität — nicht weiterreichen, bevor der Wechsel erklärt ist.
+```
+
+Der Prüfer auf dem fremden Paar: `verify_evidence.py` **Exit 1**,
+`[FEHL] signatur: Signatur-Identität weicht ab: erwartet 972f371d59edf0d4 · gefunden 2509b57380482020`.
+Danach Datei entfernt, erneut exportiert (`beleg-20261201-213022.md`): 5× `ok`, CLI **Exit 0**.
+
+### Optik (gemessen)
+
+Die App rendert keine `.md`-Ansicht; gemessen wurde (a) der Abschnitt in der Typografie des
+Blattes (temporär in `#evidence-sheet` eingesetzt, danach entfernt) und (b) das Blatt selbst.
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blattbreite | 815 px | 345 px |
+| Messfläche des Abschnitts | 773 px | 323 px |
+| Grenzen-Absatz (212 Zeichen) | 36 px hoch = 2 Zeilen | 70 px = 4 Zeilen |
+| Belegzeile (109 Zeichen) | 19 px = 1 Zeile | 54 px = 3 Zeilen |
+| `scrollWidth / clientWidth` der Fläche | 773 / 773 | 323 / 323 |
+| überstehende Knoten | **0** | **0** |
+| Seite `scrollWidth / clientWidth` | 1440 / 1440 | 390 / 390 |
+
+Schrift 11,2 px (1440) bzw. 10,88 px (390) `Space Grotesk`. Druck: `body` `rgb(255,255,255)` /
+`rgb(0,0,0)`, Blatt 1420 px. Der Abschnitt hat 8 Zeilen, 919 B, längste Zeile 212 Zeichen —
+reiner Fließtext und eine Liste, keine Tabelle, also umbruchfest.
+
+### Prüfstand
+
+Server neu gestartet (PID 23851), `/` und `/healthz` je **200**. `node --check` OK
+(187 033 Zeichen), `sanity_check.py` OK, Suite **480 Tests OK** (371 + 109), keine Fehlschläge.
+Neu: `TestExportCarriesOrigin` (3) — Abschnitt im Markdown, gleiche Feldnamen im JSON,
+Warnung bei fremdem Schlüssel. Zwei alte Zusicherungen wurden bewusst nachgezogen: die
+Datei ist nicht mehr byte-gleich dem Browser-Text (der Server ergänzt den Abschnitt), und
+die Signatur wird deshalb neu gesetzt.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem** — Backup außerhalb des Repos, aber auf derselben Maschine; der Abschnitt sagt das jetzt in der Datei selbst.
+- **TOFU-Pin global** — ein falscher Pin warnt alle Einträge; keine Rotation.
+- **Kein Endorsement/Keyset** — der Export zeigt den Wechsel, überbrückt ihn nicht.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [openartifact · sbom.md](https://github.com/openartifact/openartifact/blob/main/docs/security/sbom.md) | – | `?attest=true` wickelt den SBOM-Download in ein signiertes DSSE/in-toto-Statement — „the document itself is the predicate“ |
+| [in-toto · bundle spec](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) | – | Provenienz- und SBOM-Statements werden an eine `.intoto.jsonl` **neben** dem Artefakt angehängt |
+| [Docker · SBOM attestations](https://docs.docker.com/build/metadata/attestations/sbom) | 08.10.2026 | BuildKit erzeugt SPDX-SBOMs als in-toto-Statement (`spdx.dev/Document`) am Image-Digest |
+| [Infrahub · SBOM](https://docs.infrahub.app/development-resources/sbom) | – | SPDX und CycloneDX, per `cosign` keyless als Attestierung signiert; `cosign verify-attestation` prüft und liefert den SBOM in einem Schritt |
+| [Safeguard · CDXA vs in-toto/SLSA](https://safeguard.sh/resources/blog/cyclonedx-attestations-cdxa-vs-in-toto-slsa-provenance-and-sigstore-bundles) | 23.10.2026 | Trennt die Schichten: CDXA = Aussagen gegen einen Standard, in-toto = Bindung an den Digest, Sigstore = wer signiert hat |
+| [CycloneDX · Overview](https://cyclonedx.org/specification/overview) | Release 21.10.2025, publiziert 10.12.2025 | 1.7, ECMA-424; Komponenten tragen „complete pedigree and provenance“ |
+
+Unsicher: Lizenzen standen in keinem dieser Auszüge; Docker und Infrahub sind Herstellerdokus,
+ihre Aussagen sind nicht unabhängig geprüft. Geöffnet wurden nur diese Seiten.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | Export zeigt den Wechsel, überbrückt ihn nicht |
+| P2 | Herkunft auch im Manifest als vollständige Reihe | heute steht sie im Markdown und in `beleg-*.json`, das Manifest trägt nur die Kurzfassung |
+| P3 | Eintrag anklickbar → fehlende Checks | im Dashboard weiterhin nur `7/9` |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |

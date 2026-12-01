@@ -3172,23 +3172,30 @@ async function exportEvidence() {
   } catch (e) {
     problem = (e && e.message) ? e.message : 'Netzwerkfehler';
   }
-  const localVerification = await verifyLocal(markdown, manifest);
   // Die endgültige Manifest-Fassung ist die des Servers: nur er kann mit dem
-  // lokalen Ed25519-Schlüssel signieren und den Zeitanker holen. Ohne Server
-  // bleibt die unversiegelte Browser-Kopie — und die Verifikationszeile sagt das.
+  // lokalen Ed25519-Schlüssel signieren, den Zeitanker holen — und er hängt den
+  // Herkunftsabschnitt an. Was heruntergeladen wird, ist deshalb sein Text,
+  // und die lokale Prüfung läuft auf genau diesem Text.
   const signedText = (server && server.manifest_text) ? server.manifest_text : null;
+  let finalManifest = manifest;
+  if (signedText) { try { finalManifest = JSON.parse(signedText) || manifest; } catch (e) { finalManifest = manifest; } }
+  const finalMarkdown = (server && typeof server.markdown === 'string' && server.markdown)
+    ? server.markdown : markdown;
+  const finalDigest = finalMarkdown === markdown ? digest : await sha256Hex(finalMarkdown);
+  const finalBytes = finalMarkdown === markdown ? bytes : new TextEncoder().encode(finalMarkdown).length;
+  const localVerification = await verifyLocal(finalMarkdown, finalManifest);
   const signedSha = signedText ? await sha256Hex(signedText) : '';
-  const downloaded = downloadText(name, markdown);
+  const downloaded = downloadText(name, finalMarkdown);
   const manifestDownloaded = downloadText(manifestName, signedText || manifestText, 'application/json');
-  STATE.lastExportMarkdown = markdown;
-  STATE.lastExportManifest = manifest;
+  STATE.lastExportMarkdown = finalMarkdown;
+  STATE.lastExportManifest = finalManifest;
   STATE.lastExport = {
     md: server ? server.md : null,
     manifest_file: server ? server.manifest : null,
     download: downloaded ? name : null,
     manifest_download: manifestDownloaded ? manifestName : null,
-    md_bytes: bytes,
-    sha256: digest,
+    md_bytes: finalBytes,
+    sha256: finalDigest,
     manifest_bytes: signedText ? new TextEncoder().encode(signedText).length : manifestBytes,
     manifest_sha256: signedText ? signedSha : manifestSha,
     manifest_signed: !!signedText,

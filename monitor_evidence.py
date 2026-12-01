@@ -669,14 +669,53 @@ def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
             "eintraege": eintraege}
 
 
+HISTORIE_LIMIT = 5
+HERKUNFT_ABSCHNITT = "## Herkunft der Belege"
+
+
+def herkunft_markdown(report: dict | None) -> str:
+    """Der Herkunftsabschnitt für die exportierte Datei.
+
+    Reine Wiedergabe von `herkunft_report()` — hier wird nicht geprüft und
+    nicht gezählt. Wer den Beleg als Datei weitergibt, soll dieselben Zustände
+    sehen wie das Dashboard und `verify_evidence.py`.
+    """
+    hist = (report or {}).get("historie") or {}
+    eintraege = hist.get("eintraege") or []
+    grenze = hist.get("limit") or HISTORIE_LIMIT
+    zeilen = ["", HERKUNFT_ABSCHNITT, "",
+              "Geprüft mit `verify_pair()` — derselbe Pfad wie `verify_evidence.py`. "
+              f"Neueste zuerst, {len(eintraege)} von {grenze}.", ""]
+    for e in eintraege:
+        zeilen.append("- `" + str(e.get("md") or "—") + "` · " + str(e.get("zustand") or "—")
+                      + " · erwartet " + str(e.get("erwartet") or "—")
+                      + " · gefunden " + str(e.get("gefunden") or "—")
+                      + " · " + str(e.get("zeit") or "—"))
+    if not eintraege:
+        zeilen.append("- noch kein früheres Paar geprüft")
+    warnend = [e for e in eintraege if e.get("zustand") == "warn"]
+    if warnend:
+        zeilen += ["", f"**Warnung:** {len(warnend)} von {len(eintraege)} Belegen stammt von einem "
+                   "anderen Schlüssel als dem erwarteten. Das Blatt ist unversehrt, aber nicht von "
+                   "der gepinnten Identität — nicht weiterreichen, bevor der Wechsel erklärt ist."]
+    elif eintraege and not any(e.get("gepinnt") for e in eintraege):
+        zeilen += ["", "**Ungepinnt:** es ist kein `key_id` hinterlegt; die Unversehrtheit ist "
+                   "belegt, die Urheberschaft nicht."]
+    zeilen += ["", "Grenzen: ein Dateisystem (das Backup liegt außerhalb des Repos, aber auf "
+               "derselben Maschine), TOFU-Pin (gilt global für alle Belege), kein "
+               "Endorsement/Keyset. Keine dieser Grenzen ist in diesem Beleg geschlossen.", ""]
+    return "\n".join(zeilen)
+
+
 def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
                    verification: dict | None = None,
                    expected_persisted: int | None = None,
                    signieren: bool = True, tsa_url: str | None = None) -> dict:
     """Schreibt Belegblatt, Nutzlast und Manifest; liefert Pfade und Prüfsumme.
 
-    Der Inhalt kommt aus der Ansicht (ein Modell, zwei Ausgaben) — hier wird
-    nichts neu gerechnet, damit Datei und Bildschirm nicht auseinanderlaufen.
+    Der Inhalt kommt aus der Ansicht (ein Modell, zwei Ausgaben); alle Zahlen
+    bleiben die der Ansicht. Ergänzt wird allein der Herkunftsabschnitt aus
+    `herkunft_report()` — und dann auch dessen Prüfsumme.
 
     Reihenfolge ist bindend: erst signieren (Ed25519 über die kanonische Form),
     dann den Kettenkopf per RFC 3161 verankern, dann prüfen, dann schreiben.
@@ -685,6 +724,13 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
     """
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValueError("markdown fehlt")
+    # Die Herkunft reist mit: derselbe Bericht, den das Blatt zeigt
+    # (`herkunft_report` → `verify_pair`), als ruhiger Abschnitt am Ende.
+    herkunft = herkunft_report(mit_historie=HISTORIE_LIMIT)
+    geaendert = False
+    if HERKUNFT_ABSCHNITT not in markdown:
+        markdown = markdown.rstrip("\n") + "\n" + herkunft_markdown(herkunft)
+        geaendert = True
     raw = markdown.encode("utf-8")
     if len(raw) > MAX_MARKDOWN_BYTES:
         raise ValueError(f"markdown zu groß ({len(raw)} B > {MAX_MARKDOWN_BYTES} B)")
@@ -695,8 +741,12 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
     md_path = target / f"beleg-{stamp}.md"
     json_path = target / f"beleg-{stamp}.json"
     md_path.write_text(markdown, encoding="utf-8")
+    # Dieselben Feldnamen wie die Server-Antwort, damit ein Prüfer die Werte
+    # direkt vergleichen kann (`historie.eintraege[].erwartet|gefunden|zustand`).
+    nutzlast = dict(payload) if isinstance(payload, dict) else {}
+    nutzlast["herkunft"] = herkunft
     json_path.write_text(
-        json.dumps(payload if isinstance(payload, dict) else {}, ensure_ascii=False, indent=2),
+        json.dumps(nutzlast, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     result = {
@@ -706,10 +756,20 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
         "json_bytes": json_path.stat().st_size,
         "sha256": hashlib.sha256(raw).hexdigest(),
         "erzeugt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "markdown": markdown,
     }
 
     if isinstance(manifest, dict):
         stored = dict(manifest)
+        # Der Herkunftsabschnitt gehört in die Datei, also in ihre Prüfsumme —
+        # sonst zeigte das Manifest auf einen Text, den niemand hat.
+        stored["md_sha256"] = hashlib.sha256(raw).hexdigest()
+        stored["bytes"] = len(raw)
+        if geaendert:
+            # Die vorherige Signatur deckte die alte Prüfsumme. Der Anker hängt
+            # nur am Kettenkopf und bleibt gültig.
+            stored.pop("signatur", None)
+            verification = None
         if signieren and not isinstance(stored.get("signatur"), dict):
             stored = sign_manifest(stored)
         if signieren and not isinstance(stored.get("zeitanker"), dict):

@@ -703,9 +703,13 @@ class TestPersistedEvidence(unittest.TestCase):
         md_path = Path(result["md"])
         json_path = Path(result["json"])
         self.assertTrue(md_path.exists() and json_path.exists())
-        self.assertEqual(md_path.read_text(encoding="utf-8"), markdown)
-        self.assertEqual(result["md_bytes"], len(markdown.encode("utf-8")))
-        self.assertEqual(result["sha256"], hashlib.sha256(markdown.encode("utf-8")).hexdigest())
+        text = md_path.read_text(encoding="utf-8")
+        # Seit Zyklus 15 hängt der Server den Herkunftsabschnitt an; der Text des
+        # Blattes bleibt unverändert davor.
+        self.assertTrue(text.startswith(markdown))
+        self.assertIn("## Herkunft der Belege", text)
+        self.assertEqual(result["md_bytes"], len(text.encode("utf-8")))
+        self.assertEqual(result["sha256"], hashlib.sha256(text.encode("utf-8")).hexdigest())
         self.assertEqual(json.loads(json_path.read_text(encoding="utf-8"))["kennzahlen"][0]["v"], 1)
 
     def test_export_rejects_empty_markdown(self):
@@ -864,7 +868,10 @@ class TestEvidenceManifest(unittest.TestCase):
         self.assertEqual(stored["chain_head"], manifest["chain_head"])
         self.assertEqual(Path(result["manifest"]).name,
                          Path(result["md"]).with_suffix(".manifest.json").name)
-        self.assertEqual(result["sha256"], manifest["md_sha256"])
+        # Seit Zyklus 15 hängt der Server den Herkunftsabschnitt an und rechnet
+        # die Prüfsumme neu; maßgeblich ist die geschriebene Datei.
+        self.assertEqual(result["sha256"], stored["md_sha256"])
+        self.assertEqual(stored["bytes"], len(result["markdown"].encode("utf-8")))
 
 
 def _openssl(*args, cwd):
@@ -1066,7 +1073,7 @@ class TestEvidenceOrigin(unittest.TestCase):
         self.assertEqual(stored["zeitanker"]["imprint"], manifest["zeitanker"]["imprint"])
         self.assertEqual(stored["herkunft"]["signatur"]["alg"], "Ed25519")
         # Das geschriebene Manifest muss sich erneut prüfen lassen.
-        again = self.me.verify_pair(markdown, stored)
+        again = self.me.verify_pair(result["markdown"], stored)
         self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
 
 
@@ -1455,3 +1462,92 @@ class TestSmokeArtefacts(unittest.TestCase):
         self.assertIn("cp_", html)
         self.assertIn("Smoke-/Test-Artefakte", html)
         self.assertIn("isaac-evidence-manifest/2", html)
+
+
+class TestExportCarriesOrigin(unittest.TestCase):
+    """Zyklus 15: die exportierte Datei trägt ihre Herkunft mit."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_KEY_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        self.kid = str(manifest["signatur"]["key_id"])
+        self._schreibe("beleg-20261201-210000", markdown, manifest)
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _schreibe(self, stamm: str, markdown: str, manifest: dict) -> tuple:
+        md = self.dir / (stamm + ".md")
+        man = self.dir / (stamm + ".manifest.json")
+        md.write_text(markdown, encoding="utf-8")
+        man.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return md, man
+
+    def _fremd_signiert(self) -> dict:
+        eigentlich = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "altkeys")
+        try:
+            return self.es.sign_manifest(dict(self.manifest))
+        finally:
+            if eigentlich is None:
+                os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+            else:
+                os.environ["ISAAC_EVIDENCE_KEY_DIR"] = eigentlich
+
+    def _export(self) -> dict:
+        return self.me.write_evidence(self.markdown,
+                                      {"kennzahlen": [{"k": "Test", "v": 1}]},
+                                      manifest=self.manifest)
+
+    def test_markdown_section_matches_the_report_and_the_digest(self):
+        result = self._export()
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertEqual(text, result["markdown"], "die Antwort muss die geschriebene Fassung liefern")
+        self.assertIn("## Herkunft der Belege", text)
+        self.assertIn("beleg-20261201-210000", text)
+        self.assertIn(self.kid, text)
+        self.assertIn("· ok ·", text)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual(stored["md_sha256"], result["sha256"])
+        self.assertEqual(stored["bytes"], len(text.encode("utf-8")))
+        again = self.me.verify_pair(text, stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+    def test_json_payload_carries_the_server_field_names(self):
+        result = self._export()
+        data = json.loads(Path(result["json"]).read_text(encoding="utf-8"))
+        hist = data["herkunft"]["historie"]
+        self.assertEqual(hist["limit"], 5)
+        entry = hist["eintraege"][0]
+        for feld in ("md", "zustand", "erwartet", "gefunden", "zeit", "gepinnt"):
+            self.assertIn(feld, entry)
+        self.assertEqual(entry["gefunden"], self.kid)
+
+    def test_foreign_key_is_warned_in_the_export(self):
+        fremd = self._fremd_signiert()
+        self._schreibe("beleg-20261201-220000", self.markdown, fremd)
+        result = self._export()
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertIn("**Warnung:** 1 von 2", text)
+        self.assertIn(self.kid, text)
+        self.assertIn(str(fremd["signatur"]["key_id"]), text)
+        self.assertIn("· warn ·", text)
+        self.assertIn("nicht weiterreichen", text)
