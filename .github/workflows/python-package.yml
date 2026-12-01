@@ -65,7 +65,8 @@ jobs:
             tests_isaac_runtime_audit \
             tests_key_health \
             tests_goal_completion \
-            tests_prove_the_kernel
+            tests_prove_the_kernel \
+            tests_memory_provenance_and_fallback
 
       - name: Run eval harness
         run: python -m evals.eval_runner
