@@ -1190,7 +1190,9 @@ class DashboardHTTPServer:
                 und `verify_backup()`, nicht aus einer zweiten Zählung.
                 """
                 try:
-                    return web.json_response(herkunft_report())
+                    limit = int(request.query.get("limit") or 5)
+                    return web.json_response(
+                        herkunft_report(mit_historie=max(1, min(limit, 20))))
                 except Exception as e:            # nie ein erfundener Zustand
                     return web.json_response(
                         {"ok": False, "zustand": "leer", "fehler": str(e)}, status=500)

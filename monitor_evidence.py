@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -520,8 +521,21 @@ def _neuestes_paar() -> tuple[Path | None, Path | None]:
     return None, None
 
 
+def _backup_state() -> dict:
+    """Zustand der zweiten Ablage — dieselbe Prüfung wie `evidence_signing.py status`."""
+    try:
+        check = verify_backup()
+        return {"ok": True, "pfad": check["pfad"], "dateien": len(check["dateien"]),
+                "key_id": check["key_id"], "fehler": None}
+    except (OSError, RuntimeError) as exc:
+        return {"ok": False, "pfad": str(backup_dir()), "dateien": 0,
+                "key_id": None, "fehler": str(exc)}
+
+
 def herkunft_report(md_path: str | Path | None = None,
-                    manifest_path: str | Path | None = None) -> dict:
+                    manifest_path: str | Path | None = None,
+                    backup: dict | None = None,
+                    mit_historie: int = 0) -> dict:
     """Zustand der Herkunft: erwarteter/gefundener `key_id`, Pin, Backup, Beleg."""
     if md_path and manifest_path:
         md_file, man_file = Path(md_path), Path(manifest_path)
@@ -547,24 +561,22 @@ def herkunft_report(md_path: str | Path | None = None,
     except (FileNotFoundError, RuntimeError):
         report["arbeits_key"] = None
 
-    try:
-        check = verify_backup()
-        report["backup"] = {"ok": True, "pfad": check["pfad"],
-                            "dateien": len(check["dateien"]), "key_id": check["key_id"],
-                            "fehler": None}
-    except (OSError, RuntimeError) as exc:
-        report["backup"] = {"ok": False, "pfad": str(backup_dir()), "dateien": 0,
-                            "key_id": None, "fehler": str(exc)}
+    report["backup"] = backup if backup is not None else _backup_state()
+
+    def _mit_historie() -> dict:
+        if mit_historie:
+            report["historie"] = herkunft_history(mit_historie, backup=report["backup"])
+        return report
 
     if not (md_file and md_file.is_file() and man_file and man_file.is_file()):
-        return report
+        return _mit_historie()
 
     try:
         markdown = md_file.read_text(encoding="utf-8")
         manifest = json.loads(man_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         report["fehler"] = f"Beleg/Manifest nicht lesbar: {exc}"
-        return report
+        return _mit_historie()
 
     result = verify_pair(markdown, manifest)
     herkunft = result.get("herkunft") or {}
@@ -590,7 +602,71 @@ def herkunft_report(md_path: str | Path | None = None,
         "zustand": ("warn" if not result.get("ok")
                     else ("ok" if ident.get("gepinnt") else "unpin")),
     })
-    return report
+    return _mit_historie()
+
+
+def _stempel(name: str) -> str | None:
+    """`beleg-20261201-211218.md` → `2026-12-01 21:12:18` (Schreibzeit des Servers)."""
+    m = re.match(r"beleg-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})", str(name or ""))
+    if not m:
+        return None
+    j, mo, d, h, mi, s = m.groups()
+    return f"{j}-{mo}-{d} {h}:{mi}:{s}"
+
+
+def _paare(limit: int = 5) -> list[tuple[Path, Path]]:
+    """Die jüngsten Blatt/Manifest-Paare, neueste zuerst."""
+    target = evidence_dir()
+    if not target.is_dir():
+        return []
+    try:
+        kandidaten = sorted(target.glob("beleg-*.md"),
+                            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    paare: list[tuple[Path, Path]] = []
+    for md in kandidaten:
+        man = md.with_suffix(".manifest.json")
+        if man.is_file():
+            paare.append((md, man))
+        if len(paare) >= max(1, int(limit)):
+            break
+    return paare
+
+
+def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
+    """Beleg-Historie: je Paar der Zustand aus `herkunft_report` — keine zweite Prüfung.
+
+    Ein Eintrag ist genau das, was `verify_pair` über dieses Paar sagt; der
+    Gesamtzustand ist der schlechteste Einzelzustand (warn vor unpin vor ok).
+    """
+    backup = backup if backup is not None else _backup_state()
+    eintraege: list[dict] = []
+    for md, man in _paare(limit):
+        rep = herkunft_report(md, man, backup=backup)
+        ident = rep.get("identitaet") or {}
+        beleg = rep.get("beleg") or {}
+        eintraege.append({
+            "md": beleg.get("md") or md.name,
+            "manifest": beleg.get("manifest") or man.name,
+            # Der Dateiname trägt die Schreibzeit des Servers (`beleg-YYYYMMDD-HHMMSS`);
+            # das Manifest trägt die Browserzeit des Exports. Die Datei ist die
+            # belastbare Zeitachse, der Manifestwert bleibt als `zeit_browser`.
+            "zeit": _stempel(md.name) or beleg.get("erzeugt"),
+            "zeit_browser": beleg.get("erzeugt"),
+            "zustand": rep.get("zustand"),
+            "erwartet": ident.get("erwartet"),
+            "gefunden": ident.get("gefunden"),
+            "gepinnt": bool(ident.get("gepinnt")),
+            "pruefungen": rep.get("pruefungen"),
+            "fehler": rep.get("fehler"),
+        })
+    zustaende = [e["zustand"] for e in eintraege]
+    zustand = ("warn" if "warn" in zustaende
+               else "unpin" if "unpin" in zustaende
+               else "ok" if eintraege else "leer")
+    return {"limit": max(1, int(limit)), "anzahl": len(eintraege), "zustand": zustand,
+            "eintraege": eintraege}
 
 
 def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,

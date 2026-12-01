@@ -1773,3 +1773,116 @@ die vollständigen Repositories, nur die genannten Dateien/Auszüge.
 | P2 | Herkunft je Lauf, nicht nur je Blatt | das Panel prüft das jüngste Paar; ein alter Beleg braucht einen eigenen Aufruf |
 | P3 | Zustand im Cockpit spiegeln | der Warnzustand ist nur auf Ansicht 11 sichtbar |
 | P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 14 — 2026-12-01 · „Eine Herkunft mit Gedächtnis“
+
+**Auftrag:** Herkunft nicht nur für das jüngste Blatt, sondern als knappe Historie der
+letzten Belege — je Eintrag Zustand, `key_id` erwartet/gefunden, Zeitpunkt — und
+derselbe Warnzustand im Cockpit. Eine Wahrheit: `verify_pair`.
+
+### Befund vor dem Bau
+
+Zyklus 13 prüfte genau **ein** Paar (das jüngste). Wer wissen wollte, ob der Beleg von
+vorgestern noch zur gepinnten Identität passt, musste den Prüfer von Hand aufrufen. Und
+der Warnzustand war nur auf Ansicht 11 sichtbar — im Cockpit, wo man täglich hinsieht,
+stand nichts. Der Nachbarvergleich zeigt, dass beide Lücken typisch sind: `qwed-dashboard`
+merkt sich im Browser, welche Signaturschlüssel er je gesehen hat, und meldet einen
+verschwundenen Schlüssel so lange, bis man ihn wegklickt; `KiCI` speichert je Attestation
+ein Urteil (`verified` / `failed` / `unverifiable` / `pending`) und zeigt „a real badge per
+row“.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_history(limit=5)`** | iteriert die jüngsten Blatt/Manifest-Paare (neueste zuerst) und ruft für jedes `herkunft_report()` — also `verify_pair()`. Keine zweite Prüfung, keine zweite Zählung. |
+| **Zeitachse** | `zeit` kommt aus dem Dateinamen `beleg-YYYYMMDD-HHMMSS` (Schreibzeit des Servers), nicht aus der Browserzeit; die Browserzeit bleibt als `zeit_browser` erhalten |
+| **`herkunft_report(mit_historie=5)`** | hängt die Historie an dieselbe Antwort; das Backup wird **einmal** geprüft und an alle Einträge weitergereicht |
+| **`GET /api/evidence/herkunft?limit=5`** | liefert Bericht + Historie (1–20 Einträge), weiterhin rein lesend |
+| **`#evidence-historie`** | im Herkunfts-Panel: Kopfzeile `BELEG-HISTORIE 5/5 · NEUESTE ZUERST`, je Eintrag eine Zeile mit Badge (`ok`/`unpin`/`warn`), Dateiname, Zeit und `erwartet … · gefunden … · 7/9`; Warnzeilen mit `role="alert"` und roter linker Kante — nicht wegklickbar |
+| **Cockpit** | `#cockpit-herkunft` mit demselben Zustand: bei `warn` ein `notice notice-rose` mit `role="alert"`, beiden `key_id` und der Zahl betroffener Einträge; sonst eine ruhige Zeile („gepinnt bestätigt · 972f…“ bzw. „ungepinnt …“) |
+| **Laden** | `loadHerkunft()` läuft jetzt für Cockpit **und** Belegblatt, 15 s Cache |
+
+### Echte Läufe
+
+| Lauf | Ergebnis |
+|---|---|
+| Normal | zwei Exporte (`212039`, `212041`) → Historie `ok, ok, ok, ok, ok`, `zeit` aus den Dateinamen |
+| Falscher Pin, echter Export (`212047`) | dieser Eintrag `warn` (`erwartet 0123456789abcdef · gefunden 972f…`), Server `close.stimmig false`, fehlend `signatur, identitaet`; weil der Pin für **alle** Einträge gilt, kippten alle fünf auf `warn` — das ist die korrekte Aussage, nicht ein Fehler |
+| Fremder Schlüssel (`212100`, signiert mit `becc423f0a7863e5`) | genau **ein** Eintrag `warn`, vier `ok`; Gesamtzustand `warn`; Cockpit: `notice notice-rose`, `role="alert"`, „erwartet 972f371d59edf0d4 · gefunden becc423f0a7863e5 · 1 Eintrag/Einträge der Historie betroffen“ |
+| Zurück zum Normalzustand (`212132`) | Historie 5× `ok`, Cockpit `notice` ohne Rose, „gepinnt bestätigt · 972f371d59edf0d4“; `verify_evidence.py` **Exit 0** |
+
+DOM-Auszug (1440 px, gemischt):
+
+```
+BELEG-HISTORIE 5/5 · NEUESTE ZUERST
+warn  beleg-20261201-212100.md  2026-12-01 21:21:00  erwartet 972f371d59edf0d4 · gefunden becc423f0a7863e5 · 7/9
+ok    beleg-20261201-212047.md  2026-12-01 21:20:47  erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 9/9
+ok    beleg-20261201-212041.md  2026-12-01 21:20:41  …
+```
+
+### Optik (gemessen)
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blatt | 815 px | 345 px |
+| Historie | 815 px | 323 px |
+| `scrollWidth` / `clientWidth` | 1440 / 1440 | 390 / 390 |
+| überstehende Knoten | **0** | **0** |
+| Warnzeilen mit `role=alert` | 1 | 1 |
+
+Druck (Warnzustand): `body` `#fff` / `#000`, Warnzeile `background: rgba(0,0,0,0)`,
+linke Kante `rgb(153,153,153)`, Dateiname und Schlüsselzeile `rgb(0,0,0)`, Panel
+`rgba(0,0,0,0)`, `aside` `display: none`. Die rote Kante wird also bewusst zu Grau —
+auf Papier zählt der Text, nicht die Farbe.
+
+Screenshots: `artifacts/zyklus14-historie-1440.png` (ganze Seite),
+`zyklus14-historie-390.png`, `zyklus14-cockpit-warnung-1440.png`,
+`zyklus14-cockpit-normal-1440.png` — aufgenommen, **nicht** visuell nachgesehen; die
+Aussagen stammen aus DOM- und `getComputedStyle`-Messungen.
+
+### Prüfstand
+
+Server neu gestartet (PID 20378), `/` und `/healthz` je 200,
+`/api/evidence/herkunft` liefert Bericht + Historie. `node --check` OK (140 714 Zeichen),
+`sanity_check.py` OK, Suite **477 Tests OK** (368 + 109), keine Fehlschläge. Neu:
+`TestHerkunftHistory` (5) — darunter der Beweis, dass ein fremder Eintrag im Dashboard
+denselben `erwartet`/`gefunden`-Wert trägt wie `verify_evidence.py`.
+
+### Grenzen — keine davon geschlossen
+
+- **Ein Dateisystem** — Backup außerhalb des Repos, aber auf derselben Maschine.
+- **TOFU-Pin** — der Pin gilt global; ein falscher Pin warnt deshalb *alle* Einträge,
+auch die korrekt signierten. Das ist ehrlich, aber keine Rotation.
+- **Kein Endorsement/Keyset** — die Historie macht einen Wechsel sichtbar, aber
+überbrückt ihn nicht. `laravel-chronicle` zeigt, wie das aussieht: ein Keyring, in dem
+alle Schlüssel (auch pensionierte) prüfen und jedes Artefakt `alg` + `key_id` trägt.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [QWED-AI/qwed-dashboard](https://github.masuit.org/QWED-AI/qwed-dashboard) | WIP (kein Datum im Auszug) | Browser merkt sich, **wann er welchen Signaturschlüssel zuerst sah**; ein verschwundener Schlüssel wird gemeldet, „until you dismiss it“ — Rotation oder Neustart ohne Key-Datei |
+| [KiCI · Build provenance](https://docs.kici.dev/architecture/security/provenance) | – | Urteil je Attestation beim Ingest: `verified` / `failed` / `unverifiable` / `pending`; „a real badge per row“; `unverifiable` heißt „we could not check“, nicht Fälschung |
+| [laravel-chronicle/core](https://github.com/laravel-chronicle/core) | – | Keyring: ein aktiver Schlüssel signiert, **alle** prüfen; jedes Artefakt trägt `alg` + `key_id`; Rotation invalidiert alte Checkpoints nicht |
+| [mrpkk/attest](https://github.com/mrpkk/attest) | 04.10.2026 | Urteile `ok` / `tampered` / `unsigned` / `wrong_key` / `expired`; der Schlüssel liegt **absichtlich nicht** im Report |
+| [PasskeyBridge · Supply-Chain-Provenienz](https://docs.passkeybridge.io/guides/supply-chain-provenance) | – | Liste der 50 neuesten Attestierungen, je Zeile Badge + Log-Index + relative Zeit; Aufklappen zeigt `verification_errors` |
+| [Weaverlab vm-dashboard · audit-log](https://github.com/Weaverlab-xyz/vm-dashboard-community/blob/main/docs/admin/audit-log.md) | – | Einträge neueste zuerst; „Verify chain“ sagt das Ergebnis **in beide Richtungen** an, ein intakter Stand wird ausgesprochen, nicht angenommen |
+| [Clear-Capabilities · artifact-provenance](https://github.com/Clear-Capabilities/agentic-security/blob/main/docs/guides/artifact-provenance.md) | – | `state ∈ verified, invalid, missing, unavailable`; das Attest sagt selbst, was es nicht beweist |
+
+Unsicher: Lizenzen und Versionen standen in diesen Auszügen nicht (außer `attest`:
+Apache-2.0, dort genannt); Datumsangaben sind die der Seiten, nicht unabhängig geprüft.
+Geöffnet wurden nur diese Seiten/Auszüge, nicht die vollständigen Repositories.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | `laravel-chronicle` und `opentine` zeigen den Weg; heute warnt ein Wechsel nur |
+| P2 | Historie exportieren | die Datei enthält die Historie noch nicht, nur das Manifest |
+| P3 | Eintrag anklickbar → Detail | heute zeigt die Zeile nur `7/9`; die fehlenden Checks stehen nur im Panel |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |

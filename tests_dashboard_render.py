@@ -1230,6 +1230,117 @@ class TestHerkunftReport(unittest.TestCase):
         self.assertIsNone(rep["beleg"])
 
 
+class TestHerkunftHistory(unittest.TestCase):
+    """Zyklus 14: die Historie ist eine Reihe von `herkunft_report()`-Ergebnissen."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_KEY_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        self.kid = str(manifest["signatur"]["key_id"])
+        self._schreibe("beleg-20261201-210000", markdown, manifest)
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _schreibe(self, stamm: str, markdown: str, manifest: dict) -> tuple:
+        md = self.dir / (stamm + ".md")
+        man = self.dir / (stamm + ".manifest.json")
+        md.write_text(markdown, encoding="utf-8")
+        man.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return md, man
+
+    def _fremd_signiert(self) -> dict:
+        """Dasselbe Manifest, aber mit einem zweiten Schlüssel signiert."""
+        eigentlich = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "altkeys")
+        try:
+            return self.es.sign_manifest(dict(self.manifest))
+        finally:
+            if eigentlich is None:
+                os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+            else:
+                os.environ["ISAAC_EVIDENCE_KEY_DIR"] = eigentlich
+
+    def test_history_lists_the_newest_pairs_first(self):
+        self._schreibe("beleg-20261201-210500", self.markdown, self.manifest)
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["anzahl"], 2)
+        self.assertEqual(hist["zustand"], "ok")
+        self.assertEqual([e["md"] for e in hist["eintraege"]],
+                         ["beleg-20261201-210500.md", "beleg-20261201-210000.md"])
+        self.assertEqual(hist["eintraege"][0]["zeit"], "2026-12-01 21:05:00")
+        for e in hist["eintraege"]:
+            self.assertEqual(e["erwartet"], self.kid)
+            self.assertEqual(e["gefunden"], self.kid)
+            self.assertTrue(e["gepinnt"])
+            self.assertEqual(e["pruefungen"]["ok"], e["pruefungen"]["gesamt"])
+
+    def test_limit_keeps_the_history_short(self):
+        for stunde in ("210100", "210200", "210300"):
+            self._schreibe("beleg-20261201-" + stunde, self.markdown, self.manifest)
+        hist = self.me.herkunft_history(2)
+        self.assertEqual(hist["anzahl"], 2)
+        self.assertEqual(hist["limit"], 2)
+
+    def test_a_foreign_key_entry_is_a_warning_and_agrees_with_the_cli(self):
+        md, man = self._schreibe("beleg-20261201-211000", self.markdown,
+                                 self._fremd_signiert())
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["zustand"], "warn", "ein fremder Schlüssel darf den Gesamtstand warnen")
+        warn = hist["eintraege"][0]
+        self.assertEqual(warn["zustand"], "warn")
+        self.assertEqual(warn["erwartet"], self.kid)
+        self.assertNotEqual(warn["gefunden"], self.kid)
+        self.assertIn("identitaet", warn["pruefungen"]["fehlend"])
+
+        # Dieselbe Aussage über den CLI-Prüfer: gleiche erwarteten/gefundenen Werte.
+        import contextlib
+        import io
+        import verify_evidence
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md), "--manifest", str(man)])
+        out = buf.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn(str(warn["erwartet"]), out)
+        self.assertIn(str(warn["gefunden"]), out)
+
+    def test_without_pin_every_entry_says_unpinned(self):
+        self._schreibe("beleg-20261201-210500", self.markdown, self.manifest)
+        self.es.pin_path().unlink()
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["zustand"], "unpin")
+        for e in hist["eintraege"]:
+            self.assertFalse(e["gepinnt"])
+            self.assertEqual(e["gefunden"], self.kid)
+
+    def test_no_pairs_means_an_empty_history(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["anzahl"], 0)
+        self.assertEqual(hist["zustand"], "leer")
+        self.assertEqual(hist["eintraege"], [])
+
+
 class TestSmokeArtefacts(unittest.TestCase):
     """Zyklus 11: Smoke-/Test-Zeilen werden markiert, nicht als Lauf gezählt."""
 

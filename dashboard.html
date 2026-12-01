@@ -840,6 +840,24 @@ kbd {
 .origin-rows dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .origin-pfad { margin-top: 8px; font-family: var(--font-mono); font-size: 0.6rem;
   color: var(--text-dim); overflow-wrap: anywhere; }
+/* Historie (Zyklus 14): eine Zeile je Beleg, keine Tabelle, kein JSON. */
+.origin-historie { margin-top: 12px; }
+.origin-hist-kopf {
+  display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  font-family: var(--font-mono); font-size: 0.55rem; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-dim);
+}
+.origin-timeline { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.origin-entry { border-left: 2px solid var(--border); padding: 4px 0 4px 8px; }
+.origin-entry.ok { border-left-color: var(--accent-emerald); }
+.origin-entry.unpin { border-left-color: var(--accent-amber); }
+.origin-entry.warn { border-left-color: var(--accent-rose); background: var(--rose-soft); }
+.origin-entry-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.7rem; }
+.origin-entry-name { font-family: var(--font-mono); font-size: 0.66rem; overflow-wrap: anywhere; }
+.origin-entry-time { margin-left: auto; font-family: var(--font-mono); font-size: 0.6rem; color: var(--text-dim); }
+.origin-entry-keys { font-family: var(--font-mono); font-size: 0.6rem; color: var(--text-dim);
+  margin-top: 2px; overflow-wrap: anywhere; }
+.origin-entry.warn .origin-entry-keys { color: var(--accent-rose); }
 /* Bei 390 px gemessen: fünf Spalten drücken das Blatt 23 px über den Viewport
    (393 px Blatt bei 390 px Fenster). Enger setzen, statt seitlich zu schieben. */
 @media (max-width: 520px) {
@@ -1359,6 +1377,7 @@ function syncHeader() {
 
 /* ── Stage ─────────────────────────────────────────────── */
 function renderStage() {
+  if ((STATE.nav === 'cockpit' || STATE.nav === 'evidence') && typeof fetch === 'function') loadHerkunft(false);
   const stage = $('stage-content');
   const title = $('stage-title');
   title.textContent = NAV_TITLES[STATE.nav] || 'ISAAC';
@@ -1413,6 +1432,8 @@ function renderCockpit() {
         <strong>${anoms.length} Signal(e)</strong> · ${anoms.map(a => esc(a.text)).join(' · ')}
         <div style="margin-top:5px;"><button type="button" class="btn btn-sm" onclick="setNav('signals')">Signale öffnen</button></div>
       </div>` : ''}
+
+      ${herkunftCockpitHinweis()}
 
       <div class="now-hero">
         <div class="eyebrow">Aktueller Zustand · ${esc(lastStateAtLabel())}</div>
@@ -2790,11 +2811,67 @@ function herkunftPanel(h) {
           <div class="origin-pfad">Backup: ${esc(backup.pfad || '—')}${beleg ? ' · Beleg: ' + esc(beleg.manifest) : ''}</div>
           <div class="origin-pfad">Quelle: ${esc((h && h.quelle) || 'verify_pair()')}</div>
         </div>
+        ${herkunftHistorie(h && h.historie)}
       </section>`;
 }
 
+/* Historie: jeder Eintrag ist ein `herkunft_report()` des Servers — dieselbe
+   Prüfung wie der CLI-Prüfer, nur chronologisch. Nicht wegklickbar. */
+function herkunftHistorie(hist) {
+  if (!hist) return '';
+  const eintraege = Array.isArray(hist.eintraege) ? hist.eintraege : [];
+  const zeit = v => {
+    const s = String(v || '');
+    return s ? s.replace('T', ' ').replace('Z', ' UTC').slice(0, 19) : '—';
+  };
+  const label = { ok: 'ok', unpin: 'unpin', warn: 'warn', leer: 'leer' };
+  const cls = { ok: 'badge-emerald', unpin: 'badge-amber', warn: 'badge-rose', leer: 'badge-dim' };
+  const zeilen = eintraege.map(e => {
+    const st = e.zustand || 'leer';
+    const pr = e.pruefungen || null;
+    return `<li class="origin-entry ${esc(st)}"${st === 'warn' ? ' role="alert"' : ''} data-zustand="${esc(st)}">
+            <div class="origin-entry-head">
+              <span class="badge ${cls[st] || 'badge-dim'}">${esc(label[st] || st)}</span>
+              <span class="origin-entry-name">${esc(e.md || '—')}</span>
+              <span class="origin-entry-time">${esc(zeit(e.zeit))}</span>
+            </div>
+            <div class="origin-entry-keys">erwartet ${esc(e.erwartet || '—')} · gefunden ${esc(e.gefunden || '—')}${e.gepinnt ? '' : ' · ungepinnt'} · ${pr ? esc(pr.ok + '/' + pr.gesamt) : '—'}</div>
+          </li>`;
+  }).join('');
+  return `<div class="origin-historie" id="evidence-historie">
+          <div class="origin-hist-kopf"><span>Beleg-Historie</span><span>${esc(eintraege.length)}/${esc(hist.limit || 5)} · neueste zuerst</span></div>
+          ${eintraege.length
+            ? `<ol class="origin-timeline">${zeilen}</ol>`
+            : '<div class="why" style="margin-top:6px;">Noch kein geprüftes Paar — die Historie beginnt mit dem ersten Export.</div>'}
+        </div>`;
+}
+
+/* Cockpit spiegelt denselben Zustand (eine Antwort, keine zweite Prüfung). */
+function herkunftCockpitHinweis() {
+  const h = STATE.herkunft;
+  if (!h) return '';
+  const st = h.zustand || 'leer';
+  const ident = h.identitaet || {};
+  if (st === 'warn') {
+    const hist = h.historie || {};
+    const betroffen = (hist.eintraege || []).filter(e => e.zustand === 'warn').length;
+    return `<div class="notice notice-rose" id="cockpit-herkunft" role="alert" data-zustand="warn">
+        <strong>Beleg-Herkunft: Identität weicht ab</strong> — erwartet ${esc(ident.erwartet || '—')} · gefunden ${esc(ident.gefunden || '—')}${betroffen ? ' · ' + esc(betroffen) + ' Eintrag/Einträge der Historie betroffen' : ''}
+        <div style="margin-top:5px;"><button type="button" class="btn btn-sm" onclick="setNav('evidence')">Belegblatt öffnen</button></div>
+      </div>`;
+  }
+  const text = st === 'unpin'
+    ? 'ungepinnt — Unversehrtheit belegt, Urheberschaft nicht'
+    : st === 'ok'
+      ? 'gepinnt bestätigt · ' + (((h.signatur || {}).key_id) || ident.gefunden || '—')
+      : 'noch kein Beleg geprüft';
+  return `<div class="notice" id="cockpit-herkunft" data-zustand="${esc(st)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span>Beleg-Herkunft: ${esc(text)}</span>
+        <button type="button" class="btn btn-sm" onclick="setNav('evidence')">Belegblatt</button>
+      </div>`;
+}
+
 function renderEvidenceStage() {
-  if (typeof fetch === 'function') loadHerkunft(false);
   const m = evidenceModel();
   const z = v => (v === null || v === undefined || v === '') ? '—' : v;
   const row = x => `<tr><td>${esc(x.k)}</td><td class="n">${esc(z(x.v))}</td><td class="why src">${esc(x.q)}</td></tr>`;
