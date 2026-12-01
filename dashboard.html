@@ -1207,6 +1207,26 @@ function taskList() {
   return Object.values(STATE.tasks).sort((a, b) => String(b.erstellt || '').localeCompare(String(a.erstellt || '')));
 }
 
+/* Smoke-/Test-Artefakte (Zyklus 11). Dieselbe Regel wie
+   monitor_evidence.smoke_reason(): Provider stub/mock-provider, Test-IDs mit
+   cp_-Präfix oder die drei Testbeschreibungen. Diese Zeilen bleiben sichtbar,
+   zählen aber nicht als echter Lauf im Belegblatt und stehen nicht im Kettenkopf. */
+function smokeReason(t) {
+  const prov = String((t && (t.provider || t.provider_used)) || '').toLowerCase();
+  const id = String((t && t.id) || '');
+  const desc = String((t && t.beschreibung) || '');
+  // Gleiche Tokens wie monitor_evidence.SMOKE_PROVIDER_TOKENS: echte Läufe
+  // tragen groq/gemini/openrouter/weather_api/none, nie stub/mock/benchmark.
+  for (const token of ['stub', 'mock', 'benchmark', 'fake', 'dummy']) {
+    if (prov.indexOf(token) !== -1) return 'provider:' + prov;
+  }
+  if (id.indexOf('cp_') === 0) return 'test-id';
+  if (desc === 'code: sortiere eine Liste' || desc === 'Suche: Wetter Berlin'
+      || desc === 'unterbrochener CHAT') return 'testbeschreibung';
+  return null;
+}
+function isSmokeRun(t) { return !!smokeReason(t); }
+
 /* Ansichten, die von den Tasks abhängen (nicht nur die Task-Liste selbst). */
 const TASK_DEPENDENT_NAVS = ['cockpit', 'tasks', 'structure', 'signals'];
 
@@ -2457,7 +2477,7 @@ function originChips(t) {
 /* Verweigerungs-Verlauf (Zyklus 7): je Lauf ein Balken, ausschließlich aus
    tool_execution_capability-Events. Keine Glättung, keine Prognose. */
 function denialRuns() {
-  return taskList().map(t => {
+  return taskList().filter(t => !isSmokeRun(t)).map(t => {
     const gate = gateEvents(t);
     return {
       id: String(t.id || ''), status: String(t.status || '—'), at: String(t.erstellt || ''),
@@ -2574,20 +2594,28 @@ function renderPolicyCard() {
    Quelle je Lauf: live aus dem WS-Puffer oder persistiert aus task_results
    (`herkunft: 'task_results'`, Trace rekonstruiert aus audit.jsonl). */
 function persistedStats() {
-  const all = taskList();
+  const all = taskList().filter(t => !isSmokeRun(t));
   const db = all.filter(t => String(t.herkunft || '') === 'task_results');
+  const smokeListed = taskList().filter(isSmokeRun);
+  const meta = STATE.tasksMeta || {};
   return {
     live: all.length - db.length,
     db: db.length,
     mitTrace: db.filter(t => t.trace_vorhanden === true).length,
     ohneTrace: db.filter(t => t.trace_vorhanden === false).length,
+    // Gesamtzahl aus dem Serverfenster, sonst die im Puffer sichtbaren.
+    smoke: num(meta.smoke, smokeListed.length),
+    smokeDb: smokeListed.length,
+    gescannt: num(meta.gescannt, all.length),
   };
 }
 
 /* Zählt ausschließlich Felder, die bereits geladen sind. Fehlt eine Quelle,
    steht die Lücke als Lücke im Modell — kein Wert wird ergänzt oder geschätzt. */
 function evidenceModel() {
-  const all = taskList();
+  // Smoke-/Test-Artefakte sind markiert, nicht gelöscht: sie erscheinen in der
+  // Kennzahl unten, zählen aber nicht als echter Lauf.
+  const all = taskList().filter(t => !isSmokeRun(t));
   const runs = denialRuns();
   const days = denialDays(runs);
   const pol = policyStats();
@@ -2604,7 +2632,8 @@ function evidenceModel() {
   const conn = STATE.ws ? (STATE.ws.readyState === 1 ? 'offen' : 'getrennt') : 'nicht verbunden';
 
   const kennzahlen = [
-    { k: 'Task-Läufe sichtbar', v: all.length, q: 'tasks[] = live + task_results' },
+    { k: 'Task-Läufe sichtbar', v: all.length, q: 'tasks[] = live + task_results, ohne Smoke-Artefakte' },
+    { k: 'davon Smoke-/Test-Artefakte', v: ps.smoke, q: 'markiert, nicht mitgezählt: provider mit stub/mock/benchmark/fake/dummy, IDs mit cp_*, Testbeschreibungen' },
     { k: 'davon live im Puffer', v: ps.live, q: 'executor.all_tasks()' },
     { k: 'davon aus der Datenbank', v: ps.db, q: 'task_results' },
     { k: 'davon ohne gespeicherten Trace', v: ps.ohneTrace, q: 'kein capability-Event in audit.jsonl — Lücke, keine 0' },
@@ -2626,6 +2655,9 @@ function evidenceModel() {
     ps.ohneTrace
       ? ps.ohneTrace + ' Läufe stammen aus der Datenbank ohne gespeicherten Trace; ihre Gate-Zahl ist unbekannt, nicht null.'
       : 'Jeder Lauf aus der Datenbank trägt Gate-Events aus audit.jsonl.',
+    ps.smoke
+      ? ps.smoke + ' Zeilen in task_results sind Smoke-/Test-Artefakte: markiert, nicht als echter Lauf gezählt und nicht im Kettenkopf.'
+      : 'Keine Smoke-/Test-Artefakte im geladenen Fenster.',
     'Gate-Events aus audit.jsonl tragen weder `mode` noch `declared` — beides bleibt dort unbekannt statt angenommen.',
     'Der Abschlussstatus persistierter Läufe steht nicht im Audit-Log (dort nur created/running/done, kein failed); er bleibt unbekannt statt aus dem Ergebnis erschlossen.',
     'Ausführungsereignisse (execution_failed, model_call) werden nicht persistiert — „ohne status_code" zählt daher nur live gelesene Läufe.',
@@ -2652,7 +2684,9 @@ function evidenceModel() {
     grenzen,
     quellenangabe: 'Decision Traces (tool_execution_capability, strategy_selected), task_results, '
       + 'audit.jsonl, audit.total_buffer, Policy-Statistik aus tool_policy. Gezählt, nicht geschätzt. '
-      + 'Das Blatt wird clientseitig aus dem geladenen State erzeugt; der Export schreibt genau diese Zahlen.',
+      + 'Smoke-/Test-Artefakte sind markiert und nicht mitgezählt. '
+      + 'Das Blatt wird clientseitig aus dem geladenen State erzeugt; der Server signiert das Manifest '
+      + 'und verankert den Kettenkopf per RFC 3161.',
   };
 }
 
@@ -2677,21 +2711,34 @@ function renderEvidenceStage() {
   // erreichbar, das des Servers — beide über dieselben Hashes.
   const lv = ex && ex.local_verification ? ex.local_verification : null;
   const sv = ex && ex.verification ? ex.verification : null;
+  const sig = ex && ex.signatur ? ex.signatur : null;
+  const anker = ex && ex.zeitanker ? ex.zeitanker : null;
   const passed = lv ? lv.checks.filter(c => c.ok).length : 0;
   const vOk = lv ? lv.ok && (!sv || sv.ok) : null;
   const vMark = vOk === null ? '○' : (vOk ? '✓' : '✗');
   const vBits = [];
   if (lv) vBits.push('Browser ' + passed + '/' + lv.checks.length + (lv.ok ? '' : ' FEHLER'));
   vBits.push(sv ? ('Server ' + (sv.ok ? 'ok' : 'ABWEICHUNG')) : 'Server nicht erreichbar');
+  // Herkunft: Signatur und Zeitanker werden nur vom Server gesetzt. Fehlt eins,
+  // steht das hier — nicht als grüner Haken, sondern als offene Lücke.
+  const originBits = [sig && sig.key_id
+    ? 'Signatur ' + esc(sig.alg || '—') + ' ' + esc(sig.key_id)
+    : 'Signatur fehlt (unversiegelte Browser-Kopie)'];
+  originBits.push(anker
+    ? (anker.status === 'ok'
+        ? 'Zeitanker ' + esc(anker.gen_time || 'gesetzt') + ' (' + esc(anker.tsa || '—') + ')'
+        : 'Zeitanker FEHLGESCHLAGEN: ' + esc(anker.fehler || 'ohne Grund'))
+    : 'Zeitanker fehlt');
   const verifyLine = ex
     ? `<div id="evidence-verify" class="verify-line" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.45);font-size:11.5px;line-height:1.55;max-width:100%;overflow-wrap:anywhere;">
          <strong>${esc(vMark)} Verifikation:</strong> ${esc(vBits.join(' · '))} ·
          Manifest <code>${esc(ex.manifest_download || '—')}</code> (${esc(ex.manifest_bytes || 0)} B)<br>
          sha256 <code title="${esc(ex.sha256 || '')}">${esc(String(ex.sha256 || '').slice(0, 16))}…</code> ·
-         Kettenkopf <code title="${esc(ex.chain_head || '')}">${esc(String(ex.chain_head || '').slice(0, 16))}…</code> über ${esc(ex.chain_rows || 0)} Läufe
+         Kettenkopf <code title="${esc(ex.chain_head || '')}">${esc(String(ex.chain_head || '').slice(0, 16))}…</code> über ${esc(ex.chain_rows || 0)} Läufe<br>
+         <strong>Herkunft:</strong> ${originBits.join(' · ')}
        </div>`
     : `<div id="evidence-verify" class="verify-line" style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(128,128,128,.45);font-size:11.5px;max-width:100%;overflow-wrap:anywhere;">
-         <strong>○ Verifikation:</strong> noch kein Export in dieser Sitzung — Blatt und Manifest entstehen zusammen.
+         <strong>○ Verifikation:</strong> noch kein Export in dieser Sitzung — Blatt, signiertes Manifest und Zeitanker entstehen zusammen.
        </div>`;
 
   return `
@@ -2849,7 +2896,7 @@ async function manifestFor(name, bytes, digest) {
     prev = link;
   }
   return {
-    schema: 'isaac-evidence-manifest/1',
+    schema: 'isaac-evidence-manifest/2',
     erzeugt: m.erzeugt,
     // Vollständiger Zeitpunkt (UTC, ISO 8601): die Blattüberschrift zeigt nur
     // die Uhrzeit der Ansicht, das Manifest muss auch das Datum tragen.
@@ -2866,7 +2913,7 @@ async function manifestFor(name, bytes, digest) {
     },
     fenster: 'letzte 30 Läufe mit Gate-Event, aufsteigend nach ts',
     quellen: { laeufe: 'data/isaac.db → task_results; live: executor.all_tasks()', gate: 'audit.jsonl → capability-Events' },
-    herkunft: { live: ps.live, db: ps.db },
+    herkunft: { live: ps.live, db: ps.db, smoke_ausgeschlossen: ps.smoke, smoke_regel: 'provider mit stub/mock/benchmark/fake/dummy · id cp_* · Testbeschreibungen' },
     chain_format: CHAIN_FORMAT,
     chain_head: prev,
     laeufe: laeufe,
@@ -2936,8 +2983,13 @@ async function exportEvidence() {
     problem = (e && e.message) ? e.message : 'Netzwerkfehler';
   }
   const localVerification = await verifyLocal(markdown, manifest);
+  // Die endgültige Manifest-Fassung ist die des Servers: nur er kann mit dem
+  // lokalen Ed25519-Schlüssel signieren und den Zeitanker holen. Ohne Server
+  // bleibt die unversiegelte Browser-Kopie — und die Verifikationszeile sagt das.
+  const signedText = (server && server.manifest_text) ? server.manifest_text : null;
+  const signedSha = signedText ? await sha256Hex(signedText) : '';
   const downloaded = downloadText(name, markdown);
-  const manifestDownloaded = downloadText(manifestName, manifestText, 'application/json');
+  const manifestDownloaded = downloadText(manifestName, signedText || manifestText, 'application/json');
   STATE.lastExportMarkdown = markdown;
   STATE.lastExportManifest = manifest;
   STATE.lastExport = {
@@ -2947,8 +2999,11 @@ async function exportEvidence() {
     manifest_download: manifestDownloaded ? manifestName : null,
     md_bytes: bytes,
     sha256: digest,
-    manifest_bytes: manifestBytes,
-    manifest_sha256: manifestSha,
+    manifest_bytes: signedText ? new TextEncoder().encode(signedText).length : manifestBytes,
+    manifest_sha256: signedText ? signedSha : manifestSha,
+    manifest_signed: !!signedText,
+    signatur: (server && server.signatur) || null,
+    zeitanker: (server && server.zeitanker) || null,
     chain_head: manifest.chain_head,
     chain_rows: manifest.laeufe.length,
     local_verification: localVerification,
@@ -2957,10 +3012,14 @@ async function exportEvidence() {
     server_fehler: problem || null,
   };
   const passed = localVerification.checks.filter(c => c.ok).length;
+  const sigOk = !!(server && server.signatur && server.signatur.key_id);
+  const ankerOk = !!(server && server.zeitanker && server.zeitanker.status === 'ok');
   toast((server
     ? 'Beleg + Manifest gespeichert: ' + server.md + ' (' + server.md_bytes + ' B)'
     : 'Beleg + Manifest heruntergeladen — Serverkopie nicht möglich (' + problem + ')')
-    + ' · Browser-Prüfung ' + passed + '/' + localVerification.checks.length,
+    + ' · Browser-Prüfung ' + passed + '/' + localVerification.checks.length
+    + ' · Herkunft: ' + (sigOk ? 'signiert ' + server.signatur.key_id : 'unsigniert')
+    + (ankerOk ? ' · Zeitanker ' + server.zeitanker.gen_time : ' · ohne Zeitanker'),
     localVerification.ok && (!server || !server.verification || server.verification.ok) ? 'ok' : 'err');
   renderStage();
 }
@@ -3478,6 +3537,9 @@ function handleWSMessage(msg) {
 
     case 'tasks':
       (msg.tasks || []).forEach(t => { if (t && t.id) STATE.tasks[t.id] = t; });
+      // Der Server nennt die Gesamtzahl der markierten Smoke-Zeilen; sie werden
+      // nicht gelistet, aber im Blatt als „markiert, nicht gezählt" ausgewiesen.
+      if (msg.herkunft_meta) STATE.tasksMeta = msg.herkunft_meta;
       syncHeader();
       // Cockpit und Signale hängen ebenfalls an den Tasks (Anomalien, Latenz, Herkunft).
       if (renderIfTasksChanged()) renderStage();

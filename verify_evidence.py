@@ -5,6 +5,9 @@ Aufruf:
     python verify_evidence.py workspace/evidence/beleg-20261201-120000.md
     python verify_evidence.py /tmp/kopie.md --manifest /tmp/kopie.manifest.json
     python verify_evidence.py datei.md --json
+    python verify_evidence.py alt.md --legacy          # nur Integrität, keine Herkunft
+    python verify_evidence.py datei.md --key-id abeb66df49b49825
+    python verify_evidence.py datei.md --tsa-ca freetsa-cacert.pem
 
 Geprüft wird:
 
@@ -15,11 +18,17 @@ Geprüft wird:
    neu gerechnet; eine Änderung, ein fehlendes Glied oder eine Umsortierung
    bricht die Kette
 5. die Summen der Kette gegen die Kennzahlen im Manifest
+6. die Herkunft: Ed25519-Signatur über die kanonische Manifestform und ein
+   RFC-3161-Zeitanker über `sha256(utf8(chain_head))`. Beides wird offline
+   geprüft; der Zeitanker braucht kein Netz, weil Anfrage, Antwort und
+   TSA-Zertifikat im Manifest liegen.
 
 Exit-Codes: 0 = alles stimmt, 1 = Abweichung, 2 = Aufruf-/Lesefehler.
 
 Das Skript liest nur. Es braucht kein laufendes Isaac, keine Datenbank und
-keinen Schlüssel: Blatt + Manifest genügen.
+keinen Netzzugang — Blatt, Manifest und `openssl` genügen. Ob der signierende
+Schlüssel dem richtigen Besitzer gehört, kann nur ein gepinnter `--key-id`
+zeigen; ohne Pin belegt die Signatur die Unversehrtheit, nicht die Identität.
 """
 from __future__ import annotations
 
@@ -28,7 +37,7 @@ import json
 import sys
 from pathlib import Path
 
-from monitor_evidence import MANIFEST_SCHEMA, verify_pair
+from monitor_evidence import verify_pair
 
 WANTED = ("task_laeufe", "laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")
 
@@ -43,6 +52,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("blatt", help="Pfad zum Belegblatt (.md)")
     parser.add_argument("--manifest", help="Pfad zum Manifest (.json); Standard: <blatt>.manifest.json")
     parser.add_argument("--json", action="store_true", help="Ergebnis als JSON ausgeben")
+    parser.add_argument("--legacy", action="store_true",
+                        help="nur Integrität prüfen (Belege vor Zyklus 11, ohne Signatur/Anker)")
+    parser.add_argument("--tsa-ca", help="TSA-CA-Zertifikat (PEM) zum Pinnen statt des eingebetteten")
+    parser.add_argument("--key-id", help="erwartete Ed25519-Schlüssel-ID (16 Hex) zum Pinnen")
     args = parser.parse_args(argv)
 
     md_path = Path(args.blatt)
@@ -66,7 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FEHLER  Manifest nicht lesbar: {exc}", file=sys.stderr)
         return 2
 
-    result = verify_pair(markdown, manifest)
+    result = verify_pair(markdown, manifest, pruefe_herkunft=not args.legacy,
+                         tsa_ca=args.tsa_ca, pinned_key_id=args.key_id)
 
     if args.json:
         print(json.dumps({
@@ -78,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
             "chain_head": result.get("chain_head"),
             "numbers": result.get("numbers"),
             "checks": result.get("checks"),
+            "herkunft": result.get("herkunft"),
         }, ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 1
 
@@ -100,8 +115,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Beim Schreiben geprüft: {'ok' if verification.get('ok') else 'FEHLERHAFT'}"
               f" ({verification.get('geprueft_am') or '—'})")
 
+    herkunft = result.get("herkunft")
+    if isinstance(herkunft, dict):
+        sig = herkunft.get("signatur") or {}
+        anker = herkunft.get("zeitanker") or {}
+        print(f"Herkunft: Signatur {'gültig' if sig.get('ok') else 'UNGEKLÄRT'} · "
+              f"Schlüssel {sig.get('key_id') or '—'}"
+              f"{' (gepinnt)' if sig.get('gepinnt') else ' (ungepinnt — Identität nicht belegt)'}")
+        print(f"          Zeitanker {'gesetzt' if anker.get('ok') else 'FEHLT'} · "
+              f"{anker.get('detail') or '—'}")
+    elif args.legacy:
+        print("Herkunft: nicht geprüft (--legacy) — Signatur und Zeitanker bleiben offen.")
+
     if result["ok"]:
-        print("\nERGEBNIS  Beleg unverändert: Datei, Manifest und Kettenkopf stimmen überein.")
+        tail = ("nur Integrität — Herkunft wurde mit --legacy nicht geprüft."
+                if args.legacy else
+                "Datei, Manifest, Kettenkopf und Herkunft stimmen überein.")
+        print(f"\nERGEBNIS  Beleg unverändert: {tail}")
         return 0
 
     failed = [c["check"] for c in result["checks"] if not c["ok"]]

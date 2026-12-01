@@ -1418,3 +1418,133 @@ Isaac liegt mit diesem Zyklus auf derselben Linie wie provance-verify und halo-r
 | P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
 | P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
 | P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |
+
+---
+
+## Zyklus 11 — 2026-12-01 · „Ein Beleg, der seine Herkunft beweist"
+
+**Auftrag:** Manifest mit Ed25519 signieren, den Kettenkopf per RFC 3161 verankern, damit
+`verify_evidence.py` auch die Herkunft prüft — und die Smoke-Tasks der Serverstarts markieren,
+damit sie nicht als echte Läufe im Belegblatt zählen.
+
+### Befund vor dem Bau (am Bestand gemessen, nicht angenommen)
+
+Der Auftrag nannte „Smoke-Tasks der Serverstarts". Die Datenbank sagt etwas anderes:
+`data/isaac.db` hatte zum Start **102 Zeilen**, davon 25 mit `provider` `stub`/`mock-provider`
+und Test-IDs `cp_chat_full_*`. Nach einem vollen Testlauf waren es **296**, nach einem zweiten
+**393** — mit **282** Zeilen `benchmark-provider` aus `evals/` und 64 Zeilen der drei
+Standard-Smokes (`code: sortiere eine Liste`, `Suche: Wetter Berlin`, `unterbrochener CHAT`).
+`tests_phase_a_stabilization.py` und das Eval-Harness schreiben über den echten Executor in
+die **echte** `task_results`-Tabelle. Zwei Folgen:
+
+1. Die Zählung „Task-Läufe sichtbar" war überwiegend Testrauschen: von 102 Zeilen waren 25
+   schon Smoke — die Kennzahl zeigte trotzdem 99, weil sie die Zeilen mitzählte.
+2. Die Benchmark-Zeilen sind **neuer** als die echten Läufe und drängen sie aus dem
+   Lesefenster (`ORDER BY ts DESC LIMIT 200`) — das Blatt hätte nach einem Testlauf
+   „0 Läufe mit Gate-Event" gezeigt, obwohl fünf existieren.
+
+Beides ist mit diesem Zyklus behoben, ohne die Testsuite anzufassen: markiert wird beim Lesen.
+Ursache bleibt offen (siehe „Offen"): Tests sollten `ISAAC_DATA_DIR` auf ein Tempverzeichnis
+setzen, statt in die Alltagsdatenbank zu schreiben.
+
+### Was gebaut wurde
+
+| Baustein | Datei | Inhalt |
+|---|---|---|
+| Signatur + Zeitanker | `evidence_signing.py` (neu, ~330 Zeilen) | Ed25519 über die kanonische Manifestform; RFC-3161-Anfrage/-Antwort mit `openssl ts`; Schlüssel unter `data/` (gitignored, 0600) |
+| Prüfung | `monitor_evidence.verify_pair` | zwei neue Checks `signatur` und `zeitanker`; `ok` nur, wenn beide stimmen |
+| Offline-Prüfer | `verify_evidence.py` | `--legacy` (nur Integrität alter Belege), `--tsa-ca`, `--key-id` zum Pinnen |
+| Server | `write_evidence` + `/api/evidence/export` | signiert **vor** dem Schreiben, holt den Zeitstempel, gibt die signierte Fassung an den Browser zurück |
+| Smoke-Markierung | `monitor_evidence.persisted_runs` | `smoke`/`smoke_grund` je Zeile; echte Läufe zuerst, Lesefenster 5×; Gesamtzahl im `herkunft_meta` |
+| Blatt | `dashboard.html` | Kennzahl „davon Smoke-/Test-Artefakte", Grenze im Text, Herkunftszeile mit Schlüssel-ID und TSA-Zeit |
+
+**Kanonik (zeichengleich in Python und JS, wie der Kettenkopf):**
+`json.dumps(manifest ohne signatur/zeitanker/verification/herkunft, sort_keys=True,
+separators=(',', ':'), ensure_ascii=False)`. Signiert wird also der Inhalt, nicht das
+Prüfergebnis — sonst würde das Ergebnis die eigene Signatur brechen. `key_id` ist der
+16-Hex-Anfang von `SHA-256(DER-Public-Key)`.
+
+**Zeitanker:** `openssl ts -query -data <kettenkopf> -sha256 -cert` → POST an
+`https://freetsa.org/tsr` (überschreibbar per `ISAAC_EVIDENCE_TSA_URL`). Gespeichert werden
+Anfrage, Antwort und TSA-CA, damit `verify_evidence.py` **ohne Netz** prüfen kann. Die Prüfung
+macht `openssl ts -verify` (Signatur + Message-Imprint) und vergleicht die gespeicherte
+`gen_time` mit der im Token.
+
+### Messungen (echt ausgeführt, 2026-12-01)
+
+| Größe | Wert |
+|---|---|
+| Belegblatt | 3618 B · `sha256 807d9d9be170…` |
+| Manifest (signiert + verankert) | **14 587 B** · `sha256 2276a5be3d8b…` |
+| Signatur | Ed25519 · `key_id 972f371d59edf0d4` (Schlüssel 119 B, Modus 0600) |
+| Zeitanker | `Dec 1 20:38:05 2026 GMT` · freetsa.org/tsr · CA `2151b61137ffa86b…` · Token 6192 B Base64 |
+| Kettenkopf | `5d10ab57a1232712…` über 5 echte Läufe · 15 Prüfungen, 15 verweigert |
+| Belegzahlen | 19 echte Läufe sichtbar · 277 Smoke-/Test-Artefakte markiert (nicht gezählt) |
+| `verify_evidence.py` | **8/8 Checks OK**, Exit 0 |
+| Serverantwort | `close.stimmig: true`, `eigene_werte` 5/5/15/15 identisch |
+| Suite | **410 Tests OK** (vorher 291 + 20 neue in `TestEvidenceManifest`/`TestEvidenceOrigin`/`TestSmokeArtefacts`, Rest aus den Isaacs-2.0-Modulen) |
+| `node --check` | OK (132 457 Zeichen Inline-JS) · `sanity_check.py`: OK |
+
+### Negativfälle (alle real ausgeführt, jeweils Exit-Code geprüft)
+
+| Fall | Exit | anschlagende Checks |
+|---|---|---|
+| unverändertes Paar | 0 | — |
+| ein Zeichen im Blatt geändert | 1 | `md_sha256`, `zahlen_blatt_manifest` |
+| Zahl im Manifest geändert | 1 | `zahlen_blatt_manifest`, `kette_gegen_kennzahlen`, `signatur` |
+| Signatur entfernt | 1 | `signatur` |
+| Zeitanker entfernt | 1 | `zeitanker` |
+| `gen_time` im Anker gefälscht | 1 | `zeitanker` |
+| Imprint auf fremden Kopf gesetzt | 1 | `zeitanker` |
+| fremder Schlüssel, gültig signiert | 0 | — (Identität braucht Pinning: so gewollt, wird benannt) |
+| fremder Schlüssel + `--key-id` des Originals | 1 | `signatur` |
+| falsches TSA-CA per `--tsa-ca` | 1 | `zeitanker` |
+| alter Beleg (Schema 1) ohne `--legacy` | 1 | `schema`, `signatur`, `zeitanker` |
+| alter Beleg mit `--legacy` | 0 | — (nur Integrität, ausdrücklich benannt) |
+
+### Optik
+
+- Zählwerk hat eine Zeile mehr („davon Smoke-/Test-Artefakte") — die Zahl steht da, zählt aber nicht.
+- Herkunftszeile unter dem Blattkopf: `Signatur Ed25519 <key_id> · Zeitanker <gen_time> (TSA)`.
+  Fehlt eins, steht es als Lücke da (kein grüner Haken).
+- 1440 px: 0 überstehende Elemente, Blatt 815 px, `scrollWidth` 813. 390 px: `scrollWidth` 390,
+  Blatt 345 px, 0 Ausreißer — auch mit der langen Herkunftszeile. Druck: `#000` auf `#fff`,
+  `aside` aus, Verifikationszeile sichtbar.
+
+### Grenzen dieses Zyklus (bewusst, nicht versteckt)
+
+- **Signatur ≠ Identität.** Ohne gepinnten `--key-id` belegt sie Unversehrtheit, nicht Urheberschaft.
+  Der Prüfer sagt das im Klartext.
+- **Der Zeitanker ist nur so gut wie der TSA.** freetsa ist unabhängig, aber nicht eIDAS-qualifiziert,
+  ohne SLA und mit „max. 1 Anfrage/s/IP". Fällt die TSA aus, schreibt der Export trotzdem — das
+  Manifest trägt dann `status: "fehlgeschlagen"` mit Grund, und `verify` fällt durch.
+- **Der Browser-Export über den Preview-Tunnel ist nicht lokal** und wird vom Server mit 403
+  abgelehnt (bestehende Regel: Schreiben nur von `127.0.0.1`). Die Browser-Datei bleibt dann
+  unversiegelt, und die Zeile sagt genau das. Die signierte Fassung entsteht auf dem lokalen Pfad.
+- **Die Testsuite schreibt weiter in `data/isaac.db`.** Markiert wird beim Lesen; die Zeilen
+  bleiben in der Datenbank. Ein voller Suite-Lauf fügt ~94 Benchmark-Zeilen hinzu.
+
+### Recherche (online, 2026-12-01)
+
+| Quelle | Datum | Lizenz/Art | Was Isaac daraus übernimmt |
+|---|---|---|---|
+| freetsa.org | Zertifikat erneuert 03/2026, gültig bis 02/2040 | freier Dienst, P-384-TSA | Default-TSA; `cacert.pem`-SHA256 `2151b611…` geprüft |
+| open-tsa.eu / tsr.open-tsa.eu | 04.04.2026 | freier RFC-3161-Dienst, Nürnberg, „offline prüfbar" | Alternative per `ISAAC_EVIDENCE_TSA_URL` |
+| sigstore (docs) | – | Apache-2.0 | „countersign the signature, not the artifact" — hier: Anker über den Kettenkopf, Signatur separat |
+| BenchCI · `docs/evidence-integrity.md` | – | – | `SIGNATURE.json` über exakte Manifest-Bytes + `key_id` + `PUBLIC_KEY.pem`; offline verifizierbar |
+| toolkit-ml-provenance | – | – | Ed25519 über **canonical JSON (sorted keys, compact separators)**, PKCS#8 0600 — deckungsgleich mit dieser Umsetzung |
+| agent-bom · `COMPLIANCE_SIGNING.md` | – | – | `key_id` = 16-Hex-Präfix des SHA-256(DER) — dieselbe Konvention |
+| CASTÚO `e3bundle` | 21.08.2026 | MIT | Exit-Zustände `VERIFIED` / `TRUST_NOT_CHECKED` / `INTEGRITY_ONLY` — Vorbild für `--legacy` und den Pin-Hinweis |
+| dillingerstaffing/trust | – | – | RFC 8785 JCS als Kanonik; hier bewusst einfacher (`sort_keys` reicht, keine Float-Werte) |
+| dev.to · „nine free RFC 3161 endpoints" | 16.10.2026 | Artikel | keine der freien TSAs ist „qualified" — genau so steht es in der Grenze |
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | sonst wächst die Alltagsdatenbank mit jedem Suite-Lauf (102 → 393 an einem Abend) |
+| P1 | Trace je Lauf persistieren | der Kopf belegt Zeilen; die Ausführung selbst bleibt ungespeichert |
+| P1 | Gate-Zustand „held\" / `record_*`-Verdrahtung | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P2 | Schlüssel-Backup + Rotation | `data/evidence_signing_key.pem` ist der einzige Ursprung der Herkunft; geht er verloren, sind alte Belege nicht mehr „von Isaac" |
+| P2 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall würde sonst die Zeitfrage offen lassen |
+| P2 | Erfolgspfad / Capability-Deklaration | ohne Provider-Schlüssel bleibt `erlaubt` bei 0 |

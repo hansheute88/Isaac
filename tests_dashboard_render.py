@@ -720,12 +720,17 @@ class TestEvidenceManifest(unittest.TestCase):
     """
 
     def setUp(self):
+        import evidence_signing as es
         import monitor_evidence as me
         self.me = me
+        self.es = es
         self.tmp = Path(tempfile.mkdtemp(prefix="isaac_manifest_"))
         self.addCleanup(shutil.rmtree, str(self.tmp), True)
         self.saved_dir = os.environ.get("ISAAC_EVIDENCE_DIR")
+        self.saved_key_dir = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
         os.environ["ISAAC_EVIDENCE_DIR"] = str(self.tmp / "evidenz")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "keys")
+        self.keys = es.ensure_keypair()
         self.addCleanup(self._restore)
 
     def _restore(self):
@@ -733,6 +738,10 @@ class TestEvidenceManifest(unittest.TestCase):
             os.environ.pop("ISAAC_EVIDENCE_DIR", None)
         else:
             os.environ["ISAAC_EVIDENCE_DIR"] = self.saved_dir
+        if self.saved_key_dir is None:
+            os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+        else:
+            os.environ["ISAAC_EVIDENCE_KEY_DIR"] = self.saved_key_dir
 
     def _markdown(self, laeufe=3, pruefungen=9, verweigert=7, erlaubt=2):
         return (
@@ -775,6 +784,10 @@ class TestEvidenceManifest(unittest.TestCase):
             "chain_head": head,
             "laeufe": rows,
         }
+        # Signatur und echter RFC-3161-Token von einer lokalen Test-TSA —
+        # dieselbe Prüfkette wie im Betrieb, nur ohne Netz.
+        manifest = self.es.sign_manifest(manifest, *self.keys)
+        manifest["zeitanker"] = _local_tsa_anchor(self.tmp / ("tsa_" + head[:8]), head)
         return markdown, manifest
 
     def test_chain_link_is_pinned_to_one_canonical_string(self):
@@ -847,3 +860,261 @@ class TestEvidenceManifest(unittest.TestCase):
         self.assertEqual(Path(result["manifest"]).name,
                          Path(result["md"]).with_suffix(".manifest.json").name)
         self.assertEqual(result["sha256"], manifest["md_sha256"])
+
+
+def _openssl(*args, cwd):
+    """openssl-CLI im Test — dieselbe Prüfkette wie im Betrieb, ohne Netz."""
+    exe = shutil.which("openssl")
+    if not exe:
+        raise unittest.SkipTest("openssl fehlt")
+    proc = subprocess.run([exe, *args], cwd=str(cwd), capture_output=True, timeout=90)
+    if proc.returncode != 0:
+        raise AssertionError("openssl %s: %s" % (" ".join(args),
+                                                 proc.stderr.decode("utf-8", "replace")[-400:]))
+    return proc
+
+
+def _local_tsa_anchor(work: Path, chain_head: str):
+    """Echter RFC-3161-Token einer lokalen Test-TSA (selbstsigniert, kein Netz).
+
+    Geprüft wird damit die Mechanik: Query → Antwort → Token → `openssl ts
+    -verify`. Dass die Test-TSA kein unabhängiger Zeitzeuge ist, steht als
+    `tsa_ca_quelle: "test"` im Anker — im Betrieb kommt derselbe Block von
+    einer öffentlichen TSA mit deren CA.
+    """
+    import evidence_signing as es
+
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "serial").write_text("01\n", encoding="utf-8")
+    (work / "tsa.cnf").write_text(
+        "[ tsa ]\ndefault_tsa = tsa_config1\n"
+        "[ tsa_config1 ]\nserial = ./serial\ncrypto_device = builtin\n"
+        "signer_cert = ./tsa.crt\ncerts = ./tsa.crt\nsigner_key = ./tsa.key\n"
+        "signer_digest = sha256\ndefault_policy = 1.2.3.4.1\ndigests = sha256\n"
+        "accuracy = secs:1\nordering = yes\ntsa_name = yes\ness_cert_id_alg = sha256\n"
+        "other_policies = 1.2.3.4.1\n",
+        encoding="utf-8",
+    )
+    _openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "tsa.key",
+             "-out", "tsa.crt", "-subj", "/CN=Isaac Test TSA/O=Isaac Evidence",
+             "-days", "2", "-addext", "extendedKeyUsage=critical,timeStamping",
+             "-addext", "keyUsage=critical,digitalSignature",
+             "-addext", "basicConstraints=critical,CA:FALSE", cwd=work)
+    (work / "head.txt").write_text(chain_head, encoding="utf-8")
+    _openssl("ts", "-query", "-data", "head.txt", "-sha256", "-cert",
+             "-out", "req.tsq", cwd=work)
+    _openssl("ts", "-reply", "-config", "tsa.cnf", "-queryfile", "req.tsq",
+             "-out", "resp.tsr", cwd=work)
+    return es.anchor_from_reply(
+        chain_head, (work / "req.tsq").read_bytes(), (work / "resp.tsr").read_bytes(),
+        "Isaac Test-TSA", (work / "tsa.crt").read_text(encoding="utf-8"), "test")
+
+
+class TestEvidenceOrigin(unittest.TestCase):
+    """Zyklus 11: Herkunft — Ed25519-Signatur und RFC-3161-Zeitanker.
+
+    Die Tests prüfen beide Richtungen: ein gutes Paar geht durch, ein Manifest
+    ohne Signatur, mit geänderter Zahl oder mit fremdem Kettenkopf fällt durch.
+    """
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self._pair_builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self._pair_builder.setUp()
+        self.me = self._pair_builder.me
+        self.es = self._pair_builder.es
+        self.tmp = self._pair_builder.tmp
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+
+    def tearDown(self):
+        self._pair_builder._restore()
+
+    def _pair(self):
+        return self._pair_builder._pair()
+
+    def test_signed_and_anchored_pair_is_ok(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertTrue(result["ok"], [c for c in result["checks"] if not c["ok"]])
+        self.assertTrue(result["herkunft"]["signatur"]["ok"])
+        self.assertTrue(result["herkunft"]["zeitanker"]["ok"])
+        self.assertEqual(result["herkunft"]["zeitanker"]["gen_time"],
+                         manifest["zeitanker"]["gen_time"])
+
+    def test_unsigned_manifest_is_not_ok(self):
+        markdown, manifest = self._pair()
+        unsigned = {k: v for k, v in manifest.items() if k != "signatur"}
+        result = self.me.verify_pair(markdown, unsigned)
+        self.assertFalse(result["ok"], "Integrität ohne Herkunft darf nicht 'ok' sein")
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("signatur", failed)
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["signatur"]
+        self.assertIn("keine Signatur", detail)
+
+    def test_changed_field_breaks_the_signature(self):
+        markdown, manifest = self._pair()
+        manifest["fenster"] = "letzte 3 Läufe"   # nicht Teil der Kette, nur signiert
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertEqual(failed, {"signatur"}, "nur die Signatur darf brechen")
+
+    def test_timestamp_is_bound_to_the_chain_head(self):
+        markdown, manifest = self._pair()
+        manifest["zeitanker"] = dict(manifest["zeitanker"])
+        manifest["zeitanker"]["imprint"] = "sha256:" + ("0" * 64)
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("zeitanker", failed)
+
+    def test_pinned_key_id_rejects_a_foreign_key(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest, pinned_key_id="0000000000000000")
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertEqual(failed, {"signatur"})
+
+    def test_cli_requires_origin_but_legacy_allows_old_sheets(self):
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-origin.md"
+        manifest_path = self.tmp / "beleg-origin.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(md_path)]), 0)
+
+        stripped = {k: v for k, v in manifest.items() if k not in ("signatur", "zeitanker")}
+        manifest_path.write_text(json.dumps(stripped, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(md_path)]), 1,
+                         "ohne Signatur/Anker muss der Prüfer durchfallen")
+        self.assertEqual(verify_evidence.main([str(md_path), "--legacy"]), 0,
+                         "--legacy prüft nur die Integrität alter Belege")
+
+    def test_write_evidence_keeps_signature_and_anchor(self):
+        markdown, manifest = self._pair()
+        result = self.me.write_evidence(markdown, {}, manifest=manifest)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(stored["verification"]["ok"])
+        self.assertEqual(stored["signatur"]["key_id"], manifest["signatur"]["key_id"])
+        self.assertEqual(stored["zeitanker"]["imprint"], manifest["zeitanker"]["imprint"])
+        self.assertEqual(stored["herkunft"]["signatur"]["alg"], "Ed25519")
+        # Das geschriebene Manifest muss sich erneut prüfen lassen.
+        again = self.me.verify_pair(markdown, stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+
+class TestSmokeArtefacts(unittest.TestCase):
+    """Zyklus 11: Smoke-/Test-Zeilen werden markiert, nicht als Lauf gezählt."""
+
+    def setUp(self):
+        import monitor_evidence as me
+        self.me = me
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_smoke_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.saved = os.environ.get("ISAAC_DATA_DIR")
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore)
+        me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _restore(self):
+        if self.saved is None:
+            os.environ.pop("ISAAC_DATA_DIR", None)
+        else:
+            os.environ["ISAAC_DATA_DIR"] = self.saved
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _fixture(self):
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        con.execute(
+            "CREATE TABLE task_results (id TEXT PRIMARY KEY, ts TEXT NOT NULL,"
+            " description TEXT NOT NULL, result TEXT NOT NULL, score REAL DEFAULT 0.0,"
+            " iterations INTEGER DEFAULT 1, provider TEXT DEFAULT '', tags TEXT DEFAULT '[]')"
+        )
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [
+                # echter Lauf
+                ("8ad93051", "2026-12-01 16:07:59", "Suche: Isaac Belegblatt", "[RELAY] ok", 7.5, 1, "groq", "[]"),
+                # Smoke: Code/Suche mit stub
+                ("45254e1e", "2026-12-01 16:56:41", "code: sortiere eine Liste", "stub", 0.0, 1, "stub", "[]"),
+                ("bce7fb2a", "2026-12-01 16:56:41", "Suche: Wetter Berlin", "stub", 0.0, 1, "stub", "[]"),
+                # Smoke: unterbrochener Test-CHAT
+                ("cp_chat_full_123", "2026-12-01 16:56:41", "unterbrochener CHAT",
+                 "Isaac ist ein lokaler kognitiver Kernel.", 8.5, 1, "mock-provider", "[]"),
+            ],
+        )
+        con.commit()
+        con.close()
+        events = [
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:search", "reason": "deny",
+             "ts": "2026-12-01T16:08:00"},
+            # Auch ein Smoke-Lauf kann ein Gate-Event haben — es zählt trotzdem nicht.
+            {"typ": "capability", "task_id": "bce7fb2a", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:search", "reason": "deny",
+             "ts": "2026-12-01T16:56:42"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+    def test_smoke_rows_carry_a_reason(self):
+        self._fixture()
+        runs = {r["id"]: r for r in self.me.persisted_runs()}
+        self.assertFalse(runs["8ad93051"]["smoke"])
+        self.assertEqual(runs["45254e1e"]["smoke_grund"], "provider:stub")
+        self.assertEqual(runs["bce7fb2a"]["smoke_grund"], "provider:stub")
+        self.assertEqual(runs["cp_chat_full_123"]["smoke_grund"], "provider:mock-provider")
+        self.assertTrue(all(r["smoke"] for k, r in runs.items() if k != "8ad93051"))
+
+    def test_smoke_rows_do_not_enter_the_gate_summary(self):
+        self._fixture()
+        summary = self.me.persisted_gate_summary()
+        self.assertEqual(summary["ids"], ["8ad93051"], "nur echte Läufe zählen")
+        self.assertEqual(summary["pruefungen"], 1)
+        self.assertEqual(summary["verweigert"], 1)
+
+    def test_merge_reports_smoke_count_without_listing_them(self):
+        self._fixture()
+        merged, meta = self.me.merge_runs([])
+        self.assertEqual(meta["smoke"], 3, "markiert")
+        self.assertEqual(meta["gescannt"], 4)
+        self.assertEqual([t["id"] for t in merged], ["8ad93051"],
+                         "nur echte Läufe werden als Läufe gelistet")
+        self.assertIn("provider", meta["smoke_regel"])
+
+    def test_benchmark_rows_are_marked_too(self):
+        self._fixture()
+        # Nach einem Testlauf schreibt das Eval-Harness hunderte Zeilen mit
+        # provider="benchmark-provider" in dieselbe Datenbank.
+        self.assertEqual(self.me.smoke_reason("x1", "Hallo Isaac", "benchmark-provider"),
+                         "provider:benchmark-provider")
+        self.assertIsNone(self.me.smoke_reason("8ad93051", "Suche: Isaac", "groq"))
+
+    def test_smoke_rows_do_not_push_real_runs_out_of_the_window(self):
+        self._fixture()
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [("bench%03d" % i, "2026-12-01 21:%02d:%02d" % (i // 60, i % 60),
+              "Hallo Isaac", "ok", 1.0, 1, "benchmark-provider", "[]") for i in range(260)],
+        )
+        con.commit()
+        con.close()
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": [], "scan": 0})
+        runs = self.me.persisted_runs(200)
+        self.assertIn("8ad93051", [r["id"] for r in runs],
+                      "echte Läufe bleiben trotz 260 Benchmark-Zeilen im Fenster")
+        merged, meta = self.me.merge_runs([])
+        self.assertEqual(meta["smoke"], 263)
+        self.assertEqual([t["id"] for t in merged], ["8ad93051"])
+
+    def test_browser_uses_the_same_rule(self):
+        html = DASHBOARD.read_text(encoding="utf-8")
+        self.assertIn("function smokeReason(t)", html)
+        self.assertIn("prov.indexOf(token)", html)
+        self.assertIn("'benchmark'", html)
+        self.assertIn("'mock'", html)
+        self.assertIn("cp_", html)
+        self.assertIn("Smoke-/Test-Artefakte", html)
+        self.assertIn("isaac-evidence-manifest/2", html)

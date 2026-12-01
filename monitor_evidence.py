@@ -31,6 +31,9 @@ import sqlite3
 import time
 from pathlib import Path
 
+from evidence_signing import (CANON_FORMAT, anchor_chain_head, sign_manifest,
+                              verify_anchor, verify_signature)
+
 # Am Bestand gemessen: audit.jsonl schreibt die Status `created`, `running`,
 # `done` und `tool_result` — **kein** `failed`. Für Läufe, die nur `created`
 # und `running` haben, ist der Ausgang also nicht gespeichert. Er wird deshalb
@@ -40,7 +43,7 @@ _TERMINAL = {"done", "failed", "error", "cancelled", "canceled", "aborted",
 
 # Der WebSocket-Poll läuft im 0.5-s-Takt; ohne Cache würde jede Anfrage die
 # 1,3 MB audit.jsonl neu parsen.
-_CACHE: dict = {"key": None, "at": 0.0, "runs": []}
+_CACHE: dict = {"key": None, "at": 0.0, "runs": [], "scan": 0}
 _CACHE_TTL = 2.0
 
 MAX_MARKDOWN_BYTES = 512 * 1024
@@ -113,6 +116,40 @@ def _read_audit() -> tuple[dict, dict]:
     return status, gates
 
 
+# ── Smoke-/Test-Artefakte (Zyklus 11) ─────────────────────────────────────
+# Am Bestand gemessen (2026-12-01): 25 der 102 Zeilen in `task_results` stammen
+# nicht aus einem echten Lauf, sondern aus der Testsuite bzw. dem Smoke-Pfad.
+# Sie tragen `provider` "stub" (Suche/Code) oder "mock-provider" (CHAT) und
+# Test-IDs mit Präfix `cp_`. Keiner dieser Läufe hat ein Gate-Event, sie
+# verzerren aber jede Zählung „Task-Läufe sichtbar". Sie werden deshalb
+# markiert und aus dem Belegblatt und dem Kettenkopf ausgeschlossen — nicht
+# gelöscht: die Zeile bleibt lesbar, nur nicht mitgezählt.
+# Gemessen am 2026-12-01 nach einem vollen Testlauf: `benchmark-provider`
+# (188 Zeilen), `mock-provider` (27) und Stub-Zeilen ohne Provider (57) sind
+# Testartefakte; echte Läufe tragen groq/gemini/openrouter/weather_api/none.
+SMOKE_PROVIDER_TOKENS = ("stub", "mock", "benchmark", "fake", "dummy")
+SMOKE_BESCHREIBUNGEN = {"code: sortiere eine Liste", "Suche: Wetter Berlin",
+                        "unterbrochener CHAT"}
+SMOKE_REGEL = ("provider enthält stub/mock/benchmark/fake/dummy · id beginnt mit cp_ · "
+               "Testbeschreibung (code: sortiere eine Liste / Suche: Wetter Berlin / "
+               "unterbrochener CHAT)")
+
+
+def smoke_reason(task_id, description: str = "", provider: str = "") -> str | None:
+    """Grund, warum eine Zeile kein echter Lauf ist — oder None."""
+    prov = str(provider or "").lower()
+    tid = str(task_id or "")
+    desc = str(description or "")
+    for token in SMOKE_PROVIDER_TOKENS:
+        if token in prov:
+            return f"provider:{prov}"
+    if tid.startswith("cp_"):
+        return "test-id"
+    if desc in SMOKE_BESCHREIBUNGEN:
+        return "testbeschreibung"
+    return None
+
+
 def _gate_trace(gates: list[dict]) -> list[dict]:
     """Baut Trace-Einträge, die das Dashboard wie echte Gate-Events liest.
 
@@ -135,16 +172,38 @@ def _gate_trace(gates: list[dict]) -> list[dict]:
     ]
 
 
-def persisted_runs(limit: int = 200) -> list[dict]:
-    """Läufe aus task_results, Status und Gate-Prüfungen aus audit.jsonl."""
+def persisted_runs(limit: int = 200, include_smoke: bool = True) -> list[dict]:
+    """Läufe aus task_results, Status und Gate-Prüfungen aus audit.jsonl.
+
+    Gelesen wird ein größeres Fenster als angezeigt (`limit * 5`): nach einem
+    Testlauf stehen hunderte Benchmark-Zeilen oben in `task_results` und würden
+    die echten Läufe sonst aus dem Fenster drängen. Echte Läufe werden zuerst
+    zurückgegeben; Smoke-Zeilen bleiben sichtbar, verdrängen aber nichts.
+    """
+    limit = max(1, int(limit))
+    need_scan = min(5000, max(limit * 5, 400))
     key = _stat_key()
     now = time.time()
-    if _CACHE["key"] == key and (now - _CACHE["at"]) < _CACHE_TTL:
-        return list(_CACHE["runs"])[:limit]
+    fresh = (_CACHE["key"] == key and (now - _CACHE["at"]) < _CACHE_TTL
+             and int(_CACHE.get("scan") or 0) >= need_scan)
+    if not fresh:
+        _read_runs(need_scan)
+        _CACHE.update({"key": key, "at": now, "scan": need_scan})
 
+    runs = list(_CACHE["runs"])
+    real = [r for r in runs if not r.get("smoke")]
+    if not include_smoke:
+        return real[:limit]
+    smoke = [r for r in runs if r.get("smoke")]
+    return real[:limit] + smoke[:max(10, limit // 10)]
+
+
+def _read_runs(scan: int) -> None:
+    """Liest `scan` Zeilen und füllt den Cache (ohne Filter)."""
     path = db_path()
     if not path.exists():
-        return []
+        _CACHE.update({"runs": []})
+        return
     rows: list[tuple] = []
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
@@ -152,7 +211,7 @@ def persisted_runs(limit: int = 200) -> list[dict]:
             rows = con.execute(
                 "SELECT id, ts, description, result, score, iterations, provider "
                 "FROM task_results ORDER BY ts DESC, rowid DESC LIMIT ?",
-                (int(limit),),
+                (int(scan),),
             ).fetchall()
         finally:
             con.close()
@@ -169,7 +228,10 @@ def persisted_runs(limit: int = 200) -> list[dict]:
         gates = gate_map.get(task_id) or []
         letzter = str(audit_status.get("status") or "")
         status_final = letzter.lower() in _TERMINAL
+        grund = smoke_reason(task_id, description, provider)
         runs.append({
+            "smoke": bool(grund),
+            "smoke_grund": grund,
             "id": task_id,
             "erstellt": str(ts or ""),
             "status": letzter if status_final else None,
@@ -186,8 +248,7 @@ def persisted_runs(limit: int = 200) -> list[dict]:
             "decision_trace": _gate_trace(gates),
         })
 
-    _CACHE.update({"key": key, "at": now, "runs": runs})
-    return list(runs)[:limit]
+    _CACHE.update({"runs": runs})
 
 
 def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], dict]:
@@ -196,7 +257,7 @@ def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], d
     live_ids = {str(t.get("id") or "") for t in live_list}
     merged = list(live_list)
     added = mit_trace = ohne_trace = 0
-    for run in persisted_runs(limit):
+    for run in persisted_runs(limit, include_smoke=False):
         if run["id"] in live_ids:
             continue
         merged.append(run)
@@ -206,11 +267,18 @@ def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], d
         else:
             ohne_trace += 1
     merged.sort(key=lambda t: str(t.get("erstellt") or ""), reverse=True)
+    stats = scan_stats()
     meta = {
         "live": len(live_list),
         "persistiert": added,
         "persistiert_mit_trace": mit_trace,
         "persistiert_ohne_trace": ohne_trace,
+        # Markiert, nicht gelistet: die Gesamtzahl steht hier, damit das Blatt
+        # sie nennen kann, ohne sie als Läufe zu zählen.
+        "smoke": stats["smoke"],
+        "gescannt": stats["gescannt"],
+        "real_gesamt": stats["echt"],
+        "smoke_regel": SMOKE_REGEL,
         "quelle": "task_results + audit.jsonl",
     }
     return merged[:limit], meta
@@ -223,7 +291,11 @@ def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], d
 # `task_id`, die Herkunft (`live` / `task_results`) steht im Datensatz. Status,
 # `mode` und `declared` sind **nicht** gespeichert — sie gehören deshalb nicht
 # in den Kopf; ein Kopf über erfundene Felder wäre wertlos.
-MANIFEST_SCHEMA = "isaac-evidence-manifest/1"
+MANIFEST_SCHEMA = "isaac-evidence-manifest/2"
+# Belege aus Zyklus 10 tragen noch Schema 1 und keine Herkunft. Sie bleiben mit
+# `pruefe_herkunft=False` (/--legacy) prüfbar — aber ausdrücklich nur auf
+# Integrität, nicht auf Herkunft.
+MANIFEST_SCHEMA_LEGACY = "isaac-evidence-manifest/1"
 CHAIN_FORMAT = "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''"
 CHAIN_FIELDS = ("id", "ts", "checks", "denied", "allowed", "quelle", "prev")
 
@@ -305,8 +377,15 @@ def parse_markdown_numbers(markdown: str) -> dict:
     return found
 
 
-def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None) -> dict:
-    """Prüft Blatt + Manifest ohne Dashboard. Reine Funktion, kein Zustand."""
+def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None,
+                pruefe_herkunft: bool = True, tsa_ca: str | None = None,
+                pinned_key_id: str | None = None) -> dict:
+    """Prüft Blatt + Manifest ohne Dashboard. Reine Funktion, kein Zustand.
+
+    `pruefe_herkunft` verlangt zusätzlich eine gültige Ed25519-Signatur und einen
+    RFC-3161-Zeitanker über den Kettenkopf. Ein Manifest ohne beides ist damit
+    nicht „ok" — Integrität ohne Herkunft wäre wieder nur Selbstauskunft.
+    """
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: str = "") -> bool:
@@ -318,7 +397,8 @@ def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = 
                                          "detail": "kein Manifest-Objekt"}],
                 "numbers": {}, "chain_head": None}
 
-    add("schema", manifest.get("schema") == MANIFEST_SCHEMA, str(manifest.get("schema")))
+    erlaubte_schemata = {MANIFEST_SCHEMA} if pruefe_herkunft else {MANIFEST_SCHEMA, MANIFEST_SCHEMA_LEGACY}
+    add("schema", manifest.get("schema") in erlaubte_schemata, str(manifest.get("schema")))
     raw = (markdown or "").encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
     add("md_sha256", digest == manifest.get("md_sha256"),
@@ -352,14 +432,31 @@ def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = 
         add("server_abgleich", persisted == expected_persisted,
             f"Manifest nennt {persisted} persistierte Läufe · Server liest {expected_persisted}")
 
+    herkunft = None
+    if pruefe_herkunft:
+        sig = verify_signature(manifest, pinned_key_id)
+        add("signatur", sig["ok"], sig["detail"])
+        anker = verify_anchor(manifest.get("zeitanker") or {}, head, ca_file=tsa_ca)
+        add("zeitanker", anker["ok"], anker["detail"])
+        herkunft = {"signatur": sig, "zeitanker": anker}
+
     return {"ok": all(c["ok"] for c in checks), "checks": checks,
             "numbers": numbers, "chain_head": head,
-            "rows": len(rows), "bytes": len(raw), "sha256": digest}
+            "rows": len(rows), "bytes": len(raw), "sha256": digest,
+            "herkunft": herkunft}
+
+
+def scan_stats() -> dict:
+    """Wie viele Zeilen das Lesefenster enthält — echt und markiert."""
+    runs = list(_CACHE.get("runs") or [])
+    smoke = sum(1 for r in runs if isinstance(r, dict) and r.get("smoke"))
+    return {"gescannt": len(runs), "smoke": smoke, "echt": len(runs) - smoke}
 
 
 def persisted_gate_summary(limit: int = 30) -> dict:
     """Was der Server selbst sieht: Läufe mit Gate im selben Fenster wie das Blatt."""
-    runs = [r for r in persisted_runs(200) if r.get("trace_vorhanden")]
+    runs = [r for r in persisted_runs(200, include_smoke=False)
+            if r.get("trace_vorhanden")]
     runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))[-limit:]
     checks = sum(len(r.get("decision_trace") or []) for r in runs)
     denied = sum(1 for r in runs for g in (r.get("decision_trace") or [])
@@ -379,13 +476,18 @@ def evidence_dir() -> Path:
 
 
 def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
-                   verification: dict | None = None) -> dict:
+                   verification: dict | None = None,
+                   expected_persisted: int | None = None,
+                   signieren: bool = True, tsa_url: str | None = None) -> dict:
     """Schreibt Belegblatt, Nutzlast und Manifest; liefert Pfade und Prüfsumme.
 
     Der Inhalt kommt aus der Ansicht (ein Modell, zwei Ausgaben) — hier wird
     nichts neu gerechnet, damit Datei und Bildschirm nicht auseinanderlaufen.
-    Das Manifest wird vor dem Schreiben gegen das Blatt geprüft; das Ergebnis
-    steht als `verification` darin, auch wenn es negativ ist.
+
+    Reihenfolge ist bindend: erst signieren (Ed25519 über die kanonische Form),
+    dann den Kettenkopf per RFC 3161 verankern, dann prüfen, dann schreiben.
+    `verification`, `herkunft` und `zeitanker` stehen nicht in der signierten
+    Form — sonst würde das Prüfergebnis die eigene Signatur brechen.
     """
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValueError("markdown fehlt")
@@ -413,17 +515,42 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
     }
 
     if isinstance(manifest, dict):
-        if not isinstance(verification, dict):
-            verification = verify_pair(markdown, manifest)
         stored = dict(manifest)
+        if signieren and not isinstance(stored.get("signatur"), dict):
+            stored = sign_manifest(stored)
+        if signieren and not isinstance(stored.get("zeitanker"), dict):
+            stored["zeitanker"] = anchor_chain_head(stored.get("chain_head") or "",
+                                                    tsa_url=tsa_url)
+        if not isinstance(verification, dict):
+            verification = verify_pair(markdown, stored,
+                                       expected_persisted=expected_persisted)
+        sig = stored.get("signatur") if isinstance(stored.get("signatur"), dict) else {}
+        anker = stored.get("zeitanker") if isinstance(stored.get("zeitanker"), dict) else {}
         stored["verification"] = {
             "geprueft_am": result["erzeugt"],
             "ok": verification["ok"],
             "checks": verification["checks"],
         }
+        # Kurzfassung der Herkunft, damit ein Leser nicht das ganze Token
+        # entziffern muss. Sie steht außerhalb der signierten Form.
+        stored["herkunft"] = {
+            "signatur": {"alg": sig.get("alg"), "key_id": sig.get("key_id"),
+                         "ueber": sig.get("ueber") or CANON_FORMAT},
+            "zeitanker": {"typ": anker.get("typ"), "status": anker.get("status"),
+                          "gen_time": anker.get("gen_time"), "tsa": anker.get("tsa"),
+                          "imprint": anker.get("imprint"),
+                          "fehler": anker.get("fehler")},
+        }
         manifest_path = target / f"beleg-{stamp}.manifest.json"
-        manifest_path.write_text(json.dumps(stored, ensure_ascii=False, indent=2), encoding="utf-8")
+        manifest_text = json.dumps(stored, ensure_ascii=False, indent=2)
+        manifest_path.write_text(manifest_text, encoding="utf-8")
         result["manifest"] = str(manifest_path)
         result["manifest_bytes"] = manifest_path.stat().st_size
+        result["manifest_text"] = manifest_text
+        result["manifest_sha256"] = hashlib.sha256(manifest_text.encode("utf-8")).hexdigest()
+        result["schema"] = stored.get("schema")
+        result["signatur"] = {"alg": sig.get("alg"), "key_id": sig.get("key_id")}
+        result["zeitanker"] = {"status": anker.get("status"), "gen_time": anker.get("gen_time"),
+                              "tsa": anker.get("tsa"), "fehler": anker.get("fehler")}
         result["verification"] = verification
     return result
