@@ -39,7 +39,9 @@ Tasks without `required_capabilities` preserve the existing execution path.
 Explicit policies are stored in `data/rwx_policies.json` (`RWXRegistry.set_policy` writes,
 `build_persistent_registry` loads at executor construction). The loader is fail-safe and never
 widens rights: only an explicit JSON `true` counts as a grant, missing or corrupt files yield no
-policies (implicit deny), invalid entries are skipped, and every load emits an audit event
+policies (implicit deny), invalid entries are skipped,
+resource keys retain their exact identity across reloads, non-finite policy versions use the
+existing version-1 fallback, and every load emits an audit event
 (`Capability` / `rwx_policies_loaded`). Without the file the registry behaves exactly as before.
 
 ## Kernel integration (live path)

@@ -144,13 +144,30 @@ class GuardrailController:
 
     def verify_provider(self, *, provider: str, intervention_event_id: str,
                         verified: bool, reason: str = "", task_id: str = "",
-                        causal_refs: Optional[dict] = None) -> GuardrailDecision:
+                        causal_refs: Optional[dict] = None,
+                        quarantine_generation: Optional[str] = None) -> GuardrailDecision:
         """Record controlled verification; release quarantine only on success."""
         decision = verification_result(
             intervention_event_id=intervention_event_id,
             verified=verified, reason=reason,
         )
-        # Use the validated verdict for both audit evidence and release.
+        # Release only the generation observed before probing. A new failure
+        # can quarantine the provider while the probe is still running.
+        if decision.state is GuardrailState.VERIFIED:
+            blacklist = self._blacklist()
+            if quarantine_generation is None:
+                released = blacklist.verify_quarantine(provider)
+            else:
+                released = blacklist.verify_quarantine(
+                    provider, expected_generation=quarantine_generation
+                )
+            if released is not True:
+                decision = verification_result(
+                    intervention_event_id=intervention_event_id,
+                    verified=False,
+                    reason="quarantine_changed_during_verification",
+                )
+        # Audit must report the actual release verdict, not just probe success.
         verified = decision.state is GuardrailState.VERIFIED
         resource = f"provider:{provider}"
         self._states[resource] = decision.state
@@ -169,9 +186,6 @@ class GuardrailController:
             causal_refs["guardrail_verification_event_id"] = event_id
             causal_refs["guardrail_verification_source_event_id"] = intervention_event_id
 
-        # Critical invariant: a failed verification never releases a quarantine.
-        if verified:
-            self._blacklist().verify_quarantine(provider)
         return decision
 
     def recover_and_verify_provider(
@@ -193,6 +207,9 @@ class GuardrailController:
         explicit FAILED state.
         """
         resource = f"provider:{provider}"
+        blacklist = self._blacklist()
+        generation_getter = getattr(blacklist, "quarantine_generation", None)
+        quarantine_generation = generation_getter(provider) if generation_getter else None
         recovery_event_id = self.begin_recovery(
             resource=resource,
             source_event_id=source_event_id,
@@ -214,6 +231,7 @@ class GuardrailController:
                 reason=failure_reason,
                 task_id=task_id,
                 causal_refs=causal_refs,
+                quarantine_generation=quarantine_generation,
             )
 
         try:
@@ -231,6 +249,7 @@ class GuardrailController:
             reason=probe_reason,
             task_id=task_id,
             causal_refs=causal_refs,
+            quarantine_generation=quarantine_generation,
         )
 
     def last_intervention_event_id(self, resource: str) -> str:

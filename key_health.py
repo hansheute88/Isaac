@@ -122,6 +122,13 @@ def _first_env(keys: tuple[str, ...]) -> tuple[Optional[str], str]:
     return None, ""
 
 
+class _NoProbeRedirects(urllib.request.HTTPRedirectHandler):
+    """Probe only the configured endpoint; never forward its credentials."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _http_get(
     url: str,
     headers: dict[str, str],
@@ -135,8 +142,9 @@ def _http_get(
     response is parsed for the configured model.
     """
     request = urllib.request.Request(url, headers={**headers, "User-Agent": USER_AGENT})
+    opener = urllib.request.build_opener(_NoProbeRedirects())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             body = response.read(max_bytes).decode("utf-8", "replace")
             return int(getattr(response, "status", 200) or 200), body, None
     except urllib.error.HTTPError as exc:

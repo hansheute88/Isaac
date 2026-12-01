@@ -457,6 +457,32 @@ class TestRwxPolicyPersistence(unittest.TestCase):
                 self.assertIs(registry.evaluate(request).allowed, False)
                 self.assertIs(restored.evaluate(request).allowed, False)
 
+    def test_bug_resource_identity_is_preserved_across_restart(self):
+        registry = RWXRegistry(path=self.path)
+        registry.set_policy(
+            RWXPolicy("tool:web_search ", execute=True, source="exact-resource")
+        )
+        restored = build_persistent_registry(self.path)
+        for instance in (registry, restored):
+            self.assertIs(
+                instance.evaluate(CapabilityRequest("tool:web_search ", "execute")).allowed,
+                True,
+            )
+            self.assertIs(
+                instance.evaluate(CapabilityRequest("tool:web_search", "execute")).allowed,
+                False,
+            )
+
+    def test_bug_nonfinite_policy_version_does_not_break_startup(self):
+        self.path.write_text(
+            '{"policies": [{"resource": "tool:probe", "version": 1e309, "execute": false}]}',
+            encoding="utf-8",
+        )
+        restored = build_persistent_registry(self.path)
+        decision = restored.evaluate(CapabilityRequest("tool:probe", "execute"))
+        self.assertIs(decision.allowed, False)
+        self.assertEqual(decision.policy_version, 1)
+
     def test_corrupt_state_file_starts_with_implicit_deny(self):
         self.path.write_text("{kaputt", encoding="utf-8")
 

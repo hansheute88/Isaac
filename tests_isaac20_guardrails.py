@@ -190,6 +190,64 @@ class TestIsaac20Guardrails(_IsolatedQuarantineState, unittest.TestCase):
                 self.assertTrue(refs["guardrail_recovery_event_id"])
                 self.assertTrue(refs["guardrail_verification_event_id"])
 
+    def test_bug_new_quarantine_during_probe_cannot_be_released(self):
+        for source in ("repeated-event", ""):
+            with self.subTest(source=source):
+                blacklist = ProviderBlacklist(quarantine_path=self.quarantine_path)
+                blacklist.quarantine("test-provider", source_event_id=source)
+                original = blacklist.quarantine_generation("test-provider")
+                controller = GuardrailController(blacklist)
+
+                def probe():
+                    # Deterministically reproduce a new intervention during I/O.
+                    blacklist.quarantine("test-provider", source_event_id=source)
+                    return True
+
+                result = controller.recover_and_verify_provider(
+                    provider="test-provider",
+                    source_event_id=source,
+                    reason="recovery",
+                    recovery_action=lambda: None,
+                    verification_probe=probe,
+                )
+                self.assertEqual(result.state, GuardrailState.FAILED)
+                self.assertEqual(result.reason, "quarantine_changed_during_verification")
+                self.assertNotEqual(blacklist.quarantine_generation("test-provider"), original)
+                self.assertTrue(blacklist.is_quarantined("test-provider"))
+                self.assertFalse(blacklist.is_available("test-provider"))
+                restored = ProviderBlacklist(quarantine_path=self.quarantine_path)
+                self.assertTrue(restored.is_quarantined("test-provider"))
+                self.assertEqual(
+                    restored.quarantine_generation("test-provider"),
+                    blacklist.quarantine_generation("test-provider"),
+                )
+
+    def test_bug_first_quarantine_during_recovery_action_is_preserved(self):
+        blacklist = ProviderBlacklist(quarantine_path=self.quarantine_path)
+        controller = GuardrailController(blacklist)
+        result = controller.recover_and_verify_provider(
+            provider="test-provider",
+            source_event_id="temporary-failure",
+            reason="recovery",
+            recovery_action=lambda: blacklist.quarantine("test-provider"),
+            verification_probe=lambda: True,
+        )
+        self.assertEqual(result.state, GuardrailState.FAILED)
+        self.assertTrue(blacklist.is_quarantined("test-provider"))
+
+    def test_recovery_without_quarantine_can_still_verify(self):
+        blacklist = ProviderBlacklist(quarantine_path=self.quarantine_path)
+        controller = GuardrailController(blacklist)
+        result = controller.recover_and_verify_provider(
+            provider="test-provider",
+            source_event_id="temporary-failure",
+            reason="recovery",
+            recovery_action=lambda: None,
+            verification_probe=lambda: True,
+        )
+        self.assertEqual(result.state, GuardrailState.VERIFIED)
+        self.assertFalse(blacklist.is_quarantined("test-provider"))
+
     def test_safety_critical_failure_quarantines_existing_provider_authority(self):
         fake = FakeBlacklist()
         controller = GuardrailController(fake)
@@ -529,6 +587,19 @@ class TestGuardrailProbeUsesRuntimeConfig(unittest.TestCase):
             return_value=SimpleNamespace(providers={"groq": cfg}),
         ):
             self.assertIsNone(watchdog_module._default_probe_resolver("groq_custom"))
+
+    def test_keyless_local_openai_provider_can_be_probed_without_auth_header(self):
+        from types import SimpleNamespace
+
+        cfg = self._provider(api_key="", base_url="http://127.0.0.1:8080/v1")
+        with patch.object(
+            watchdog_module, "get_config",
+            return_value=SimpleNamespace(providers={"groq_custom": cfg}),
+        ), patch("key_health.probe_url", return_value={"status": "ok"}) as probe:
+            resolver = watchdog_module._default_probe_resolver("groq_custom")
+            self.assertIsNotNone(resolver)
+            self.assertTrue(resolver())
+        self.assertEqual(probe.call_args.args, ("http://127.0.0.1:8080/v1/models", {}))
 
     def test_provider_without_key_cannot_be_probed(self):
         from types import SimpleNamespace

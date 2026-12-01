@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -275,6 +277,63 @@ class TestKeyHealthModelCheck(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertEqual(report["failed"], 1)
         self.assertEqual(report["providers"][0]["status"], key_health.MODEL_MISSING)
+
+
+class TestProbeRedirectIsolation(unittest.TestCase):
+    def _server(self, handler):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2.0)
+        self.addCleanup(server.shutdown)
+        return "http://127.0.0.1:" + str(server.server_port)
+
+    def test_bug_probe_does_not_forward_credentials_on_redirect(self):
+        received = []
+
+        class Sink(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(dict(self.headers))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        target = self._server(Sink)
+
+        class Redirect(BaseHTTPRequestHandler):
+            status_code = 302
+
+            def do_GET(self):
+                self.send_response(self.status_code)
+                self.send_header("Location", target + "/models")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        source = self._server(Redirect)
+        headers = {
+            "Authorization": "Bearer test-only",
+            "x-api-key": "test-only",
+            "x-goog-api-key": "test-only",
+        }
+        for status_code in (301, 302, 303, 307, 308):
+            with self.subTest(status=status_code):
+                Redirect.status_code = status_code
+                status, _, error = key_health._http_get(source + "/models", headers, 2.0)
+                self.assertEqual(status, status_code)
+                self.assertIsNone(error)
+                self.assertEqual(received, [])
+
+        # Direct, configured endpoints remain reachable.
+        status, _, error = key_health._http_get(target + "/models", headers, 2.0)
+        self.assertEqual(status, 200)
+        self.assertIsNone(error)
+        self.assertEqual(len(received), 1)
 
 
 if __name__ == "__main__":

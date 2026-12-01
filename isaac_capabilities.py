@@ -127,13 +127,15 @@ def load_policies_from_disk(path: Path | str | None = None) -> dict[str, RWXPoli
         if not isinstance(entry, dict):
             problems += 1
             continue
-        resource = str(entry.get("resource") or "").strip()
-        if not resource:
+        # Preserve the exact identity accepted by set_policy; stripping here
+        # could transfer a persisted grant to a different resource on restart.
+        resource = entry.get("resource")
+        if not isinstance(resource, str) or not resource.strip():
             problems += 1
             continue
         try:
             version = int(entry.get("version") or 1)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             version = 1
         policies[resource] = RWXPolicy(
             resource=resource,

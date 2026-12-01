@@ -19,13 +19,14 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import uuid
 import time
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from config import DATA_DIR, get_config
+from config import DATA_DIR, get_config, allows_missing_api_key
 from audit  import AuditLog
 from state_io import atomic_write_json, load_json_or_recover
 
@@ -70,6 +71,8 @@ def _provider_probe_request(cfg) -> Optional[tuple[str, dict[str, str]]]:
     if ptype in {"ollama", "local_ollama"}:
         return base + "/api/tags", {}
     if not api_key:
+        if ptype in {"openai_compat", "openai-compatible"} and allows_missing_api_key(cfg):
+            return base + "/models", {}
         return None
     if ptype == "anthropic":
         return base + "/v1/models", {
@@ -119,6 +122,7 @@ class ProviderStats:
     guardrail_quarantined: bool = False
     guardrail_reason: str = ""
     guardrail_event_id: str = ""
+    guardrail_generation: str = ""
     guardrail_quarantined_at: float = 0.0    # time.monotonic() für Recovery-Cooldown
     guardrail_quarantined_since: str = ""   # Wall-Clock für Telemetrie
 
@@ -254,6 +258,7 @@ class ProviderBlacklist:
             s.guardrail_quarantined = True
             s.guardrail_reason = (reason or "guardrail_quarantine")[:250]
             s.guardrail_event_id = source_event_id or ""
+            s.guardrail_generation = uuid.uuid4().hex
             s.guardrail_quarantined_at = time.monotonic()
             s.guardrail_quarantined_since = time.strftime("%Y-%m-%dT%H:%M:%S")
             s.blacklisted = True
@@ -261,13 +266,30 @@ class ProviderBlacklist:
             self._save_quarantine_state()
             AuditLog.action("Watchdog", "provider_quarantine", provider, erfolg=False)
 
-    def verify_quarantine(self, provider: str) -> bool:
-        """Release safety quarantine only after explicit verification."""
+    def quarantine_generation(self, provider: str) -> str:
+        """Snapshot the current quarantine identity before a recovery probe."""
         with self._state_guard():
             s = self._get(provider)
+            return s.guardrail_generation if s.guardrail_quarantined else ""
+
+    def verify_quarantine(self, provider: str, *, expected_generation: Optional[str] = None) -> bool:
+        """Release only the quarantine that was checked by the recovery probe.
+
+        The optional argument preserves the existing explicit/manual release API.
+        Recovery always supplies a snapshot; the comparison and release are atomic.
+        """
+        with self._state_guard():
+            s = self._get(provider)
+            current_generation = s.guardrail_generation if s.guardrail_quarantined else ""
+            if expected_generation is not None and current_generation != expected_generation:
+                AuditLog.action(
+                    "Watchdog", "provider_quarantine_release_rejected", provider, erfolg=False
+                )
+                return False
             s.guardrail_quarantined = False
             s.guardrail_reason = ""
             s.guardrail_event_id = ""
+            s.guardrail_generation = ""
             s.guardrail_quarantined_at = 0.0
             s.guardrail_quarantined_since = ""
             s.blacklisted = False
@@ -289,6 +311,7 @@ class ProviderBlacklist:
                 name: {
                     "reason": s.guardrail_reason,
                     "event_id": s.guardrail_event_id,
+                    "generation": s.guardrail_generation,
                     "quarantined_since": s.guardrail_quarantined_since,
                 }
                 for name, s in self._stats.items()
@@ -330,6 +353,10 @@ class ProviderBlacklist:
             s.guardrail_quarantined = True
             s.guardrail_reason = str(entry.get("reason") or "guardrail_quarantine")[:250]
             s.guardrail_event_id = str(entry.get("event_id") or "")[:120]
+            generation = entry.get("generation")
+            s.guardrail_generation = (
+                generation if isinstance(generation, str) and generation else uuid.uuid4().hex
+            )
             s.guardrail_quarantined_since = str(entry.get("quarantined_since") or "")[:40]
             # time.monotonic() ist prozesslokal: der gespeicherte Wert wäre nach dem
             # Neustart bedeutungslos und könnte dauerhaft sperren. Als frisch setzen,
