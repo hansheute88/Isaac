@@ -1548,3 +1548,121 @@ macht `openssl ts -verify` (Signatur + Message-Imprint) und vergleicht die gespe
 | P2 | Schlüssel-Backup + Rotation | `data/evidence_signing_key.pem` ist der einzige Ursprung der Herkunft; geht er verloren, sind alte Belege nicht mehr „von Isaac" |
 | P2 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall würde sonst die Zeitfrage offen lassen |
 | P2 | Erfolgspfad / Capability-Deklaration | ohne Provider-Schlüssel bleibt `erlaubt` bei 0 |
+
+---
+
+## Zyklus 12 — 2026-12-01 · „Eine Herkunft, die einen Verlust überlebt“
+
+**Auftrag:** Der Beleg soll auch gegen Verlust und Austausch der Signatur-Identität
+selbst geschützt sein — Schlüssel in zwei Ablagen, wiederherstellbar, und ein
+Identitätswechsel muss laut scheitern, nicht still durchgehen.
+
+### Befund vor dem Bau (am Bestand gemessen)
+
+`evidence_signing.py` erzeugte den Schlüssel bei Bedarf und verließ sich darauf,
+dass er bleibt. Es gab weder eine Kopie noch einen hinterlegten Erwartungswert:
+
+| Zustand vorher | Konsequenz |
+|---|---|
+| genau eine Datei `data/evidence_signing_key.pem`, gitignored | ein `rm`, ein Laufwerksverlust, ein neuer Rechner → **neue Identität** |
+| kein Backup-Manifest, keine Hashes | eine Kopie hätte niemand prüfen können |
+| `--key-id` nur als Kommandozeilen-Argument | im Alltag ungepinnt; ein fremder Schlüssel ging durch |
+| Meldung „Schlüssel X ist nicht der gepinnte Y“ **innerhalb** des `signatur`-Checks | ein Identitätswechsel war ein Nebensatz, kein eigener Befund |
+
+Der Nachbarfall, der die Richtung bestätigt: `oracles/docs/key-management`
+beschreibt einen Vorfall vom 27.08.2026 — ein Seed in `.env` veröffentlichte
+dieselbe Instanz unter **neuer Identität**, beide Hubs mit altem Pin wiesen alles
+ab und lieferten fünf Tage einen Katalog ohne Capability, „with nothing red
+anywhere“. Genau dieser stille Zustand ist der Schaden.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`backup_key()`** | byte-gleiche Kopie an einen zweiten Ort, mit `key-backup.json`: `key_id`, SHA-256 und Größe je Datei, Zeitpunkt, Quelle |
+| **`verify_backup()`** | liest zurück, prüft jede Datei gegen ihren Hash **und** beweist mit `openssl pkey -pubout`, dass der Public Key aus dem Private Key stammt |
+| **`restore_key()`** | atomar (`os.replace`), `0600`, danach Gegenprobe: gleicher `key_id`, gleiche Bytes; optional `--erwartet` |
+| **Pin** | `data/evidence_key_id.pin`, beim ersten Signieren gesetzt (TOFU), **nie** still überschrieben; `pin --key-id` ist die ausdrückliche Rotation |
+| **Check `identitaet`** | eigener Befund in `verify_pair`: `erwartet … · gefunden …`; mit Pin und Abweichung rot, ohne Pin ausdrücklich „ungepinnt — Urheberschaft nicht belegt“ |
+| **`verify_evidence.py`** | Pin aus `--key-id`, `--pin-file` oder `data/evidence_key_id.pin`, `--no-pin` zum bewussten Ignorieren; `!! IDENTITÄT ABWEICHEND` plus `ACHTUNG`-Block, Exit 1 |
+| **CLI `evidence_signing.py`** | `status`, `backup [--to]`, `verify-backup`, `restore [--from] [--erwartet]`, `pin` — ohne Dashboard, ohne Server |
+| **Belegblatt** | zwei Grenzen mehr: wo der Schlüssel liegt, wie man ihn wiederherstellt, was ein Verlust bedeutet; Verifikationszeile zeigt den Identitätsbefund |
+
+Die Reihenfolge bleibt: signieren → ankeren → prüfen → schreiben. Der Pin wird
+beim Signieren gesetzt, aber die Prüfung liest ihn nur.
+
+### Beweis: echter Roundtrip
+
+| Schritt | Ergebnis |
+|---|---|
+| Arbeitsschlüssel | `key_id 972f371d59edf0d4` · priv `sha256 7ceb7227b97a490d…` · pub `c9feedf624ec58e4…` |
+| Backup | `~/.isaac/evidence-backup` (außerhalb des Repos) · 2 Dateien, Hashes ok |
+| Verlust simuliert | `rm data/evidence_signing_key*.pem data/evidence_key_id.pin` → `status`: „Arbeitsschlüssel keiner“, Backup weiter gültig |
+| Restore | `restore` → **derselbe `key_id`**, `cmp` byte-gleich für priv **und** pub, Modus `0600`, Pin neu gesetzt |
+| Export nach Restore | `beleg-20261201-205926.md` (4015 B, `sha256 e14022272361…`) · Server `ok`, `identitaet {erwartet 972f…, gefunden 972f…}` · **10/10 Checks** |
+| `verify_evidence.py` | **Exit 0**, Signatur gültig (gepinnt), Zeitanker `Dec 1 20:59:27 2026 GMT`, `identitaet` OK |
+
+### Negativfälle (alle echt, alle Exit 1)
+
+| Fall | Meldung |
+|---|---|
+| fremder Schlüssel `f4efb5016a140fd6`, Pin erwartet `972f…` | `!! IDENTITÄT ABWEICHEND erwartet 972f371d59edf0d4 · gefunden f4efb5016a140fd6` + `ACHTUNG … nicht von der gepinnten Identität` |
+| `--key-id 0000000000000000` auf echtes Paar | `erwartet 0000000000000000 · gefunden 972f371d59edf0d4`, Checks `signatur, identitaet` |
+| `--pin-file /tmp/falscher.pin` | dieselbe Meldung mit `0123456789abcdef` |
+| Backup fehlt (`/tmp/leer`) | `FEHLER Kein Backup-Manifest: /tmp/leer/key-backup.json` |
+| Backup ein Byte gekippt | `FEHLER Backup beschädigt: evidence_signing_key.pem hat nicht den Hash aus dem Manifest` (auch für `restore`) |
+| `restore --erwartet 0000…` | `FEHLER Backup-Identität weicht ab: erwartet 0000000000000000 · gefunden 972f371d59edf0d4` |
+| `--no-pin` auf echtes Paar | Exit 0, aber `Identität: ungepinnt — Unversehrtheit belegt, Urheberschaft nicht` |
+
+### Optik und Prüfstand
+
+Belegblatt 1440 px: 815 px breit, **0** überstehende Knoten. 390 px: Blatt 345 px,
+`scrollWidth == clientWidth == 390`, **0** Ausreißer; die Herkunftszeile bleibt
+sichtbar. Druck: `#000` auf `#fff`, `aside` `display: none`, Verifikationszeile
+sichtbar. Elf Grenzen im Blatt, darunter die beiden neuen zum Schlüssel.
+
+`node --check` OK (133 308 Zeichen), `sanity_check.py` OK, Server neu gestartet
+(PID 14946), `/` und `/healthz` je 200. Volle Suite in Etappen (die 5-Minuten-Grenze
+der Sandbox erzwingt Teilung): **467 Tests OK** — 314 + 53 + 44 + 9 + 16 + 31,
+keine Fehlschläge. Neu: `TestKeyBackupAndIdentity` (6) und vier Identitätsfälle in
+`TestEvidenceOrigin`.
+
+### Grenzen dieses Zyklus (bewusst, nicht versteckt)
+
+- **Zwei Ablagen, ein Dateisystem.** Das Backup liegt außerhalb des Repos, aber auf
+derselben Maschine. Ein echter zweiter Ort (USB, NAS, Cloud) braucht `backup --to`
+und eine Entscheidung des Besitzers; ein Plattenverlust trifft sonst beide.
+- **Der Pin ist TOFU.** Wer zuerst signiert, setzt ihn. Das schützt gegen
+späteren Austausch, nicht gegen einen von Anfang an falschen Schlüssel.
+- **Kein Rotationsverfahren mit Endorsement.** `pin --key-id` setzt den Erwartungswert
+um, aber der alte Schlüssel signiert den neuen nicht (opentine/warden tun das).
+- **Preview-Tunnel:** der Export-POST ist dort kein localhost (403), die Zeile sagt
+dann ehrlich `Identität ungeprüft`; belegt ist der Identitätsbefund über die
+Serverantwort.
+
+### Nachbarn (datiert, Lizenz)
+
+| Projekt | Datum | Lizenz | Lehre |
+|---|---|---|---|
+| [trustdex](https://github.com/grigent/trustdex) `RUNTIME_EVIDENCE.md` | 2026 | – | Pin **außerhalb** des Kanals; `producer-key-changed` ist ein Review-Event; Keysets für Rotation/Revocation |
+| [Lians-ai](https://github.com/Lians-ai/Lians) `evidence-signing-key-custody.md` | 2026 | – | neuer Schlüssel `preactive` eintragen, verteilen, erst dann signieren; alte Public Keys mindestens bis zur Aufbewahrungsfrist behalten |
+| [warden](https://github.com/ethosagent/warden) `admin-audit-key.md` | 2026 | – | Key-Wechsel als **neues Segment**, das den alten Kopf verlinkt und den alten `key_id` nennt; Prüfung ohne Schlüsseldatei |
+| [sparc](https://github.com/ruvnet/sparc) `EVIDENCE_ATTESTATION.md` | 2026 | – | alte Public Keys behalten, sonst werden archivierte Läufe unlesbar; Signatur ≠ Beweis, dass ein Test lief |
+| [opentine](https://opentine.com/docs/keys) (tine 0.41) | 2026 | – | `key rotate`: alter Schlüssel **endorsed** den neuen (`tine-key-rotation/1`), `not_after`/`not_before` |
+| [fluxdyne-verify](https://github.com/Fluxdyne/fluxdyne-verify) | 09.06.2026 | – | `key_id` = SHA-256-Fingerprint; Lifecycle-Registry; „live“ akzeptiert nur den aktiven Schlüssel, retired nur historisch |
+| [oracles](https://github.com/alexar76/oracles) `key-management` | 2026 | – | der ATLAS-Vorfall (27.08.2026): stille Neu-Identität, fünf Tage Ablehnung, „nothing red anywhere“ |
+| [bide](https://github.com/bide-ai/bide) `key-custody.md` | 2026 | – | Public Key so lange behalten, wie Köpfe darunter verifizieren müssen |
+
+Isaacs Eigenheit bleibt: der Prüfer nennt die Identität als **eigenen Check** und
+ohne Pin ausdrücklich die Lücke — die Nachbarn haben Registry oder Keyset, aber
+keine so kurze, offline laufende Kette aus Blatt → Manifest → Pin.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert P1; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein **zweites Medium** | `backup --to` existiert, die Ortswahl ist eine Besitzerentscheidung |
+| P2 | Rotation mit Endorsement + Keyset | `pin --key-id` allein lässt alte Belege ohne Übergang |
+| P2 | Trace je Lauf, Gate-Zustand „held“, `record_*` | unverändert kernel-/owner-blockiert |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall ließe die Zeitfrage offen |

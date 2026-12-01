@@ -31,7 +31,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from evidence_signing import (CANON_FORMAT, anchor_chain_head, sign_manifest,
+from evidence_signing import (CANON_FORMAT, anchor_chain_head, read_pin, sign_manifest,
                               verify_anchor, verify_signature)
 
 # Am Bestand gemessen: audit.jsonl schreibt die Status `created`, `running`,
@@ -379,7 +379,7 @@ def parse_markdown_numbers(markdown: str) -> dict:
 
 def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None,
                 pruefe_herkunft: bool = True, tsa_ca: str | None = None,
-                pinned_key_id: str | None = None) -> dict:
+                pinned_key_id: str | None = None, use_pin: bool = True) -> dict:
     """Prüft Blatt + Manifest ohne Dashboard. Reine Funktion, kein Zustand.
 
     `pruefe_herkunft` verlangt zusätzlich eine gültige Ed25519-Signatur und einen
@@ -434,11 +434,33 @@ def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = 
 
     herkunft = None
     if pruefe_herkunft:
-        sig = verify_signature(manifest, pinned_key_id)
+        # Erwartete Identität: ausdrücklicher Parameter gewinnt, sonst der
+        # hinterlegte Pin. Ohne beides bleibt die Signatur ein Nachweis der
+        # Unversehrtheit — das steht als eigener Befund im Ergebnis, nicht als
+        # Nebensatz.
+        erwartet = (str(pinned_key_id).strip().lower() if pinned_key_id
+                    else (read_pin() or "" if use_pin else ""))
+        sig = verify_signature(manifest, erwartet or None)
         add("signatur", sig["ok"], sig["detail"])
         anker = verify_anchor(manifest.get("zeitanker") or {}, head, ca_file=tsa_ca)
         add("zeitanker", anker["ok"], anker["detail"])
-        herkunft = {"signatur": sig, "zeitanker": anker}
+        gefunden = str(sig.get("gefunden") or sig.get("key_id") or "")
+        if not erwartet:
+            ident_ok = True
+            ident_detail = ("ungepinnt — Unversehrtheit belegt, Urheberschaft nicht "
+                            "(Pin: --key-id, --pin-file oder data/evidence_key_id.pin)")
+        elif not gefunden:
+            ident_ok = False
+            ident_detail = f"erwartet {erwartet} · gefunden — (keine Signatur lesbar)"
+        else:
+            ident_ok = gefunden == erwartet
+            ident_detail = f"erwartet {erwartet} · gefunden {gefunden}"
+            if not ident_ok:
+                ident_detail += " — Signatur-Identität weicht ab, Beleg nicht von der gepinnten Identität"
+        add("identitaet", ident_ok, ident_detail)
+        herkunft = {"signatur": sig, "zeitanker": anker,
+                    "identitaet": {"erwartet": erwartet or None, "gefunden": gefunden or None,
+                                   "gepinnt": bool(erwartet), "wechsel": not ident_ok}}
 
     return {"ok": all(c["ok"] for c in checks), "checks": checks,
             "numbers": numbers, "chain_head": head,
@@ -540,6 +562,8 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
                           "gen_time": anker.get("gen_time"), "tsa": anker.get("tsa"),
                           "imprint": anker.get("imprint"),
                           "fehler": anker.get("fehler")},
+            "identitaet": (verification.get("herkunft") or {}).get("identitaet") if isinstance(
+                verification.get("herkunft"), dict) else None,
         }
         manifest_path = target / f"beleg-{stamp}.manifest.json"
         manifest_text = json.dumps(stored, ensure_ascii=False, indent=2)
@@ -552,5 +576,7 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
         result["signatur"] = {"alg": sig.get("alg"), "key_id": sig.get("key_id")}
         result["zeitanker"] = {"status": anker.get("status"), "gen_time": anker.get("gen_time"),
                               "tsa": anker.get("tsa"), "fehler": anker.get("fehler")}
+        result["identitaet"] = (verification.get("herkunft") or {}).get("identitaet") \
+            if isinstance(verification.get("herkunft"), dict) else None
         result["verification"] = verification
     return result

@@ -32,6 +32,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -46,6 +47,8 @@ ANKER_TYP = "RFC3161"
 DEFAULT_TSA = "https://freetsa.org/tsr"
 DEFAULT_TSA_CA = "https://freetsa.org/files/cacert.pem"
 _TSA_TIMEOUT = 12.0
+BACKUP_SCHEMA = "isaac-evidence-key-backup/1"
+BACKUP_META = "key-backup.json"
 
 
 # ── OpenSSL-Aufrufe ────────────────────────────────────────────────────────
@@ -125,6 +128,204 @@ def key_fingerprint(der: bytes) -> str:
     return hashlib.sha256(der).hexdigest()[:16]
 
 
+# ── Sicherung, Wiederherstellung und Pin (Zyklus 12) ────────────────────────
+# Ein Schlüssel, der nur in `data/` liegt, ist ein Single Point of Failure:
+# Laufwerksverlust, ein versehentliches `rm`, ein neuer Rechner — und jede
+# künftige Belegkopie trägt eine andere Identität, ohne dass es jemand merkt.
+# Deshalb liegt eine byte-gleiche Kopie außerhalb des Repos, mit eigenem
+# Manifest (Hash je Datei), und der erwartete `key_id` steht als Pin neben dem
+# Schlüssel. Der Pin wird beim ersten Signieren gesetzt (Trust on First Use)
+# und nie still überschrieben: ein Wechsel ist eine Entscheidung, kein Nebeneffekt.
+
+def backup_dir() -> Path:
+    override = os.getenv("ISAAC_EVIDENCE_BACKUP_DIR")
+    return (Path(override) if override else Path.home() / ".isaac" / "evidence-backup").resolve()
+
+
+def pin_path() -> Path:
+    override = os.getenv("ISAAC_EVIDENCE_PIN")
+    return (Path(override) if override else key_dir() / "evidence_key_id.pin").resolve()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _atomic_write(path: Path, data: bytes, mode: int = 0o600) -> None:
+    """Schreibt über eine temporäre Datei — kein halbes Schlüsselpaar bei Abbruch."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def key_identity(priv: Path | None = None, pub: Path | None = None) -> dict:
+    """Identität des Arbeitsschlüssels: `key_id` und Hash je Datei."""
+    priv = Path(priv) if priv else private_key_path()
+    pub = Path(pub) if pub else public_key_path()
+    if not priv.is_file() or not pub.is_file():
+        raise FileNotFoundError(f"Schlüsselpaar unvollständig: {priv} / {pub}")
+    pub_bytes, priv_bytes = pub.read_bytes(), priv.read_bytes()
+    return {
+        "key_id": key_fingerprint(public_key_der(pub)),
+        "public_sha256": _sha256_bytes(pub_bytes),
+        "private_sha256": _sha256_bytes(priv_bytes),
+        "private": str(priv), "public": str(pub),
+        "private_bytes": len(priv_bytes), "public_bytes": len(pub_bytes),
+    }
+
+
+def read_pin(path: str | Path | None = None) -> str | None:
+    """Der hinterlegte erwartete `key_id` — oder `None`, wenn keiner gesetzt ist."""
+    target = Path(path) if path else pin_path()
+    try:
+        text = target.read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return None
+    return text or None
+
+
+def write_pin(key_id: str | None = None, path: str | Path | None = None) -> str:
+    """Setzt den erwarteten `key_id` ausdrücklich (Rotation ist eine Entscheidung)."""
+    kid = (key_id or key_identity()["key_id"]).strip().lower()
+    if len(kid) != 16 or any(c not in "0123456789abcdef" for c in kid):
+        raise ValueError(f"key_id muss 16 Hex-Zeichen haben: {kid!r}")
+    target = Path(path) if path else pin_path()
+    _atomic_write(target, (kid + "\n").encode("utf-8"), 0o600)
+    return kid
+
+
+def _ensure_pin(kid: str) -> None:
+    """Erster Pin beim Signieren; ein vorhandener bleibt unangetastet."""
+    if read_pin():
+        return
+    try:
+        write_pin(kid)
+    except OSError:
+        pass
+
+
+def pruefe_ableitung(priv: Path, pub: Path) -> str:
+    """Beweist, dass `pub` aus `priv` stammt — der Public Key allein sagt das nicht."""
+    exe = _require_openssl()
+    with tempfile.TemporaryDirectory(prefix="isaac_keycheck_") as tmp:
+        work = Path(tmp)
+        shutil.copyfile(priv, work / "priv.pem")
+        proc = _run([exe, "pkey", "-in", "priv.pem", "-pubout", "-outform", "DER",
+                     "-out", "der.bin"], work)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Private Key nicht lesbar: {_last_line(proc)}")
+        derived = (work / "der.bin").read_bytes()
+    if _sha256_bytes(derived) != _sha256_bytes(public_key_der(pub)):
+        raise RuntimeError("Public Key passt nicht zum Private Key — das Backup ist kein Paar")
+    return key_fingerprint(derived)
+
+
+def verify_backup(dest: str | Path | None = None) -> dict:
+    """Liest das Backup-Manifest und prüft jede Datei gegen ihren Hash."""
+    target = Path(dest).expanduser().resolve() if dest else backup_dir()
+    meta_path = target / BACKUP_META
+    if not meta_path.is_file():
+        raise FileNotFoundError(f"Kein Backup-Manifest: {meta_path}")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Backup-Manifest unlesbar: {exc}") from exc
+    dateien = meta.get("dateien") if isinstance(meta.get("dateien"), dict) else {}
+    if not dateien:
+        raise RuntimeError("Backup-Manifest nennt keine Dateien")
+    for name, info in dateien.items():
+        path = target / name
+        if not path.is_file():
+            raise FileNotFoundError(f"Backup unvollständig: {name} fehlt in {target}")
+        if _sha256_bytes(path.read_bytes()) != str((info or {}).get("sha256") or ""):
+            raise RuntimeError(f"Backup beschädigt: {name} hat nicht den Hash aus dem Manifest")
+    priv, pub = target / private_key_path().name, target / public_key_path().name
+    if not priv.is_file() or not pub.is_file():
+        raise FileNotFoundError(f"Backup enthält kein Schlüsselpaar in {target}")
+    kid = pruefe_ableitung(priv, pub)
+    if kid != str(meta.get("key_id") or ""):
+        raise RuntimeError(
+            f"Backup-Identität weicht ab: Manifest {meta.get('key_id')} · Schlüssel {kid}")
+    return {"pfad": str(target), "key_id": kid, "meta": meta, "dateien": sorted(dateien)}
+
+
+def backup_key(dest: str | Path | None = None, note: str = "") -> dict:
+    """Schreibt eine byte-gleiche Kopie des Arbeitsschlüssels an einen zweiten Ort."""
+    priv, pub = ensure_keypair()
+    ident = key_identity(priv, pub)
+    target = Path(dest).expanduser().resolve() if dest else backup_dir()
+    if target == key_dir().resolve():
+        raise ValueError("Backup-Ziel ist das Schlüsselverzeichnis — das ist keine zweite Ablage")
+    priv_bytes, pub_bytes = priv.read_bytes(), pub.read_bytes()
+    _atomic_write(target / priv.name, priv_bytes, 0o600)
+    _atomic_write(target / pub.name, pub_bytes, 0o644)
+    meta = {
+        "schema": BACKUP_SCHEMA,
+        "key_id": ident["key_id"],
+        "erstellt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "quelle": str(priv),
+        "notiz": note,
+        "dateien": {
+            priv.name: {"sha256": _sha256_bytes(priv_bytes), "bytes": len(priv_bytes),
+                        "rolle": "private"},
+            pub.name: {"sha256": _sha256_bytes(pub_bytes), "bytes": len(pub_bytes),
+                       "rolle": "public"},
+        },
+    }
+    _atomic_write(target / BACKUP_META,
+                  json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"), 0o600)
+    check = verify_backup(target)          # zurücklesen und die Hashes prüfen
+    if check["key_id"] != ident["key_id"]:
+        raise RuntimeError("Backup reproduziert eine andere Identität")
+    return {**check, "priv": str(target / priv.name), "pub": str(target / pub.name)}
+
+
+def restore_key(src: str | Path | None = None, erwartet: str | None = None,
+                pin: bool = True) -> dict:
+    """Stellt den Arbeitsschlüssel aus dem Backup wieder her — byte-gleich."""
+    source = Path(src).expanduser().resolve() if src else backup_dir()
+    check = verify_backup(source)
+    kid = check["key_id"]
+    if erwartet and erwartet.strip().lower() != kid:
+        raise RuntimeError(f"Backup-Identität weicht ab: erwartet {erwartet} · gefunden {kid}")
+    priv_name, pub_name = private_key_path().name, public_key_path().name
+    priv_bytes = (source / priv_name).read_bytes()
+    pub_bytes = (source / pub_name).read_bytes()
+    vorher = key_identity() if private_key_path().is_file() and public_key_path().is_file() else None
+    key_dir().mkdir(parents=True, exist_ok=True)
+    _atomic_write(private_key_path(), priv_bytes, 0o600)
+    _atomic_write(public_key_path(), pub_bytes, 0o644)
+    nachher = key_identity()
+    if nachher["key_id"] != kid:
+        raise RuntimeError(f"Restore ergab eine andere Identität: {nachher['key_id']} statt {kid}")
+    if (nachher["private_sha256"] != _sha256_bytes(priv_bytes)
+            or nachher["public_sha256"] != _sha256_bytes(pub_bytes)):
+        raise RuntimeError("Restore ist nicht byte-gleich zum Backup")
+    pin_vorher = read_pin()
+    pin_stand = "unverändert"
+    if pin:
+        if not pin_vorher:
+            write_pin(kid)
+            pin_stand = "gesetzt"
+        elif pin_vorher != kid:
+            pin_stand = f"abweichend: Pin {pin_vorher} · Schlüssel {kid} (nicht überschrieben)"
+    return {"key_id": nachher["key_id"], "byte_gleich": True,
+            "wechsel": bool(vorher and vorher["key_id"] != nachher["key_id"]),
+            "vorher": vorher["key_id"] if vorher else None,
+            "pin": pin_stand, "quelle": str(source), "priv": nachher["private"]}
+
+
 # ── Signatur ───────────────────────────────────────────────────────────────
 
 def canonical_bytes(manifest: dict) -> bytes:
@@ -151,10 +352,12 @@ def sign_manifest(manifest: dict, priv: Path | None = None, pub: Path | None = N
         if proc.returncode != 0:
             raise RuntimeError(f"Signieren fehlgeschlagen: {_last_line(proc)}")
         sig = (work / "sig.bin").read_bytes()
+    kid = key_fingerprint(der)
+    _ensure_pin(kid)                       # TOFU: erster Pin, nie überschrieben
     signed = dict(manifest)
     signed["signatur"] = {
         "alg": SIGNATUR_ALG,
-        "key_id": key_fingerprint(der),
+        "key_id": kid,
         "public_key_der_b64": base64.b64encode(der).decode("ascii"),
         "sig_b64": base64.b64encode(sig).decode("ascii"),
         "ueber": CANON_FORMAT,
@@ -164,31 +367,42 @@ def sign_manifest(manifest: dict, priv: Path | None = None, pub: Path | None = N
 
 
 def verify_signature(manifest: dict, pinned_key_id: str | None = None) -> dict:
-    """Prüft die Signatur gegen den eingebetteten (oder gepinnten) Schlüssel."""
+    """Prüft die Signatur gegen den eingebetteten (oder gepinnten) Schlüssel.
+
+    `gepinnt` sagt, ob ein erwarteter `key_id` vorlag. Weicht er ab, nennen
+    `erwartet` und `gefunden` beide Werte — der Aufrufer darf daraus keinen
+    stillen Erfolg machen.
+    """
+    pin = str(pinned_key_id).strip().lower() if pinned_key_id else ""
+    base = {"erwartet": pin or None, "gefunden": None, "gepinnt": bool(pin),
+            "wechsel": False}
     sig = manifest.get("signatur") if isinstance(manifest, dict) else None
     if not isinstance(sig, dict):
-        return {"ok": False, "detail": "keine Signatur im Manifest — Herkunft nicht belegt",
-                "key_id": None, "gepinnt": False}
+        return {**base, "ok": False,
+                "detail": "keine Signatur im Manifest — Herkunft nicht belegt", "key_id": None}
     if sig.get("alg") != SIGNATUR_ALG:
-        return {"ok": False, "detail": f"unbekanntes Verfahren: {sig.get('alg')!r}",
-                "key_id": sig.get("key_id"), "gepinnt": False}
+        return {**base, "ok": False, "detail": f"unbekanntes Verfahren: {sig.get('alg')!r}",
+                "key_id": sig.get("key_id")}
     try:
         der = base64.b64decode(str(sig.get("public_key_der_b64") or ""), validate=True)
         raw_sig = base64.b64decode(str(sig.get("sig_b64") or ""), validate=True)
     except Exception:
-        return {"ok": False, "detail": "Signaturfeld ist kein gültiges Base64",
-                "key_id": sig.get("key_id"), "gepinnt": False}
+        return {**base, "ok": False, "detail": "Signaturfeld ist kein gültiges Base64",
+                "key_id": sig.get("key_id")}
     kid = key_fingerprint(der) if der else ""
     if kid != str(sig.get("key_id") or ""):
-        return {"ok": False, "detail": f"key_id passt nicht zum Schlüssel ({kid or '—'})",
-                "key_id": kid, "gepinnt": False}
-    if pinned_key_id and pinned_key_id != kid:
-        return {"ok": False, "detail": f"Schlüssel {kid} ist nicht der gepinnte {pinned_key_id}",
-                "key_id": kid, "gepinnt": True}
+        return {**base, "ok": False, "gefunden": kid,
+                "detail": (f"key_id im Manifest ({sig.get('key_id') or '—'}) passt nicht "
+                           f"zum Schlüssel ({kid or '—'})"),
+                "key_id": kid}
+    if pin and pin != kid:
+        return {**base, "ok": False, "gefunden": kid, "wechsel": True,
+                "detail": f"Signatur-Identität weicht ab: erwartet {pin} · gefunden {kid}",
+                "key_id": kid}
     exe = openssl_bin()
     if not exe:
-        return {"ok": False, "detail": "openssl fehlt — Signatur nicht prüfbar",
-                "key_id": kid, "gepinnt": bool(pinned_key_id)}
+        return {**base, "ok": False, "detail": "openssl fehlt — Signatur nicht prüfbar",
+                "key_id": kid, "gefunden": kid}
     payload = canonical_bytes(manifest)
     with tempfile.TemporaryDirectory(prefix="isaac_verify_") as tmp:
         work = Path(tmp)
@@ -202,10 +416,11 @@ def verify_signature(manifest: dict, pinned_key_id: str | None = None) -> dict:
         proc = _run([exe, "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", "pub.pem",
                      "-in", "payload.bin", "-sigfile", "sig.bin"], work)
     if proc.returncode == 0:
-        detail = f"Ed25519 gültig · Schlüssel {kid}" + (" (gepinnt)" if pinned_key_id else "")
-        return {"ok": True, "detail": detail, "key_id": kid, "gepinnt": bool(pinned_key_id)}
-    return {"ok": False, "detail": f"Signatur ungültig: {_last_line(proc) or 'Verifikation fehlgeschlagen'}",
-            "key_id": kid, "gepinnt": bool(pinned_key_id)}
+        detail = f"Ed25519 gültig · Schlüssel {kid}" + (" (gepinnt)" if pin else "")
+        return {**base, "ok": True, "detail": detail, "key_id": kid, "gefunden": kid}
+    return {**base, "ok": False, "gefunden": kid,
+            "detail": f"Signatur ungültig: {_last_line(proc) or 'Verifikation fehlgeschlagen'}",
+            "key_id": kid}
 
 
 # ── RFC 3161 ───────────────────────────────────────────────────────────────
@@ -418,3 +633,105 @@ def verify_anchor(zeitanker: dict, chain_head: str, ca_file: str | None = None) 
     detail = f"{gen_time} · {zeitanker.get('tsa')} · CA {quelle}"
     return {"ok": True, "detail": detail, "gen_time": gen_time, "tsa": zeitanker.get("tsa"),
             "serial": fields.get("serial") or zeitanker.get("serial")}
+
+
+# ── Kommandozeile (Zyklus 12) ───────────────────────────────────────────────
+# Die Prozedur muss ohne Dashboard laufen: ein Backup, das nur eine UI kann,
+# hilft genau dann nicht, wenn der Rechner mit der UI weg ist.
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Ed25519-Signaturschlüssel verwalten: Status, Backup, Restore, Pin.")
+    sub = parser.add_subparsers(dest="kommando")
+    sub.add_parser("status", help="Arbeitsschlüssel, Pin und Backup zeigen")
+
+    p_bak = sub.add_parser("backup", help="byte-gleiche Kopie an einen zweiten Ort schreiben")
+    p_bak.add_argument("--to", help="Zielverzeichnis (Standard: ~/.isaac/evidence-backup "
+                                     "oder ISAAC_EVIDENCE_BACKUP_DIR)")
+    p_bak.add_argument("--note", default="", help="Notiz im Backup-Manifest")
+
+    p_res = sub.add_parser("restore", help="Arbeitsschlüssel aus dem Backup wiederherstellen")
+    p_res.add_argument("--from", dest="quelle", help="Quellverzeichnis")
+    p_res.add_argument("--erwartet", help="erwartete key_id; Abweichung bricht ab")
+    p_res.add_argument("--kein-pin", action="store_true", help="Pin-Datei nicht anfassen")
+
+    p_ver = sub.add_parser("verify-backup", help="Backup-Manifest und Hashes prüfen (ohne Schreiben)")
+    p_ver.add_argument("--from", dest="quelle", help="Quellverzeichnis")
+
+    p_pin = sub.add_parser("pin", help="erwarteten key_id setzen oder zeigen")
+    p_pin.add_argument("--key-id", help="neuer erwarteter key_id (16 Hex); Standard: aktueller Schlüssel")
+    p_pin.add_argument("--clear", action="store_true", help="Pin-Datei entfernen")
+
+    args = parser.parse_args(argv)
+    cmd = args.kommando or "status"
+    try:
+        if cmd == "status":
+            try:
+                ident = key_identity()
+            except (FileNotFoundError, RuntimeError) as exc:
+                print(f"Arbeitsschlüssel  keiner — {exc}")
+                ident = None
+            if ident:
+                print(f"Arbeitsschlüssel  {ident['key_id']}")
+                print(f"Privat            {ident['private']} ({ident['private_bytes']} B, "
+                      f"sha256 {ident['private_sha256'][:16]}…)")
+                print(f"Öffentlich        {ident['public']} ({ident['public_bytes']} B, "
+                      f"sha256 {ident['public_sha256'][:16]}…)")
+            print(f"Pin               {read_pin() or '—'}  ({pin_path()})")
+            try:
+                check = verify_backup()
+                print(f"Backup            {check['pfad']} · key_id {check['key_id']} · "
+                      f"{len(check['dateien'])} Dateien, Hashes ok")
+            except (OSError, RuntimeError) as exc:
+                print(f"Backup            FEHLT/UNGÜLTIG — {exc}")
+                print("                  Sichern: python evidence_signing.py backup")
+            return 0
+
+        if cmd == "backup":
+            info = backup_key(getattr(args, "to", None), getattr(args, "note", "") or "")
+            print(f"Backup            {info['priv']}")
+            print(f"                  {info['pub']}")
+            print(f"Identität         {info['key_id']} (byte-gleich, Hash im Manifest geprüft)")
+            if str(Path(info["pfad"]).resolve()).startswith(str(key_dir().resolve())):
+                print("WARNUNG           Backup liegt im Schlüsselverzeichnis — keine zweite Ablage.")
+            return 0
+
+        if cmd == "restore":
+            info = restore_key(getattr(args, "quelle", None), getattr(args, "erwartet", None),
+                               pin=not getattr(args, "kein_pin", False))
+            print(f"Restore           {info['quelle']} → {info['priv']}")
+            print(f"Identität         {info['key_id']} (byte-gleich zum Backup)")
+            print(f"Wechsel           {'ja, vorher ' + str(info['vorher']) if info['wechsel'] else 'nein'}")
+            print(f"Pin               {info['pin']}")
+            return 0
+
+        if cmd == "verify-backup":
+            info = verify_backup(getattr(args, "quelle", None))
+            print(f"Backup            {info['pfad']}")
+            print(f"Identität         {info['key_id']} · Dateien {', '.join(info['dateien'])}")
+            print("ERGEBNIS          Manifest und Hashes stimmen; Public Key stammt aus dem Private Key.")
+            return 0
+
+        if cmd == "pin":
+            if getattr(args, "clear", False):
+                try:
+                    pin_path().unlink()
+                except OSError:
+                    pass
+                print(f"Pin               entfernt ({pin_path()})")
+                return 0
+            kid = write_pin(getattr(args, "key_id", None))
+            print(f"Pin               {kid}  ({pin_path()})")
+            return 0
+
+        parser.print_help()
+        return 2
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"FEHLER            {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -973,7 +973,68 @@ class TestEvidenceOrigin(unittest.TestCase):
         result = self.me.verify_pair(markdown, manifest, pinned_key_id="0000000000000000")
         self.assertFalse(result["ok"])
         failed = {c["check"] for c in result["checks"] if not c["ok"]}
-        self.assertEqual(failed, {"signatur"})
+        self.assertEqual(failed, {"signatur", "identitaet"},
+                         "ein fremder Schlüssel ist ein eigener Identitätsbefund")
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["identitaet"]
+        self.assertIn("erwartet 0000000000000000", detail)
+        self.assertIn(str(manifest["signatur"]["key_id"]), detail)
+        self.assertTrue(result["herkunft"]["identitaet"]["wechsel"])
+
+    def test_pin_file_is_the_default_expectation(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest)
+        ident = result["herkunft"]["identitaet"]
+        self.assertTrue(ident["gepinnt"], "der beim Signieren gesetzte Pin muss gelten")
+        self.assertEqual(ident["erwartet"], manifest["signatur"]["key_id"])
+        self.assertEqual(ident["gefunden"], manifest["signatur"]["key_id"])
+        self.assertFalse(ident["wechsel"])
+
+    def test_manifest_key_id_must_match_the_public_key(self):
+        markdown, manifest = self._pair()
+        kid = str(manifest["signatur"]["key_id"])
+        manifest["signatur"] = dict(manifest["signatur"])
+        manifest["signatur"]["key_id"] = "deadbeefdeadbeef"
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["signatur"]
+        self.assertIn("deadbeefdeadbeef", detail)
+        self.assertIn(kid, detail, "die Meldung muss den echten Schlüssel nennen")
+
+    def test_cli_names_expected_and_found_key_ids(self):
+        import contextlib
+        import io
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-ident.md"
+        manifest_path = self.tmp / "beleg-ident.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md_path), "--key-id", "0123456789abcdef"])
+        out = buf.getvalue()
+        self.assertEqual(code, 1, "fremde Identität darf nicht durchgehen")
+        self.assertIn("IDENTITÄT ABWEICHEND", out)
+        self.assertIn("erwartet 0123456789abcdef", out)
+        self.assertIn(str(manifest["signatur"]["key_id"]), out)
+        self.assertIn("identitaet", out.split("ERGEBNIS")[-1])
+
+    def test_cli_without_pin_says_identity_is_not_proven(self):
+        import contextlib
+        import io
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-unpin.md"
+        md_path.write_text(markdown, encoding="utf-8")
+        (self.tmp / "beleg-unpin.manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md_path), "--no-pin"])
+        out = buf.getvalue()
+        self.assertEqual(code, 0, "ohne Pin ist der Beleg unversehrt — das ist ehrlich, nicht grün")
+        self.assertIn("ungepinnt", out)
+        self.assertIn("Urheberschaft", out)
 
     def test_cli_requires_origin_but_legacy_allows_old_sheets(self):
         import verify_evidence
@@ -1002,6 +1063,90 @@ class TestEvidenceOrigin(unittest.TestCase):
         # Das geschriebene Manifest muss sich erneut prüfen lassen.
         again = self.me.verify_pair(markdown, stored)
         self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+
+class TestKeyBackupAndIdentity(unittest.TestCase):
+    """Zyklus 12: zwei Ablagen, byte-gleicher Restore, laute Identitätsprüfung."""
+
+    def setUp(self):
+        import evidence_signing as es
+        self.es = es
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_keybackup_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.work = self.tmp / "work"
+        self.backup = self.tmp / "backup"
+        self.pin = self.tmp / "pin" / "evidence_key_id.pin"
+        self._saved = {k: os.environ.get(k) for k in
+                       ("ISAAC_EVIDENCE_KEY_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_PIN")}
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.work)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.backup)
+        os.environ["ISAAC_EVIDENCE_PIN"] = str(self.pin)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _keypair(self):
+        priv, pub = self.es.ensure_keypair()
+        return priv, pub, self.es.key_identity(priv, pub)["key_id"]
+
+    def test_backup_and_restore_reproduce_the_same_key(self):
+        priv, pub, kid = self._keypair()
+        priv_bytes, pub_bytes = priv.read_bytes(), pub.read_bytes()
+        info = self.es.backup_key()
+        self.assertEqual(info["key_id"], kid)
+        priv.unlink()
+        pub.unlink()
+        restored = self.es.restore_key()
+        self.assertEqual(restored["key_id"], kid, "Restore muss dieselbe Identität liefern")
+        self.assertTrue(restored["byte_gleich"])
+        self.assertFalse(restored["wechsel"])
+        self.assertEqual(priv.read_bytes(), priv_bytes)
+        self.assertEqual(pub.read_bytes(), pub_bytes)
+        self.assertEqual(priv.stat().st_mode & 0o777, 0o600)
+
+    def test_restore_detects_a_corrupted_backup(self):
+        priv, _, _ = self._keypair()
+        self.es.backup_key()
+        target = self.backup / priv.name
+        data = bytearray(target.read_bytes())
+        data[-1] ^= 0xFF
+        target.write_bytes(bytes(data))
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key()
+        self.assertIn("beschädigt", str(ctx.exception))
+
+    def test_restore_without_a_backup_fails_loudly(self):
+        self._keypair()
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key()
+        self.assertIn("Kein Backup-Manifest", str(ctx.exception))
+
+    def test_restore_rejects_an_unexpected_identity(self):
+        self._keypair()
+        self.es.backup_key()
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key(erwartet="0000000000000000")
+        self.assertIn("0000000000000000", str(ctx.exception))
+
+    def test_backup_into_the_key_directory_is_refused(self):
+        self._keypair()
+        with self.assertRaises(Exception) as ctx:
+            self.es.backup_key(self.work)
+        self.assertIn("keine zweite Ablage", str(ctx.exception))
+
+    def test_signing_sets_the_pin_once_and_never_overwrites_it(self):
+        priv, pub, kid = self._keypair()
+        self.es.sign_manifest({"probe": 1})
+        self.assertEqual(self.es.read_pin(), kid)
+        self.es.write_pin("0123456789abcdef")
+        self.es.sign_manifest({"probe": 2})
+        self.assertEqual(self.es.read_pin(), "0123456789abcdef",
+                         "ein Signieren darf den Pin nicht still zurücksetzen")
 
 
 class TestSmokeArtefacts(unittest.TestCase):

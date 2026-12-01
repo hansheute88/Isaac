@@ -2662,6 +2662,8 @@ function evidenceModel() {
     'Der Abschlussstatus persistierter Läufe steht nicht im Audit-Log (dort nur created/running/done, kein failed); er bleibt unbekannt statt aus dem Ergebnis erschlossen.',
     'Ausführungsereignisse (execution_failed, model_call) werden nicht persistiert — „ohne status_code" zählt daher nur live gelesene Läufe.',
     'Keine Prognose und keine Glättung: jede Zeile ist eine Zählung aus dem geladenen Datensatz.',
+    'Der Signaturschlüssel liegt in data/ und als byte-gleiche Kopie außerhalb des Repos; `python evidence_signing.py backup|restore|verify-backup` prüft die Hashes und stellt ihn wieder her.',
+    'Geht der Schlüssel samt Backup verloren, entsteht beim nächsten Export eine neue Identität: alte Belege bleiben mit ihrem alten key_id gültig, aber jeder hinterlegte Pin muss bewusst aktualisiert werden.',
   ];
 
   return {
@@ -2721,9 +2723,16 @@ function renderEvidenceStage() {
   vBits.push(sv ? ('Server ' + (sv.ok ? 'ok' : 'ABWEICHUNG')) : 'Server nicht erreichbar');
   // Herkunft: Signatur und Zeitanker werden nur vom Server gesetzt. Fehlt eins,
   // steht das hier — nicht als grüner Haken, sondern als offene Lücke.
+  const srvChecks = sv && Array.isArray(sv.checks) ? sv.checks : [];
+  const ident = srvChecks.find(c => c && c.check === 'identitaet') || null;
   const originBits = [sig && sig.key_id
     ? 'Signatur ' + esc(sig.alg || '—') + ' ' + esc(sig.key_id)
     : 'Signatur fehlt (unversiegelte Browser-Kopie)'];
+  // Identität ist ein eigener Befund, kein Nebensatz: der Pin kann nur vom
+  // Server gegen den Arbeitsschlüssel geprüft werden.
+  originBits.push(ident
+    ? (ident.ok ? 'Identität ' + esc(ident.detail) : 'IDENTITÄT ABWEICHEND — ' + esc(ident.detail))
+    : 'Identität ungeprüft');
   originBits.push(anker
     ? (anker.status === 'ok'
         ? 'Zeitanker ' + esc(anker.gen_time || 'gesetzt') + ' (' + esc(anker.tsa || '—') + ')'

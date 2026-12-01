@@ -7,7 +7,15 @@ Aufruf:
     python verify_evidence.py datei.md --json
     python verify_evidence.py alt.md --legacy          # nur Integrität, keine Herkunft
     python verify_evidence.py datei.md --key-id abeb66df49b49825
+    python verify_evidence.py datei.md --pin-file data/evidence_key_id.pin
+    python verify_evidence.py datei.md --no-pin            # Pin-Datei bewusst ignorieren
     python verify_evidence.py datei.md --tsa-ca freetsa-cacert.pem
+
+Der erwartete `key_id` kommt aus `--key-id`, sonst aus `--pin-file`, sonst aus
+`data/evidence_key_id.pin`. Ist einer hinterlegt und die Signatur stammt von
+einem anderen Schlüssel, ist das ein eigener Befund (`identitaet`) mit beiden
+Werten und Exit 1. Ohne Pin steht ausdrücklich da, dass Unversehrtheit belegt
+ist, Urheberschaft nicht.
 
 Geprüft wird:
 
@@ -29,6 +37,17 @@ Das Skript liest nur. Es braucht kein laufendes Isaac, keine Datenbank und
 keinen Netzzugang — Blatt, Manifest und `openssl` genügen. Ob der signierende
 Schlüssel dem richtigen Besitzer gehört, kann nur ein gepinnter `--key-id`
 zeigen; ohne Pin belegt die Signatur die Unversehrtheit, nicht die Identität.
+
+Schlüssel sichern und wiederherstellen (ohne Dashboard, ohne Server):
+
+    python evidence_signing.py status
+    python evidence_signing.py backup            # zweiter Ort, Hash-Manifest
+    python evidence_signing.py verify-backup     # Hashes + Private→Public prüfen
+    python evidence_signing.py restore           # byte-gleich zurück in data/
+
+Geht der Schlüssel verloren und es gibt kein Backup, entsteht beim nächsten
+Export eine **neue Identität**: alte Belege bleiben mit ihrem alten `key_id`
+gültig, aber jeder Pin auf den alten Schlüssel muss bewusst aktualisiert werden.
 """
 from __future__ import annotations
 
@@ -37,6 +56,7 @@ import json
 import sys
 from pathlib import Path
 
+from evidence_signing import pin_path, read_pin
 from monitor_evidence import verify_pair
 
 WANTED = ("task_laeufe", "laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")
@@ -56,6 +76,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="nur Integrität prüfen (Belege vor Zyklus 11, ohne Signatur/Anker)")
     parser.add_argument("--tsa-ca", help="TSA-CA-Zertifikat (PEM) zum Pinnen statt des eingebetteten")
     parser.add_argument("--key-id", help="erwartete Ed25519-Schlüssel-ID (16 Hex) zum Pinnen")
+    parser.add_argument("--pin-file", help="Datei mit dem erwarteten key_id "
+                                          "(Standard: data/evidence_key_id.pin, falls vorhanden)")
+    parser.add_argument("--no-pin", action="store_true",
+                        help="Pin-Datei bewusst nicht verwenden (nur Unversehrtheit prüfen)")
     args = parser.parse_args(argv)
 
     md_path = Path(args.blatt)
@@ -79,8 +103,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FEHLER  Manifest nicht lesbar: {exc}", file=sys.stderr)
         return 2
 
+    pin = args.key_id
+    pin_quelle = "--key-id" if pin else ""
+    if not pin and not args.no_pin:
+        pin = read_pin(args.pin_file)
+        if pin:
+            pin_quelle = f"Pin {args.pin_file or pin_path()}"
+
     result = verify_pair(markdown, manifest, pruefe_herkunft=not args.legacy,
-                         tsa_ca=args.tsa_ca, pinned_key_id=args.key_id)
+                         tsa_ca=args.tsa_ca, pinned_key_id=pin,
+                         use_pin=not args.no_pin)
 
     if args.json:
         print(json.dumps({
@@ -93,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             "numbers": result.get("numbers"),
             "checks": result.get("checks"),
             "herkunft": result.get("herkunft"),
+            "erwarteter_key_id": pin or None,
         }, ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 1
 
@@ -119,11 +152,22 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(herkunft, dict):
         sig = herkunft.get("signatur") or {}
         anker = herkunft.get("zeitanker") or {}
+        ident = herkunft.get("identitaet") or {}
         print(f"Herkunft: Signatur {'gültig' if sig.get('ok') else 'UNGEKLÄRT'} · "
               f"Schlüssel {sig.get('key_id') or '—'}"
               f"{' (gepinnt)' if sig.get('gepinnt') else ' (ungepinnt — Identität nicht belegt)'}")
         print(f"          Zeitanker {'gesetzt' if anker.get('ok') else 'FEHLT'} · "
               f"{anker.get('detail') or '—'}")
+        if ident.get("gepinnt"):
+            if ident.get("wechsel"):
+                print(f"!! IDENTITÄT ABWEICHEND  erwartet {ident.get('erwartet')} · "
+                      f"gefunden {ident.get('gefunden') or '—'}")
+            else:
+                print(f"Identität: Schlüssel {ident.get('gefunden')} — erwartet "
+                      f"{ident.get('erwartet')} ({pin_quelle or 'Pin'})")
+        else:
+            print("Identität: ungepinnt — Unversehrtheit belegt, Urheberschaft nicht. "
+                  "Pin: --key-id, --pin-file oder data/evidence_key_id.pin")
     elif args.legacy:
         print("Herkunft: nicht geprüft (--legacy) — Signatur und Zeitanker bleiben offen.")
 
@@ -136,7 +180,14 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = [c["check"] for c in result["checks"] if not c["ok"]]
     print(f"\nERGEBNIS  Abweichung: {', '.join(failed)}.")
-    print("Die Datei oder das Manifest wurde verändert — oder beides gehört nicht zusammen.")
+    ident = (result.get("herkunft") or {}).get("identitaet") or {}
+    if ident.get("wechsel"):
+        print(f"ACHTUNG   Die Signatur stammt von einem anderen Schlüssel als erwartet: "
+              f"erwartet {ident.get('erwartet')} · gefunden {ident.get('gefunden')}.")
+        print("          Der Beleg ist unversehrt, aber nicht von der gepinnten Identität — "
+              "nicht weiterreichen, bevor der Wechsel erklärt ist.")
+    else:
+        print("Die Datei oder das Manifest wurde verändert — oder beides gehört nicht zusammen.")
     return 1
 
 
