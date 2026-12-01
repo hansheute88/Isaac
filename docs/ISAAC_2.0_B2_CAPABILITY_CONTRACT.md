@@ -20,7 +20,9 @@ Canonical values are `read`, `write`, and `execute`.
 
 ## Decision semantics
 
-- Explicit policy grants are deterministic.
+- Explicit policy grants are deterministic. Only the boolean `True` grants a capability,
+  both in memory (including SDK policies) and after loading JSON state. Truthy strings,
+  numbers and containers are denied; decisions always contain a boolean `allowed`.
 - Missing policy means implicit deny.
 - Decisions carry resource, capability, principal, reason, task ID, policy source, and policy version.
 - Every evaluated request is emitted through `AuditLog.capability`.
@@ -37,7 +39,9 @@ Tasks without `required_capabilities` preserve the existing execution path.
 Explicit policies are stored in `data/rwx_policies.json` (`RWXRegistry.set_policy` writes,
 `build_persistent_registry` loads at executor construction). The loader is fail-safe and never
 widens rights: only an explicit JSON `true` counts as a grant, missing or corrupt files yield no
-policies (implicit deny), invalid entries are skipped, and every load emits an audit event
+policies (implicit deny), invalid entries are skipped,
+resource keys retain their exact identity across reloads, non-finite policy versions use the
+existing version-1 fallback, and every load emits an audit event
 (`Capability` / `rwx_policies_loaded`). Without the file the registry behaves exactly as before.
 
 ## Kernel integration (live path)
@@ -63,6 +67,34 @@ an explicit `execute` policy for that resource is registered through
 installs keep the advisory path. It is an additional gate only: `tool_policy`, `privilege.py`,
 `security_policy.py` and `constitution.py` stay authoritative, and `ISAAC_RWX_ADVISORY=0` only
 disables the advisory mode, not enforcement.
+
+### Live-Beleg (außerhalb der Unit-Tests)
+
+`scripts/rwx_enforcement_live_check.py` fährt den echten Tool-Loop
+(`Executor._maybe_use_tool` → `select_live_tool_for_task` → `_check_tool_execution_capability` →
+`run_selected_tool`) mit einem echten Registry-Kandidaten (`live_http_probe`, `kind=api`) gegen
+einen lokalen HTTP-Server. Der Lauf setzt `ISAAC_RWX_ENFORCE=1` und legt `ISAAC_DATA_DIR` sowie
+`ISAAC_30DAY_EVIDENCE_DIR` in ein temporäres Verzeichnis; `data/` und Defaults bleiben unberührt.
+Exit-Code 0 nur, wenn alle Erwartungen halten.
+
+Messung (`.venv/bin/python scripts/rwx_enforcement_live_check.py`, Exit-Code 0, 13/13 Checks):
+
+| Szenario | execute-Grant | `tool_policy` | Auswahl | R/W/X-Entscheidung | HTTP-Treffer | Runtime-Evidenz |
+|---|---|---|---|---|---|---|
+| A | keiner | default | `live_http_probe` | `allowed=false`, `policy_source=implicit-deny`, `mode=enforced` | 0 | `allowed=false`, `invoked=false` |
+| B | `execute=true` | default | `live_http_probe` | `allowed=true`, `policy_source=live-check`, `mode=enforced` | 1 | `allowed=true`, `invoked=true`, `ok=true` |
+| C | `execute=true` (aus `rwx_policies.json` geladen) | `allow_tools=False` | keine (Eligibility blockiert) | kein Trace-Eintrag | 0 | keine |
+
+Die Decision-Trace-Spur zeigt die Reihenfolge: A endet mit
+`governance:tool_execution_capability` gefolgt von `execution:execution_failed`, B mit
+derselben Governance-Entscheidung gefolgt von `execution:execution_succeeded`. In C endet die
+Spur nach `eligibility:evaluated`; die R/W/X-Prüfung wird nicht mehr erreicht. Der Grant ist
+dort nachweislich vorhanden (die von Disk geladene Policy liefert `allowed=True`), aber
+`tool_policy` behält Vorrang — ein R/W/X-Grant weitet keinen `tool_policy`-Deny aus.
+
+Grenzen des Belegs: ein Prozess, ein lokaler Kandidat, kein Provider-/LLM-Pfad (der Loop wird
+direkt aufgerufen), kein Ersatz für den CI-Test in `tests_isaac20_capabilities.py`. Gemessen am
+30.11.2026 auf dem Branch `fix/kernel-rwx-contract-and-guardrail-recovery`.
 
 ## Safety invariant
 

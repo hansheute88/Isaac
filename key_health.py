@@ -37,6 +37,7 @@ UNAUTHORIZED = "unauthorized"
 BLOCKED = "blocked"
 UNREACHABLE = "unreachable"
 ERROR = "error"
+MODEL_MISSING = "model_missing"
 FORMAT_OK = "format_ok"
 
 
@@ -67,21 +68,28 @@ class Probe:
     url: str
     headers: Callable[[str], dict[str, str]]
     label: str = ""
+    # Env var(s) holding the configured model; empty = no model check.
+    model_env: tuple[str, ...] = ()
+    # Set when the key probe is not the model-list endpoint (OpenRouter).
+    model_url: str = ""
 
 
 PROBES: tuple[Probe, ...] = (
     Probe("openrouter", ("OPENROUTER_API_KEY", "OPENROUTER_API_KEY_ALT"),
-          "https://openrouter.ai/api/v1/key", _bearer, "OpenRouter"),
+          "https://openrouter.ai/api/v1/key", _bearer, "OpenRouter",
+          ("OPENROUTER_MODEL",), "https://openrouter.ai/api/v1/models"),
     Probe("groq", ("GROQ_API_KEY",),
-          "https://api.groq.com/openai/v1/models", _bearer, "Groq"),
+          "https://api.groq.com/openai/v1/models", _bearer, "Groq", ("GROQ_MODEL",)),
     Probe("gemini", ("GOOGLE_API_KEY", "GEMINI_API_KEY"),
-          "https://generativelanguage.googleapis.com/v1beta/models", _goog, "Gemini"),
+          "https://generativelanguage.googleapis.com/v1beta/models", _goog, "Gemini",
+          ("GEMINI_MODEL",)),
     Probe("openai", ("OPENAI_API_KEY", "OPENAI_API_KEY_SVCACCT"),
-          "https://api.openai.com/v1/models", _bearer, "OpenAI"),
+          "https://api.openai.com/v1/models", _bearer, "OpenAI", ("OPENAI_MODEL",)),
     Probe("anthropic", ("ANTHROPIC_API_KEY",),
-          "https://api.anthropic.com/v1/models", _anthropic, "Anthropic"),
+          "https://api.anthropic.com/v1/models", _anthropic, "Anthropic",
+          ("ANTHROPIC_MODEL",)),
     Probe("xai", ("XAI_API_KEY",),
-          "https://api.x.ai/v1/models", _bearer, "xAI"),
+          "https://api.x.ai/v1/models", _bearer, "xAI", ("XAI_MODEL",)),
     Probe("github", ("GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN_GLINKASTEFFEN075_BIT"),
           "https://api.github.com/user", _github, "GitHub"),
     Probe("render", ("RENDER_API_KEY",),
@@ -114,12 +122,30 @@ def _first_env(keys: tuple[str, ...]) -> tuple[Optional[str], str]:
     return None, ""
 
 
-def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, str, Optional[str]]:
-    """Single GET. Returns (status, body_snippet, error_text)."""
+class _NoProbeRedirects(urllib.request.HTTPRedirectHandler):
+    """Probe only the configured endpoint; never forward its credentials."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _http_get(
+    url: str,
+    headers: dict[str, str],
+    timeout: float,
+    *,
+    max_bytes: int = 400,
+) -> tuple[int, str, Optional[str]]:
+    """Single GET. Returns (status, body, error_text).
+
+    ``max_bytes`` is small for pure reachability probes and larger when the
+    response is parsed for the configured model.
+    """
     request = urllib.request.Request(url, headers={**headers, "User-Agent": USER_AGENT})
+    opener = urllib.request.build_opener(_NoProbeRedirects())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read(400).decode("utf-8", "replace")
+        with opener.open(request, timeout=timeout) as response:
+            body = response.read(max_bytes).decode("utf-8", "replace")
             return int(getattr(response, "status", 200) or 200), body, None
     except urllib.error.HTTPError as exc:
         try:
@@ -129,6 +155,39 @@ def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, s
         return int(exc.code or 0), body, None
     except Exception as exc:
         return 0, "", f"{type(exc).__name__}: {exc}"[:160]
+
+
+def _extract_model_ids(provider: str, body: str) -> list[str]:
+    """Model ids from an OpenAI-style ``data`` list or Gemini ``models`` list."""
+    try:
+        payload = json.loads(body or "")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("models") if provider == "gemini" else payload.get("data")
+    if not isinstance(rows, list):
+        return []
+    ids: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw = row.get("id") or row.get("name") or ""
+        if not isinstance(raw, str):
+            continue
+        model_id = raw.strip()
+        if model_id.startswith("models/"):
+            model_id = model_id.split("/", 1)[1]
+        if model_id and model_id not in ids:
+            ids.append(model_id)
+    return ids
+
+
+def _model_present(model: str, model_ids: list[str]) -> bool:
+    want = (model or "").strip().lower()
+    if want.startswith("models/"):
+        want = want.split("/", 1)[1]
+    return any(candidate.strip().lower() == want for candidate in model_ids)
 
 
 def _classify(status: int, body: str) -> tuple[str, str]:
@@ -161,13 +220,41 @@ def probe_provider(probe: Probe, *, timeout: float = DEFAULT_TIMEOUT_S) -> dict[
             "hint": "",
             "ms": 0,
         }
+    model_env, model = _first_env(probe.model_env) if probe.model_env else (None, "")
     started = time.monotonic()
-    status, body, error = _http_get(probe.url, probe.headers(value), timeout)
-    ms = round((time.monotonic() - started) * 1000, 1)
+    # A model-list response can be large; the 400-byte default is only enough
+    # for reachability. Read fully when this request also carries the list.
+    read_limit = 4_000_000 if model and not probe.model_url else 400
+    status, body, error = _http_get(
+        probe.url, probe.headers(value), timeout, max_bytes=read_limit
+    )
     if error:
         verdict, detail = UNREACHABLE, error
     else:
         verdict, detail = _classify(status, body)
+    if verdict == OK and model:
+        model_body = body
+        if probe.model_url and probe.model_url != probe.url:
+            m_status, m_body, m_error = _http_get(
+                probe.model_url, probe.headers(value), timeout, max_bytes=4_000_000
+            )
+            if m_error:
+                detail = "key accepted; model list unreachable"
+            elif m_status not in (200, 201):
+                detail = f"key accepted; model list HTTP {m_status}"
+            else:
+                model_body = m_body
+        model_ids = _extract_model_ids(probe.provider, model_body)
+        if not model_ids:
+            detail = "key accepted; model list empty/unparseable"
+        elif not _model_present(model, model_ids):
+            verdict = MODEL_MISSING
+            detail = (
+                f"configured {model_env}='{model}' not in {len(model_ids)} models"
+            )
+        else:
+            detail = f"key accepted; model '{model}' present"
+    ms = round((time.monotonic() - started) * 1000, 1)
     return {
         "provider": name,
         "env_key": env_key,
@@ -264,7 +351,7 @@ def run_key_health(*, timeout: Optional[float] = None) -> dict[str, Any]:
     for name, env_keys, rule in FORMAT_ONLY:
         rows.append(_format_only(name, env_keys, rule))
 
-    bad = [r for r in rows if r["status"] in {UNAUTHORIZED, ERROR, UNREACHABLE}]
+    bad = [r for r in rows if r["status"] in {UNAUTHORIZED, ERROR, UNREACHABLE, MODEL_MISSING}]
     blocked = [r for r in rows if r["status"] == BLOCKED]
     present = [r for r in rows if r["status"] != MISSING]
     return {
@@ -304,7 +391,7 @@ def format_table(report: dict[str, Any]) -> str:
         http_status = row.get("http_status")
         lines.append(
             f"{str(row.get('provider')):<12} {str(row.get('status')):<12} "
-            f"{str(http_status or '-'):<5} {row.get('detail', '')[:40]}"
+            f"{str(http_status or '-'):<5} {row.get('detail', '')[:72]}"
         )
     lines.append("-" * 68)
     lines.append(

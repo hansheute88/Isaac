@@ -88,6 +88,8 @@ class RetrievalContext:
     active_goals: list[dict] = field(default_factory=list)
     # DIVA runtime modulator snapshot
     modulator_state: dict[str, float] = field(default_factory=dict)
+    # Declarative skill hints (metadata only; skills never grant permission)
+    skill_context: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -105,6 +107,7 @@ class RetrievalContext:
             "relevant_procedures": self.relevant_procedures,
             "active_goals": self.active_goals,
             "modulator_state": self.modulator_state,
+            "skill_context": self.skill_context,
         }
 
 
@@ -1098,7 +1101,15 @@ class Memory:
 
         active_goals = self._active_goals_for_retrieval(limit=5)
 
-        return RetrievalContext(
+        skill_context = ""
+        try:
+            from skills import build_skill_context
+
+            skill_context = build_skill_context(user_input, intent=intent, limit=2)
+        except Exception:
+            skill_context = ""
+
+        context = RetrievalContext(
             query=query,
             active_directives=active_directives,
             relevant_facts=relevant_facts[:6],
@@ -1113,7 +1124,20 @@ class Memory:
             relevant_procedures=relevant_procedures[:3],
             active_goals=active_goals,
             modulator_state=mod_state,
+            skill_context=skill_context,
         )
+        try:
+            from memory_usage import record_retrieval
+
+            record_retrieval(
+                context,
+                user_input=user_input,
+                intent=intent,
+                interaction_class=interaction_class,
+            )
+        except Exception:
+            pass
+        return context
 
     def _active_goals_for_retrieval(self, *, limit: int = 5) -> list[dict]:
         """Short active Owner-Goal surface for retrieval (fail-soft).
@@ -1251,6 +1275,9 @@ class Memory:
             sections.append("[open_questions]")
             for q in data["open_questions"]:
                 sections.append(f"  - {q}")
+        if data.get("skill_context"):
+            # Compact skill hints; bodies are read on demand (skills.py).
+            sections.append(str(data["skill_context"]))
         if data.get("relevant_procedures"):
             sections.append("[relevant_procedures]")
             for proc in data["relevant_procedures"]:

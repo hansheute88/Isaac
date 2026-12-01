@@ -322,6 +322,63 @@ def _provider_defaults_from_env() -> dict[str, ProviderConfig]:
             tpm=20_000,
             timeout=90,
         ),
+        # ── Additional OpenAI-compatible providers (key-gated) ───────────
+        "cerebras": ProviderConfig(
+            provider_id="cerebras",
+            display_name="Cerebras",
+            provider_type="openai_compat",
+            api_key=os.getenv("CEREBRAS_API_KEY", ""),
+            base_url=os.getenv(
+                "CEREBRAS_BASE_URL",
+                "https://api.cerebras.ai/v1/chat/completions",
+            ),
+            model=os.getenv("CEREBRAS_MODEL", "llama3.1-8b"),
+            rpm=30,
+            tpm=60_000,
+            timeout=60,
+        ),
+        "deepseek": ProviderConfig(
+            provider_id="deepseek",
+            display_name="DeepSeek",
+            provider_type="openai_compat",
+            api_key=os.getenv("DEEPSEEK_API_KEY", ""),
+            base_url=os.getenv(
+                "DEEPSEEK_BASE_URL",
+                "https://api.deepseek.com/v1/chat/completions",
+            ),
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+            rpm=30,
+            tpm=100_000,
+            timeout=90,
+        ),
+        "xai": ProviderConfig(
+            provider_id="xai",
+            display_name="xAI (Grok)",
+            provider_type="openai_compat",
+            api_key=os.getenv("XAI_API_KEY", ""),
+            base_url=os.getenv(
+                "XAI_BASE_URL",
+                "https://api.x.ai/v1/chat/completions",
+            ),
+            model=os.getenv("XAI_MODEL", "grok-3-mini"),
+            rpm=30,
+            tpm=60_000,
+            timeout=90,
+        ),
+        "nvidia": ProviderConfig(
+            provider_id="nvidia",
+            display_name="NVIDIA NIM",
+            provider_type="openai_compat",
+            api_key=os.getenv("NVIDIA_API_KEY", ""),
+            base_url=os.getenv(
+                "NVIDIA_BASE_URL",
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+            ),
+            model=os.getenv("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct"),
+            rpm=20,
+            tpm=40_000,
+            timeout=90,
+        ),
     }
 
 
@@ -542,6 +599,8 @@ class IsaacConfig:
             "together",
             "perplexity",
             "mistral",
+            "cerebras",  # free tier with daily quota
+            "nvidia",  # NIM free credits
         }
         return [p.provider_id for p in self.providers.values() if p.provider_id in free and p.available]
 

@@ -1,0 +1,25 @@
+{
+  "generated_at": "2026-11-30T22:08:56.862454+00:00",
+  "count": 2,
+  "items": [
+    {
+      "source": "arxiv",
+      "id": "2611.36401v1",
+      "title": "Ask, Forget, Repair: What Provenance-Gated Agent Memory Costs Across Six Language Models",
+      "url": "http://arxiv.org/abs/2611.36401v1",
+      "published": "2026-11-26",
+      "summary": "An agent with long-term memory can be poisoned in one session and exploited in a later one. A common defense is to record where each memory came from and to stop untrusted memories from driving consequential actions. Prior work shows that such defenses block attacks; much less is known about what they cost, or how much",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2611.37276v1",
+      "title": "Antenna Design at a Turning Point - Giving general-purpose AI agents the freedom to choose their tools",
+      "url": "http://arxiv.org/abs/2611.37276v1",
+      "published": "2026-11-27",
+      "summary": "For decades, antenna design has asked how to arrive at a suitable structure: start from a known topology and tune or modify it, guided by experience and analysis, or let an algorithm, from evolutionary search to topology optimization, generate the structure. In November 2026, a further question arises: who chooses this",
+      "meta": {}
+    }
+  ],
+  "source_errors": []
+}

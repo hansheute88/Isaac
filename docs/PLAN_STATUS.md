@@ -105,7 +105,16 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   Konfiguration (`base_url` + `api_key` aus `config.get_config().providers` über
   `key_health.probe_url`), nicht die Modell-Qualität. Ist die Konfiguration nicht eindeutig
   auflösbar, bleibt die Quarantäne bestehen. Quarantäne-Feldänderungen und Persistenz laufen
-  unter einem Lock.
+  unter einem Lock. Jede Quarantäne besitzt eine persistierte Generation; die Recovery
+  merkt sie sich vor der Probe. Die Freigabe vergleicht unter demselben Lock diese
+  Generation. Eine während der Probe erneuerte Quarantäne bleibt bestehen, auch wenn
+  beide Fehler dieselbe oder keine Event-ID haben; das Recovery-Ergebnis ist dann
+  `FAILED` mit `quarantine_changed_during_verification`.
+- **Recovery-Verifikation verlangt einen booleschen Wert:** Nur `True` erlaubt die
+  Freigabe. Strings wie `"false"`, Zahlen und ungeprüfte Ergebnisobjekte führen zu
+  `FAILED` mit `invalid_verification_result`; Audit und Quarantäne verwenden dieselbe
+  Entscheidung. Dies prüft das Ergebnisformat, nicht die Qualität oder Vollständigkeit
+  der zugrunde liegenden Probe.
 - **R/W/X-Policies sind persistiert (A1).** Explizite Grants liegen in `data/rwx_policies.json`
   und werden beim Executor-Start geladen (Audit: `rwx_policies_loaded`). Nur JSON-`true` zählt
   als Erteilung; fehlende oder defekte Dateien bedeuten implicit deny und weiten nichts aus.
@@ -123,6 +132,31 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   standardmäßig beratend; `ISAAC_RWX_ENFORCE=1` erzwingt dort den kanonischen Implicit-Deny
   am Tool-Boundary (Policy nötig, sonst Block). Auch dann gilt: R/W/X ist eine zusätzliche
   Schranke, `tool_policy` und die übrigen Autoritäten bleiben unverändert.
+
+### Recovery-Proben
+
+Die Erreichbarkeitsprobe folgt keinen HTTP-Weiterleitungen. Damit gelangen die
+Provider-Zugangsdaten nicht an ein Redirect-Ziel; ein 3xx-Ergebnis ist kein
+Erreichbarkeitsnachweis für die Freigabe. Lokale OpenAI-kompatible Provider können
+gemäß `config.allows_missing_api_key` ohne Auth-Header geprüft werden. Externe
+Provider mit erforderlichem, fehlendem Schlüssel bleiben gesperrt.
+
+### Zielabschluss und Lernnachweise
+
+Der Goal-Pfad verlangt erfolgreichen Taskstatus, Score-Schwelle und einen zulässigen
+Arbeitsmodus. Plan-/Inquiry-Antworten und Kriterien-Schlüsselwörter schließen keine Arbeit ab.
+Der Parent wird nur automatisch erledigt, wenn alle Subgoals erledigt sind; pausierte oder
+fehlgeschlagene Schritte müssen ausdrücklich aufgelöst werden. Unbekannte/inaktive Ziele
+und fremde Subgoal-IDs werden vor Memory-/Inquiry-Schreibzugriffen abgewiesen.
+
+Die formale Lernprüfung verwirft nicht prüfbare oder teilweise fehlende Task-Referenzen.
+Wenn eine DecisionTrace verlangt wird, muss sie typisiert und nicht leer sein.
+Fehlversuche dürfen als Lernevidenz dienen; die Referenzprüfung ersetzt weder Replay-
+und Regressionstests noch den Nachweis einer messbar besseren Folgeentscheidung.
+Der Goal-Score ist weiterhin kein unabhängiger Nachweis realer Erfolgskriterien.
+
+Regressionen: `tests_goal_completion` und `tests_prove_the_kernel`; beide werden zusätzlich
+zur bestehenden Kernsuite durch den Python-Workflow ausgeführt.
 
 ## 8. Wie das geprüft wird
 

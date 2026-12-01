@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -204,6 +206,134 @@ class TestKeyHealth(unittest.TestCase):
         self.assertGreaterEqual(report["checked"], len(key_health.PROBES))
         self.assertIn("providers", report)
         self.assertTrue(key_health.format_table(report).startswith("Isaac Key-Health"))
+
+
+class TestKeyHealthModelCheck(unittest.TestCase):
+    def _probe(self, *, model_env=("ISAAC_TEST_MODEL",), model_url=""):
+        return key_health.Probe(
+            "unit",
+            ("ISAAC_TEST_KEY",),
+            "https://example.invalid/models",
+            key_health._bearer,
+            "Unit",
+            model_env,
+            model_url,
+        )
+
+    def test_configured_model_missing_is_reported(self):
+        body = json.dumps({"data": [{"id": "model-a"}, {"id": "model-b"}]})
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "llama-3.1-8b-instant"},
+            clear=False,
+        ):
+            with patch.object(key_health, "_http_get", return_value=(200, body, None)):
+                row = key_health.probe_provider(self._probe())
+        self.assertEqual(row["status"], key_health.MODEL_MISSING)
+        self.assertIn("llama-3.1-8b-instant", row["detail"])
+        self.assertNotIn("unit-secret-value", json.dumps(row))
+
+    def test_configured_model_present_stays_ok(self):
+        body = json.dumps({"data": [{"id": "model-a"}, {"id": "model-b"}]})
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "model-a"},
+            clear=False,
+        ):
+            with patch.object(key_health, "_http_get", return_value=(200, body, None)):
+                row = key_health.probe_provider(self._probe())
+        self.assertEqual(row["status"], key_health.OK)
+        self.assertIn("present", row["detail"])
+
+    def test_separate_model_url_is_fetched(self):
+        body = json.dumps({"data": [{"id": "model-a"}]})
+        probe = self._probe(model_url="https://example.invalid/models-list")
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "model-a"},
+            clear=False,
+        ):
+            with patch.object(
+                key_health,
+                "_http_get",
+                side_effect=[(200, "{}", None), (200, body, None)],
+            ) as http_get:
+                row = key_health.probe_provider(probe)
+        self.assertEqual(http_get.call_count, 2)
+        self.assertEqual(row["status"], key_health.OK)
+
+    def test_model_missing_counts_as_failed_report(self):
+        body = json.dumps({"data": [{"id": "model-a"}]})
+        probe = self._probe()
+        with patch.dict(
+            os.environ,
+            {"ISAAC_TEST_KEY": "unit-secret-value", "ISAAC_TEST_MODEL": "dead-model"},
+            clear=False,
+        ):
+            with patch.object(key_health, "PROBES", (probe,)), patch.object(
+                key_health, "_http_get", return_value=(200, body, None)
+            ):
+                report = key_health.run_key_health(timeout=1)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["providers"][0]["status"], key_health.MODEL_MISSING)
+
+
+class TestProbeRedirectIsolation(unittest.TestCase):
+    def _server(self, handler):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2.0)
+        self.addCleanup(server.shutdown)
+        return "http://127.0.0.1:" + str(server.server_port)
+
+    def test_bug_probe_does_not_forward_credentials_on_redirect(self):
+        received = []
+
+        class Sink(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append(dict(self.headers))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        target = self._server(Sink)
+
+        class Redirect(BaseHTTPRequestHandler):
+            status_code = 302
+
+            def do_GET(self):
+                self.send_response(self.status_code)
+                self.send_header("Location", target + "/models")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        source = self._server(Redirect)
+        headers = {
+            "Authorization": "Bearer test-only",
+            "x-api-key": "test-only",
+            "x-goog-api-key": "test-only",
+        }
+        for status_code in (301, 302, 303, 307, 308):
+            with self.subTest(status=status_code):
+                Redirect.status_code = status_code
+                status, _, error = key_health._http_get(source + "/models", headers, 2.0)
+                self.assertEqual(status, status_code)
+                self.assertIsNone(error)
+                self.assertEqual(received, [])
+
+        # Direct, configured endpoints remain reachable.
+        status, _, error = key_health._http_get(target + "/models", headers, 2.0)
+        self.assertEqual(status, 200)
+        self.assertIsNone(error)
+        self.assertEqual(len(received), 1)
 
 
 if __name__ == "__main__":

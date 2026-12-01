@@ -20,6 +20,24 @@ Siehe auch: `docs/OPEN_SOURCE_PATTERNS.md`, `docs/LOCAL_LLM.md`, `docs/OPEN_INTE
 | [Agent_Memory_Techniques](https://github.com/NirDiamant/Agent_Memory_Techniques) | Lern-Notebooks | lesen, nicht installieren |
 | [DSPy](https://github.com/stanfordnlp/dspy) | Declarative Prompt Optimization | **Muster nativ**: Eval-driven Prompt-Refinement in `learning_engine` & `runtime_settings.json` |
 
+### Scan 2026-11-30 (Memory-/Skill-Infrastruktur)
+
+| Projekt | Rolle | Isaac-Status |
+|---------|-------|--------------|
+| [OpenViking](https://github.com/volcengine/OpenViking) | Kontext-Dateisystem für Memory + Skills | Muster notiert (scoped retrieval) |
+| [ECC](https://github.com/affaan-m/ECC) | Agent-Harness: Skills/Instincts/Memory/Security | nur Ideen, kein Harness |
+| [memorix](https://github.com/AVIDS2/memorix) | Cross-Agent-Memory via MCP | Muster: bounded Workset |
+| [MLPal Memory](https://github.com/mlpal-ai/mlpal-memory) | bi-temporale, belegte Fakten | Follow-up `as_of` |
+| [agent-memory-lab/agent-memory](https://github.com/agent-memory-lab/agent-memory) | evidenzbasierte Fakten, zero-dep Kern | bestätigt Provenienz-Richtung |
+| [AgentMemory](https://github.com/AndrewMoryakov/AgentMemory) | Operation-Registry → CLI/HTTP/MCP | Muster notiert |
+| [mcp-engram-memory](https://github.com/wyckit/mcp-engram-memory) | Tool-Profile, lokale kognitive Memory | Muster: Tool-Profile |
+| [MemoryOS](https://github.com/BAI-LAB/MemoryOS) | hierarchische Memory-Verwaltung | **nicht übernehmen** (zweiter Stack) |
+| [mnemos](https://github.com/ncz-os/mnemos) · [MemMachine](https://github.com/MemMachine/MemMachine) | Memory-OS/Runtime | **nicht übernehmen** (Runtime-Ersatz) |
+| [ai-memory](https://github.com/akitaonrails/ai-memory) | git-backierte Markdown-Wiki | **nicht übernehmen** |
+
+Details und Papers: `docs/INFRASTRUCTURE_2026-11-30.md`.
+Deklarative Skills: `docs/SKILLS.md`. 30-min-Kadenz: `docs/RESEARCH_WATCH.md`.
+
 ## Tier B — Goal-Autonomie (Muster — S0–S4 umgesetzt)
 
 | Projekt | Übernommenes Muster |
