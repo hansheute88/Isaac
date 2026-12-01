@@ -155,6 +155,44 @@ class TestIsaac20CapabilityEnforcementOptIn(unittest.TestCase):
 
 
 class TestIsaac20Capabilities(unittest.TestCase):
+    def test_bug_only_boolean_true_grants_each_runtime_capability(self):
+        for cap in Capability:
+            for value in ("false", "true", 1, 0, None, [], ["grant"], {"allowed": False}):
+                with self.subTest(capability=cap.value, value=value):
+                    registry = RWXRegistry()
+                    registry.set_policy(
+                        RWXPolicy("tool:probe", **{cap.value: value}, source="test")
+                    )
+                    decision = registry.evaluate(
+                        CapabilityRequest("tool:probe", cap)
+                    )
+                    self.assertIs(decision.allowed, False)
+                    self.assertIs(decision.as_dict()["allowed"], False)
+
+    def test_bug_truthy_execute_policy_cannot_pass_tool_boundary(self):
+        from executor import Executor, Task, TaskType
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = RWXRegistry()
+        executor.set_capability_policy(
+            RWXPolicy("tool:web_search", execute="false", source="test")
+        )
+        task = Task(
+            id="rwx-malformed-grant",
+            typ=TaskType.RESEARCH,
+            prompt="Suche Informationen",
+            beschreibung="Ungültiger Grant",
+            required_capabilities=["execute:tool:web_search"],
+        )
+        with patch.dict(os.environ, {"ISAAC_RWX_ENFORCE": "1"}):
+            block = executor._check_tool_execution_capability(
+                task, {"identifier": "web_search"}
+            )
+        self.assertIn("R/W/X blockiert", block)
+        decision = task.decision_trace.entries[-1].data
+        self.assertIs(decision["allowed"], False)
+        self.assertEqual(decision["mode"], "enforced")
+
     def test_default_is_implicit_deny(self):
         decision = RWXRegistry().evaluate(
             CapabilityRequest("filesystem:/workspace", Capability.WRITE)
@@ -406,6 +444,18 @@ class TestRwxPolicyPersistence(unittest.TestCase):
                 CapabilityRequest("tool:not-granted", Capability.EXECUTE)
             ).allowed
         )
+
+    def test_bug_runtime_and_reloaded_policy_agree_on_invalid_grants(self):
+        for value in ("false", "true", 1, {"allowed": False}):
+            with self.subTest(value=value):
+                registry = RWXRegistry(path=self.path)
+                registry.set_policy(
+                    RWXPolicy("tool:web_search", execute=value, source="test")
+                )
+                restored = build_persistent_registry(self.path)
+                request = CapabilityRequest("tool:web_search", Capability.EXECUTE)
+                self.assertIs(registry.evaluate(request).allowed, False)
+                self.assertIs(restored.evaluate(request).allowed, False)
 
     def test_corrupt_state_file_starts_with_implicit_deny(self):
         self.path.write_text("{kaputt", encoding="utf-8")

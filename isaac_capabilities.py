@@ -41,11 +41,12 @@ class RWXPolicy:
 
     def allows(self, capability: Capability | str) -> bool:
         cap = Capability(capability)
+        # Match the persistence contract: truthy strings/numbers are not grants.
         return {
             Capability.READ: self.read,
             Capability.WRITE: self.write,
             Capability.EXECUTE: self.execute,
-        }[cap]
+        }[cap] is True
 
     def as_dict(self) -> dict[str, Any]:
         return {

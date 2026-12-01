@@ -77,6 +77,10 @@ def verification_result(
     verified: bool,
     reason: str = "",
 ) -> GuardrailDecision:
+    # A probe payload (e.g. {"ok": False}) or "false" is not a positive verdict.
+    if not isinstance(verified, bool):
+        reason = "invalid_verification_result"
+    verified = verified is True
     return GuardrailDecision(
         GuardrailState.VERIFIED if verified else GuardrailState.FAILED,
         InterventionType.VERIFY,
@@ -146,6 +150,8 @@ class GuardrailController:
             intervention_event_id=intervention_event_id,
             verified=verified, reason=reason,
         )
+        # Use the validated verdict for both audit evidence and release.
+        verified = decision.state is GuardrailState.VERIFIED
         resource = f"provider:{provider}"
         self._states[resource] = decision.state
 
@@ -182,7 +188,7 @@ class GuardrailController:
         """Execute one explicit recovery action and one controlled verification probe.
 
         Recovery itself never restores provider availability. The provider is
-        released only when the probe returns a truthy result. Exceptions or a
+        released only when the probe returns the boolean True. Exceptions or a
         failed probe leave an existing quarantine in force and produce an
         explicit FAILED state.
         """
@@ -211,12 +217,12 @@ class GuardrailController:
             )
 
         try:
-            verified = bool(verification_probe())
+            verified = verification_probe()
         except Exception as exc:
             verified = False
             probe_reason = f"verification_probe_failed:{type(exc).__name__}:{exc}"[:250]
         else:
-            probe_reason = "controlled_probe_passed" if verified else "controlled_probe_failed"
+            probe_reason = "controlled_probe_passed" if verified is True else "controlled_probe_failed"
 
         return self.verify_provider(
             provider=provider,

@@ -106,6 +106,11 @@ Legende: ✅ umgesetzt & getestet · ⏸ bewusst zurückgestellt · ⏳ Owner-Au
   `key_health.probe_url`), nicht die Modell-Qualität. Ist die Konfiguration nicht eindeutig
   auflösbar, bleibt die Quarantäne bestehen. Quarantäne-Feldänderungen und Persistenz laufen
   unter einem Lock.
+- **Recovery-Verifikation verlangt einen booleschen Wert:** Nur `True` erlaubt die
+  Freigabe. Strings wie `"false"`, Zahlen und ungeprüfte Ergebnisobjekte führen zu
+  `FAILED` mit `invalid_verification_result`; Audit und Quarantäne verwenden dieselbe
+  Entscheidung. Dies prüft das Ergebnisformat, nicht die Qualität oder Vollständigkeit
+  der zugrunde liegenden Probe.
 - **R/W/X-Policies sind persistiert (A1).** Explizite Grants liegen in `data/rwx_policies.json`
   und werden beim Executor-Start geladen (Audit: `rwx_policies_loaded`). Nur JSON-`true` zählt
   als Erteilung; fehlende oder defekte Dateien bedeuten implicit deny und weiten nichts aus.

@@ -20,7 +20,9 @@ Canonical values are `read`, `write`, and `execute`.
 
 ## Decision semantics
 
-- Explicit policy grants are deterministic.
+- Explicit policy grants are deterministic. Only the boolean `True` grants a capability,
+  both in memory (including SDK policies) and after loading JSON state. Truthy strings,
+  numbers and containers are denied; decisions always contain a boolean `allowed`.
 - Missing policy means implicit deny.
 - Decisions carry resource, capability, principal, reason, task ID, policy source, and policy version.
 - Every evaluated request is emitted through `AuditLog.capability`.

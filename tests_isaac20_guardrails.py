@@ -14,6 +14,7 @@ from isaac_guardrails import (
     GuardrailController,
     GuardrailState,
     InterventionType,
+    verification_result,
 )
 from watchdog import ProviderBlacklist, ProviderStats
 
@@ -131,6 +132,64 @@ class TestGuardrailRuntimeRecovery(_IsolatedQuarantineState, unittest.TestCase):
 
 
 class TestIsaac20Guardrails(_IsolatedQuarantineState, unittest.TestCase):
+    def test_bug_non_boolean_verdict_is_not_verified(self):
+        for verdict in ("false", "true", 1, None, {"ok": False}, ["failed"]):
+            with self.subTest(verdict=verdict):
+                decision = verification_result(
+                    intervention_event_id="probe",
+                    verified=verdict,
+                    reason="claimed_success",
+                )
+                self.assertEqual(decision.state, GuardrailState.FAILED)
+                self.assertEqual(decision.reason, "invalid_verification_result")
+
+    def test_bug_direct_invalid_verification_keeps_persisted_quarantine(self):
+        from audit import AuditLog
+
+        blacklist = ProviderBlacklist(quarantine_path=self.quarantine_path)
+        controller = GuardrailController(blacklist)
+        for verdict in ("false", "true", 1, None, {"ok": False}, ["failed"]):
+            with self.subTest(verdict=verdict):
+                blacklist.quarantine("test-provider", source_event_id="failure")
+                with patch("isaac_guardrails.AuditLog.action", wraps=AuditLog.action) as audit:
+                    decision = controller.verify_provider(
+                        provider="test-provider",
+                        intervention_event_id="probe",
+                        verified=verdict,
+                    )
+                self.assertEqual(decision.state, GuardrailState.FAILED)
+                self.assertTrue(blacklist.is_quarantined("test-provider"))
+                restored = ProviderBlacklist(quarantine_path=self.quarantine_path)
+                self.assertTrue(restored.is_quarantined("test-provider"))
+                verify_calls = [
+                    call for call in audit.call_args_list
+                    if call.args[:2] == ("Guardrail", "verify")
+                ]
+                self.assertEqual(len(verify_calls), 1)
+                self.assertIs(verify_calls[0].kwargs["erfolg"], False)
+
+    def test_bug_probe_payload_cannot_release_quarantine(self):
+        blacklist = ProviderBlacklist(quarantine_path=self.quarantine_path)
+        controller = GuardrailController(blacklist)
+        for verdict in ("false", "true", 1, None, {"ok": False}, ["failed"]):
+            with self.subTest(verdict=verdict):
+                blacklist.quarantine("test-provider", source_event_id="failure")
+                refs = {}
+                decision = controller.recover_and_verify_provider(
+                    provider="test-provider",
+                    source_event_id="failure",
+                    reason="test recovery",
+                    recovery_action=lambda: None,
+                    verification_probe=lambda: verdict,
+                    causal_refs=refs,
+                )
+                self.assertEqual(decision.state, GuardrailState.FAILED)
+                self.assertEqual(decision.reason, "invalid_verification_result")
+                self.assertTrue(blacklist.is_quarantined("test-provider"))
+                self.assertFalse(blacklist.is_available("test-provider"))
+                self.assertTrue(refs["guardrail_recovery_event_id"])
+                self.assertTrue(refs["guardrail_verification_event_id"])
+
     def test_safety_critical_failure_quarantines_existing_provider_authority(self):
         fake = FakeBlacklist()
         controller = GuardrailController(fake)
