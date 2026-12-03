@@ -4674,3 +4674,70 @@ class TestPhase4Connect(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+class TestRetrievalEvidenceFreshness(unittest.TestCase):
+    """Retrieved evidence must show its age; stale evidence stays but is marked."""
+
+    def setUp(self):
+        from memory import get_memory, _conn
+
+        self.mem = get_memory()
+        self.token = f"freshprobe{id(self)}"
+        self._conn = _conn
+
+    def tearDown(self):
+        with self._conn() as con:
+            con.execute("DELETE FROM facts WHERE value LIKE ?", (f"%{self.token}%",))
+            con.execute("DELETE FROM task_results WHERE description LIKE ?", (f"%{self.token}%",))
+
+    def test_old_fact_is_marked_stale_and_kept(self):
+        key = f"probe_{self.token}"
+        self.mem.set_fact(key, f"{self.token} status alt", source="test", confidence=1.0)
+        with self._conn() as con:
+            con.execute("UPDATE facts SET updated=? WHERE key=?", ("2019-05-01 00:00:00", key))
+
+        ctx = self.mem.build_retrieval_context(self.token)
+        facts = [f for f in ctx.relevant_facts if f["key"] == key]
+        self.assertEqual(len(facts), 1, "stale evidence must not be dropped")
+        fact = facts[0]
+        self.assertTrue(fact["stale"])
+        self.assertGreaterEqual(fact["age_days"], 30)
+        self.assertEqual(fact["observed_at"], "2019-05-01T00:00:00")
+        self.assertIn(self.token, fact["value"])
+
+    def test_fresh_fact_is_not_stale(self):
+        key = f"probe_{self.token}"
+        self.mem.set_fact(key, f"{self.token} status neu", source="test", confidence=1.0)
+
+        ctx = self.mem.build_retrieval_context(self.token)
+        fact = next(f for f in ctx.relevant_facts if f["key"] == key)
+        self.assertFalse(fact["stale"])
+        self.assertEqual(fact["age_days"], 0)
+
+    def test_old_task_result_shows_age(self):
+        with self._conn() as con:
+            con.execute(
+                "INSERT INTO task_results (id, ts, description, result, score, provider)"
+                " VALUES (?,?,?,?,?,?)",
+                (
+                    f"probe-{self.token}",
+                    "2020-01-01 00:00:00",
+                    f"{self.token} recherche",
+                    f"{self.token} befund von damals",
+                    9.0,
+                    "test",
+                ),
+            )
+
+        ctx = self.mem.build_retrieval_context(f"{self.token} recherche")
+        rows = [r for r in ctx.relevant_task_results if self.token in r["result"]]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["stale"])
+        self.assertGreaterEqual(rows[0]["age_days"], 30)
+        self.assertEqual(rows[0]["observed_at"], "2020-01-01T00:00:00")
+
+    def test_unparseable_timestamp_makes_no_claim(self):
+        from memory import evidence_recency
+
+        self.assertEqual(evidence_recency(""), ("", None, False))
+        self.assertEqual(evidence_recency("not-a-date"), ("", None, False))
+        self.assertEqual(evidence_recency(None), ("", None, False))
