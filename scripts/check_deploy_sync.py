@@ -156,7 +156,22 @@ def healthz(url: str) -> dict[str, Any]:
     base = url.rstrip("/")
     code, data = _http_json(base + "/healthz")
     if code != 200:
-        return {"ok": False, "url": base, "status_code": code, "error": data}
+        # Render antwortet bei einem gestoppten Dienst mit 502/503 und
+        # "Service Suspended". Das ist ein eigener Zustand, kein generischer
+        # healthz-Fehler des Deployments.
+        body = (
+            json.dumps(data, ensure_ascii=False).lower()
+            if isinstance(data, dict)
+            else str(data).lower()
+        )
+        suspended = "suspend" in body
+        return {
+            "ok": False,
+            "url": base,
+            "status_code": code,
+            "suspended": suspended,
+            "error": "service suspended" if suspended else data,
+        }
     if not isinstance(data, dict):
         return {"ok": False, "url": base, "error": "non-json"}
     return {
@@ -231,7 +246,12 @@ def collect_report() -> dict[str, Any]:
                 f"Render live commit {render_sha[:7]} != repo main {canonical[:7]}"
             )
     if health.get("ok") is False:
-        issues.append(f"healthz fail: {health.get('error') or health.get('status_code')}")
+        if health.get("suspended"):
+            issues.append(
+                f"healthz: Render service suspended (HTTP {health.get('status_code')})"
+            )
+        else:
+            issues.append(f"healthz fail: {health.get('error') or health.get('status_code')}")
     elif health.get("ok") and not any(
         health.get(k) for k in ("has_groq_key", "has_gemini_key", "has_openrouter_key")
     ):
@@ -291,7 +311,8 @@ def print_human(rep: dict[str, Any]) -> None:
             f"git_commit={h.get('git_commit') or 'n/a'}"
         )
     else:
-        print(f"health: FAIL {h.get('error') or h.get('status_code')}")
+        state = "SUSPENDED" if h.get("suspended") else "FAIL"
+        print(f"health: {state} {h.get('error') or h.get('status_code')}")
     if rep.get("issues"):
         print("issues:")
         for i in rep["issues"]:

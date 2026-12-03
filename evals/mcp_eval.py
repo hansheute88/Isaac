@@ -38,6 +38,7 @@ EXPECTED_TOOLS = frozenset({
     "isaac.action_request",
     "isaac.autonomy_evaluate",
     "isaac.notification_send",
+    "isaac.skills",
 })
 
 EXPECTED_RESOURCES = frozenset({
@@ -48,6 +49,9 @@ EXPECTED_RESOURCES = frozenset({
     "resource://audit/tail",
     "isaac://tasks/recent",
     "isaac://tools/registry",
+    "resource://skills",
+    "isaac://providers",
+    "isaac://memory/usage",
 })
 
 EXPECTED_PROMPTS = frozenset({

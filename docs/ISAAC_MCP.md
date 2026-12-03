@@ -46,9 +46,17 @@ Remote MCP callers are clamped to TASK privilege and cannot supply an owner over
 | 'isaac.goal_update' | write | Zielstatus ändern |
 | 'isaac.run_browser_action' | write | explizite Browser-Aktion |
 | 'isaac.notification_send' | write | Benachrichtigungsabsicht auditieren |
+| 'isaac.skills' | read | Skill-Liste (Metadaten) oder ein Skill vollständig |
 
 'isaac.action_request' ist bewusst read-scoped: es erzeugt keinen ausgeführten
 Side Effect. Es liefert einen strukturierten Vorschlag für die Isaac-Governance.
+
+## Resources
+
+Zusätzlich zu den Tool-Reads exponiert Isaac read-only Resources:
+`resource://skills`, `isaac://providers` (ohne Keys) und
+`isaac://memory/usage` (Zähler, keine Inhalte, kein Host-Pfad).
+Skills bleiben Kontext, keine Tool-Freigabe — siehe `docs/SKILLS.md`.
 
 ## Sicherheit
 

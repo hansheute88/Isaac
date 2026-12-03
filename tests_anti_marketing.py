@@ -4,6 +4,8 @@ Die Marketing-Blockade-Direktive wurde auf Owner-Wunsch entfernt (2026-09-26).
 Verbleibender Schutz: Purge von Eval-Noise-Fakten bleibt aktiv.
 """
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import re
 import unittest

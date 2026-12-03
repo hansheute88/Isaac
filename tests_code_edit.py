@@ -1,6 +1,8 @@
 """Phase 2 — structured code_edit (SEARCH/REPLACE) unit + executor integration."""
 
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import asyncio
 import os

@@ -1,0 +1,47 @@
+name: Research Watch (30 min)
+
+# Isaac research cadence: papers, preprints and forum threads every 30 minutes.
+# Digests land on the dedicated `research-watch` branch — never on `main`.
+#
+# The collector runs AFTER the branch is prepared, so an existing same-day
+# digest (tracked on the branch) never collides with untracked runner output.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+# contents  : commit + push the digest branch
+# pull-requests: RESEARCH_WATCH_OPEN_PR=1 opens a PR with the same GITHUB_TOKEN
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: research-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare research-watch branch
+        run: bash scripts/publish_research_watch.sh --prepare
+
+      - name: Collect new research items
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/research_watch.py --once
+
+      - name: Commit and publish digest (soft on push failure)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/publish_research_watch.sh --publish
