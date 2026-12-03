@@ -4674,3 +4674,118 @@ class TestPhase4Connect(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestToolArgumentGuard(unittest.TestCase):
+    """Runde 4: Argumente werden gegen das deklarierte inputSchema geprüft, bevor Dispatch passiert."""
+
+    SCHEMA = {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "pattern": r"^(?!/)(?!.*\.\.)[\w./-]+$"},
+            "max_bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
+            "encoding": {"type": "string", "enum": ["utf8", "base64"]},
+            "lines": {"type": "array", "items": {"type": "integer"}, "maxItems": 3},
+        },
+        "required": ["path"],
+        "additionalProperties": False,
+    }
+
+    def _bridge(self, schema=True):
+        tool = {"name": "read_file", "description": "Read a file."}
+        if schema:
+            tool["inputSchema"] = self.SCHEMA
+        return {"source": "remote", "url": "http://example.invalid/mcp", "tools": [tool]}
+
+    def test_valid_arguments_produce_no_failures(self):
+        from tool_argument_guard import validate_arguments
+
+        good = {"path": "notes/a.md", "max_bytes": 4096, "encoding": "utf8", "lines": [1, 2]}
+        self.assertEqual(validate_arguments(self.SCHEMA, good), [])
+
+    def test_values_are_not_coerced(self):
+        from tool_argument_guard import validate_arguments
+
+        failures = validate_arguments(self.SCHEMA, {"path": "notes/a.md", "max_bytes": "4096"})
+        self.assertEqual(failures, ["$.max_bytes: expected integer, got string"])
+
+    def test_nested_items_and_unknown_properties_are_named_by_path(self):
+        from tool_argument_guard import validate_arguments
+
+        failures = validate_arguments(
+            self.SCHEMA,
+            {"path": "notes/a.md", "lines": [1, "2"], "recursive": True},
+        )
+        self.assertIn("$.lines[1]: expected integer, got string", failures)
+        self.assertIn("$: unknown property 'recursive'", failures)
+
+    def test_pattern_rejects_traversal_and_absolute_paths(self):
+        from tool_argument_guard import validate_arguments
+
+        pattern = self.SCHEMA["properties"]["path"]["pattern"]
+        for bad in ("../../etc/passwd", "/etc/passwd"):
+            self.assertIn(f"$.path: does not match {pattern}", validate_arguments(self.SCHEMA, {"path": bad}))
+
+    def test_missing_required_and_wrong_enum(self):
+        from tool_argument_guard import validate_arguments
+
+        self.assertIn(
+            "$: missing required property 'path'",
+            validate_arguments(self.SCHEMA, {"max_bytes": 10}),
+        )
+        self.assertIn(
+            "$.encoding: must be one of ['utf8', 'base64']",
+            validate_arguments(self.SCHEMA, {"path": "a.md", "encoding": "UTF8"}),
+        )
+
+    def test_unknown_schema_type_fails_closed(self):
+        from tool_argument_guard import validate_arguments
+
+        self.assertEqual(validate_arguments({"type": "interger"}, 5), ["$: unknown schema type 'interger'"])
+
+    def test_invoke_blocks_invalid_arguments_before_any_client(self):
+        from tool_runtime import invoke_mcp_tool
+
+        def boom(*args, **kwargs):
+            raise AssertionError("MCPClient must not be constructed for invalid arguments")
+
+        with patch("tool_runtime.MCPClient", boom):
+            result = asyncio.run(invoke_mcp_tool("read_file", {"max_bytes": 10}, bridge=self._bridge()))
+
+        self.assertFalse(result["ok"])
+        self.assertIn("invalid_tool_arguments", result["error"])
+        self.assertIn("missing required property 'path'", result["error"])
+        self.assertIn("missing required property", str(result["metadata"]))
+
+    def test_invoke_dispatches_valid_arguments_unchanged(self):
+        from tool_runtime import MCP_SOURCE, invoke_mcp_tool
+
+        recorded = {}
+
+        class StubClient:
+            def __init__(self, url):
+                self.api_base = url
+
+            async def invoke_tool(self, name, args):
+                recorded["name"] = name
+                recorded["args"] = args
+                return {"ok": True, "output": "file body", "metadata": {}}
+
+            async def close(self):
+                return None
+
+        args = {"path": "notes/a.md", "encoding": "utf8"}
+        with patch("tool_runtime.MCPClient", StubClient):
+            result = asyncio.run(invoke_mcp_tool("read_file", args, bridge=self._bridge()))
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(recorded["args"], args)
+        self.assertEqual(result["via"], MCP_SOURCE)
+
+    def test_tool_without_schema_is_not_blocked(self):
+        from tool_argument_guard import check_tool_call
+
+        self.assertEqual(
+            check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}),
+            {"checked": False, "schema_found": False, "failures": []},
+        )
