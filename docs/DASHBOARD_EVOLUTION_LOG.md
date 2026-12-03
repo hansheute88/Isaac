@@ -2179,8 +2179,9 @@ Testzahl: **485** (376 + 109) gegen 484 im Zyklus davor — der Zuwachs ist gena
 Wächter-Test, kein stiller Drop-out. `sanity_check.py` OK. Server neu gestartet (PID 30497),
 `/` und `/healthz` **200/200**. Echter Export nach dem Umbau (`beleg-20261203-042126.md`,
 4 970 B): `signatur`, `zeitanker`, `identitaet`, `md_sha256`, `bytes`, `kette`,
-`kette_gegen_kennzahlen` je OK, `verify_evidence.py` **Exit 0**; die Signatur identifiziert
-weiterhin `972f371d59edf0d4`.
+`kette_gegen_kennzahlen` je OK — **9 von 10 Prüfungen** des Servers, offen bleibt allein
+`server_abgleich` (der Fenster-Befund oben). `verify_evidence.py` **Exit 0**; die Signatur
+identifiziert weiterhin `972f371d59edf0d4`.
 
 ### Punktliste — Stand nach Zyklus 17
 
