@@ -12,6 +12,8 @@ Die Node-Teile überspringen sich selbst, wenn ``node`` fehlt; die Python-Teile
 laufen immer. Kein Netzwerkzugriff.
 """
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import hashlib
 import json
@@ -1682,3 +1684,31 @@ class TestHerkunftChecks(unittest.TestCase):
             self.assertIn("9/9 · alle bestanden", view, "bestandener Eintrag ohne Aussage")
             self.assertNotIn("undefined", view)
             self.assertNotIn("NaN", view)
+
+
+class TestDataIsolation(unittest.TestCase):
+    """Zyklus 17: die Suite läuft nie gegen den echten Bestand unter `data/`.
+
+    Der Beweis läuft extern über `scripts/data_fingerprint.py` (vor/nach der
+    Suite). Dieser Test hält den Zustand fest, auf dem er beruht: die Laufzeit
+    schreibt in ein prozess-eigenes Temp-Verzeichnis, nicht ins Repo.
+    """
+
+    def test_runtime_writes_outside_the_repository(self):
+        import config
+        import tests_isolation
+
+        repo_data = (Path(__file__).parent / "data").resolve()
+        env = (os.environ.get("ISAAC_DATA_DIR") or "").strip()
+        self.assertTrue(env, "ISAAC_DATA_DIR fehlt — die Suite würde gegen data/ laufen")
+        lauf = Path(config.DATA_DIR).resolve()
+        self.assertTrue(lauf.is_dir(), f"Laufzeitverzeichnis fehlt: {lauf}")
+        self.assertNotEqual(lauf, repo_data, "Laufzeit zeigt auf den echten Bestand")
+        self.assertNotIn(str(repo_data), str(lauf), "Laufzeit liegt unter data/")
+        self.assertEqual(str(Path(tests_isolation.aktueller_pfad()).resolve()), str(lauf))
+
+        probe = lauf / "isolation-probe.txt"
+        probe.write_text("probe", encoding="utf-8")
+        self.assertTrue(probe.is_file())
+        self.assertFalse((repo_data / "isolation-probe.txt").exists(),
+                         "Schreibprobe ist im echten Bestand gelandet")
