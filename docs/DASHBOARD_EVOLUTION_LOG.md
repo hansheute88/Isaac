@@ -2270,6 +2270,7 @@ Herkunftsbericht des Dashboards und die Prüfung beim Schreiben.
 | Prüfung | Ergebnis |
 |---|---|
 | Fingerabdruck `data/`, vor und nach beiden Blöcken | `36feaab5…` → `36feaab5…` |
+| dito nach dem Merge des entfernten Stands (`a244410`) | `5a0f5a6b…` → `5a0f5a6b…`, 379 + 110 OK |
 | Block A | **379 Tests OK** in 109,0 s |
 | Block B | **110 Tests OK** in 83,5 s |
 | `verify_evidence.py workspace/evidence/beleg-20261203-042131.md` | **Exit 0**, 10 Prüfungen OK, `herkunft_reihe: 5 Einträge · Zustand ok · alle Prüfquoten stimmen` |
