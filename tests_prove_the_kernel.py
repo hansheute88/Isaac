@@ -3,7 +3,10 @@ import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-ei
 
 
 import asyncio
+import hashlib
+import os
 import unittest
+from pathlib import Path
 from typing import Any
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -22,6 +25,26 @@ class TestProveTheKernelPillars(unittest.TestCase):
         self.executor._tasks.clear()
         self.memory = get_memory()
         self.learning = get_learning_engine()
+
+    def test_benchmark_writes_only_its_temporary_snapshot(self):
+        """Zyklus 19: der Benchmark darf die eingecheckte Snapshot-Datei nicht anfassen."""
+        import tracked_tree
+
+        eingecheckt = Path(tracked_tree.ROOT) / "evals" / "kernel_benchmark_snapshot.json"
+        vorher = hashlib.sha256(eingecheckt.read_bytes()).hexdigest()
+
+        ziel = os.environ.get("ISAAC_BENCHMARK_SNAPSHOT") or ""
+        self.assertTrue(ziel, "ISAAC_BENCHMARK_SNAPSHOT fehlt — der Lauf schriebe ins Repo")
+        self.assertNotIn(str(Path(tracked_tree.ROOT).resolve()) + os.sep,
+                         str(Path(ziel).resolve()),
+                         "das Snapshot-Ziel liegt im Repo")
+
+        res = run_kernel_benchmark()
+        self.assertTrue(Path(ziel).is_file(), "Snapshot wurde nicht am umgesetzten Ziel geschrieben")
+        nachher = hashlib.sha256(eingecheckt.read_bytes()).hexdigest()
+        self.assertEqual(vorher, nachher,
+                         "der Benchmark-Lauf hat die eingecheckte Snapshot-Datei verändert")
+        self.assertTrue(res["ok"])
 
     def test_pillar1_e2e_100_task_benchmark(self):
         """Pillar 1: Standardized 100-Task E2E Benchmark Pipeline."""

@@ -265,7 +265,11 @@ async def run_async() -> dict[str, Any]:
         "cases": case_results,
     }
 
-    snapshot_file = os.path.join(os.path.dirname(__file__), "kernel_benchmark_snapshot.json")
+    # Das Ziel ist umsetzbar: die eingecheckte Datei ist ein Messartefakt und darf
+    # von einem Testlauf nicht verändert werden. `ISAAC_BENCHMARK_SNAPSHOT` setzt
+    # die Isolation (`tests_isolation.py`) auf ein Temp-Verzeichnis.
+    snapshot_file = (os.environ.get("ISAAC_BENCHMARK_SNAPSHOT")
+                     or os.path.join(os.path.dirname(__file__), "kernel_benchmark_snapshot.json"))
     with open(snapshot_file, "w", encoding="utf-8") as f:
         json.dump(snapshot_data, f, indent=2, ensure_ascii=False)
 

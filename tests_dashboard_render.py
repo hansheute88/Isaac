@@ -1774,3 +1774,71 @@ class TestDataIsolation(unittest.TestCase):
         self.assertEqual(sorted(befunde), ["tests_ohne.py", "tests_spaet.py"])
         self.assertIn("kein", befunde["tests_ohne.py"])
         self.assertIn("Projekt-Import", befunde["tests_spaet.py"])
+
+
+class TestTrackedTreeOutsideData(unittest.TestCase):
+    """Zyklus 19: kein Testlauf verändert eine getrackte Datei außerhalb `data/`.
+
+    Der Beweis für den ganzen Lauf steht außerhalb der Suite (`tracked_tree.py`
+    vor und nach beiden Blöcken). Hier steht, dass der Wächter selbst anschlägt:
+    ein Testfall fasst eine getrackte Datei an — und genau diese Datei wird als
+    Befund benannt, statt als stiller Seiteneffekt durchzugehen.
+    """
+
+    def _repo(self, ordner: Path) -> Path:
+        ordner.mkdir(parents=True, exist_ok=True)
+        (ordner / "snapshot.json").write_text('{"stand": 1}\n', encoding="utf-8")
+        (ordner / "beleg.md").write_text("# Beleg\n", encoding="utf-8")
+        for args in (("init", "-q"),
+                     ("add", "snapshot.json", "beleg.md"),
+                     ("-c", "user.email=t@example.invalid", "-c", "user.name=Test",
+                      "commit", "-q", "-m", "init")):
+            subprocess.run(["git", *args], cwd=ordner, check=True,
+                           capture_output=True, text=True, timeout=60)
+        return ordner
+
+    def test_guard_names_the_tracked_file_a_test_touched(self):
+        import tracked_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(Path(tmp))
+            basis = tracked_tree.fingerprint(repo)
+            self.assertEqual(tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo)), [],
+                             "ein unberührter Baum darf keinen Befund erzeugen")
+
+            # Der „Testfall“: eine getrackte Datei wird angefasst.
+            (repo / "snapshot.json").write_text('{"stand": 2}\n', encoding="utf-8")
+            befunde = tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo))
+        self.assertEqual([(b["art"], b["pfad"]) for b in befunde],
+                         [("geaendert", "snapshot.json")],
+                         "der Befund muss die Datei benennen, nicht nur 'etwas ist anders'")
+        self.assertIn("→", befunde[0]["detail"])
+
+    def test_new_and_removed_tracked_files_are_named_too(self):
+        import tracked_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(Path(tmp))
+            basis = tracked_tree.fingerprint(repo)
+            (repo / "beleg.md").unlink()
+            subprocess.run(["git", "rm", "-q", "--cached", "beleg.md"], cwd=repo,
+                           check=True, capture_output=True, text=True, timeout=60)
+            (repo / "neu.py").write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "neu.py"], cwd=repo,
+                           check=True, capture_output=True, text=True, timeout=60)
+            befunde = tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo))
+        arten = {b["art"]: b["pfad"] for b in befunde}
+        self.assertEqual(arten.get("entfernt"), "beleg.md")
+        self.assertEqual(arten.get("neu"), "neu.py")
+
+    def test_real_tree_comes_from_git_and_excludes_data(self):
+        import tracked_tree
+
+        pfade = tracked_tree.getrackte_dateien()
+        self.assertTrue(pfade, "git ls-files liefert nichts")
+        self.assertEqual([p for p in pfade if p.startswith("data/")], [],
+                         "data/ gehört nicht in diesen Vergleich")
+        self.assertIn("evals/kernel_benchmark.py", pfade)
+        stand = tracked_tree.fingerprint()
+        self.assertEqual(len(stand["baum_sha256"]), 64)
+        self.assertEqual(stand["dateien"], len(stand["eintraege"]))

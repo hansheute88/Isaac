@@ -10,6 +10,7 @@ Laufzeit aus Umgebungsvariablen liest:
 | `ISAAC_EVIDENCE_DIR` | geschriebene Belege |
 | `ISAAC_EVIDENCE_KEY_DIR` | Signaturschlüssel und Pin |
 | `ISAAC_EVIDENCE_BACKUP_DIR` | zweite Ablage des Schlüssels |
+| `ISAAC_BENCHMARK_SNAPSHOT` | Snapshot des Kernel-Benchmarks (sonst `evals/kernel_benchmark_snapshot.json`, **getrackt**) |
 
 Ist `ISAAC_DATA_DIR` von außen gesetzt (CI, `evals/eval_runner.py`), gilt diese
 Vorgabe: der Helfer erfindet dann nichts und räumt auch nichts weg. Das eigene
@@ -39,6 +40,8 @@ from pathlib import Path
 WURZEL: Path | None = None
 #: Ob dieser Prozess selbst isoliert hat (statt einer Vorgabe zu folgen).
 ISOLIERT = False
+#: Wurzel für Artefakte außerhalb von `data/` (entsteht erst beim ersten Bedarf).
+ARTEFAKT_WURZEL: Path | None = None
 
 
 def _anlegen(prefix: str) -> Path:
@@ -47,9 +50,23 @@ def _anlegen(prefix: str) -> Path:
     return pfad
 
 
+def _artefakt_ziel() -> Path:
+    """Prozess-eigenes Temp-Verzeichnis für Artefakte, die sonst ins Repo fielen."""
+    global ARTEFAKT_WURZEL
+    if ARTEFAKT_WURZEL is None:
+        ARTEFAKT_WURZEL = _anlegen("isaac_testartefakte_")
+    return ARTEFAKT_WURZEL
+
+
 def isolate_test_data(namespace: str = "suite") -> Path | None:
     """Richtet die Laufzeit auf ein Temp-Verzeichnis; idempotent, respektiert Vorgaben."""
     global WURZEL, ISOLIERT
+    # Der Benchmark schreibt seine Snapshot-Datei neben sich — also in eine
+    # getrackte Datei. Das Ziel wird deshalb immer umgesetzt, auch wenn
+    # `ISAAC_DATA_DIR` von außen vorgegeben ist: die Suite fasst keine
+    # eingecheckte Datei an.
+    os.environ.setdefault("ISAAC_BENCHMARK_SNAPSHOT",
+                          str(_artefakt_ziel() / "kernel_benchmark_snapshot.json"))
     if WURZEL is not None or ISOLIERT:
         return WURZEL
     if (os.getenv("ISAAC_DATA_DIR") or "").strip():
