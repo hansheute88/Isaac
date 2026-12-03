@@ -124,18 +124,36 @@ Format.
 
 ## Umgesetzt
 
-- `tool_argument_guard.py` (neu): `validate_arguments()` prüft den genutzten JSON-Schema-Ausschnitt
-  (Typ inkl. Typ-Arrays, `enum`, `const`, `minLength`/`maxLength`, `pattern` erst nach der
-  Längenprüfung, `minimum`/`maximum`/`exclusive*`, `items`/`minItems`/`maxItems`/`uniqueItems`,
-  `properties`/`required`/`additionalProperties`, Tiefenlimit 32). Keine Koerzierung,
+- `tool_argument_guard.py` (neu): `validate_arguments()` prüft die Argumente mit `jsonschema`
+  gegen das deklarierte Schema (Stand nach der Nachprüfung, siehe unten) — keine Koerzierung,
   unbekannte `type`-Werte werden abgelehnt. `declared_schema()`/`check_tool_call()` lesen das
-  Schema aus der Bridge und liefern `checked: false`, wenn keins deklariert ist.
+  Schema aus der Bridge; ohne deklariertes Schema wird nichts geprüft und nichts blockiert.
 - `tool_runtime.py:215-228`: der Guard läuft **vor** der Client-Erzeugung; bei Verstoß gibt es
   `error_result("invalid_tool_arguments: …")` mit `failures` in den Metadaten, und es wird
   weder verbunden noch ausgeführt. Gültige Aufrufe und Aufrufe ohne Schema laufen unverändert.
 - Regressionstests: `TestToolArgumentGuard` in `tests_phase_a_stabilization.py` (Validator,
   Pfadbildung, fail-closed, Blockade ohne Client-Erzeugung, Dispatch bei gültigen Argumenten,
   kein Blockieren ohne Schema).
+
+## Nachprüfung: Bibliothek statt selbst gepflegter Teilmenge
+
+`jsonschema` stand nicht in `requirements.txt`, war aber über `chromadb` (1.5.9) transitiv da —
+im CI-/Vollinstall vorhanden, in den Slim-Images (`requirements-free.txt`: `Dockerfile`,
+`Dockerfile.free`, Windows-Installer) **nicht**. Deshalb steht es jetzt explizit in beiden
+Requirements-Dateien, und der handgeschriebene Validator ist ersetzt, nicht ergänzt:
+
+- `tool_argument_guard.py`: 193 → 51 Zeilen. `validate_arguments()` ruft nur noch
+  `validator_for(schema)` (ehrt `$schema`, sonst neueste Draft), `check_schema()` (Meta-Schema)
+  und `iter_errors()` auf; die Fehlertexte mit `json_path` kommen aus der Bibliothek. Eigener
+  Typ-, Enum-, Grenzwert-, `items`- und Pfad-Code ist entfallen (inkl. `MAX_DEPTH`, `pattern`-Regex,
+  `uniqueItems`, `const`, `exclusive*`).
+- Gewinn: `oneOf`/`anyOf`/`$ref` und `patternProperties` werden jetzt geprüft, statt
+  durchzulassen (das war Annahme 4).
+- `check_tool_call()` liefert nur noch die Fehlerliste; das doppelte `checked`/`schema_found`-Paar
+  ist weg, ohne deklariertes Schema bleibt die Liste leer.
+- Fail closed bleibt: `check_schema()` lehnt ein Schema mit Tippfehler im `type` ab, und ein
+  `$ref` auf ein fremdes Dokument ist nicht auflösbar (`Unresolvable`) → der Aufruf wird blockiert.
+- `format` wird nicht erzwungen (kein `FormatChecker` übergeben).
 
 ## Offene Annahmen (gesetzt, nicht gemessen)
 
@@ -146,5 +164,5 @@ Format.
    Servers blockiert alle Aufrufe dieses Tools, statt alles durchzulassen.
 3. Nicht gemessen ist, ob das Modell die Fehlermeldung tatsächlich zum Reparieren nutzt; die
    Meldung nennt Pfad und erwarteten Typ, mehr ist nicht belegt.
-4. Der geprüfte Ausschnitt ist bewusst Teilmenge von JSON Schema 2020-12 — `oneOf`/`anyOf`/
-   `$ref`/`patternProperties` bleiben ungeprüft und damit durchlässig.
+4. `format` wird nicht erzwungen (kein `FormatChecker`) und ein `$ref` auf fremde Dokumente ist
+   nicht auflösbar — solche Schemata blockieren jetzt, statt durchzulassen (fail closed).

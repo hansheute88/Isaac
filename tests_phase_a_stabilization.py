@@ -4707,7 +4707,7 @@ class TestToolArgumentGuard(unittest.TestCase):
         from tool_argument_guard import validate_arguments
 
         failures = validate_arguments(self.SCHEMA, {"path": "notes/a.md", "max_bytes": "4096"})
-        self.assertEqual(failures, ["$.max_bytes: expected integer, got string"])
+        self.assertEqual(failures, ["$.max_bytes: '4096' is not of type 'integer'"])
 
     def test_nested_items_and_unknown_properties_are_named_by_path(self):
         from tool_argument_guard import validate_arguments
@@ -4716,32 +4716,53 @@ class TestToolArgumentGuard(unittest.TestCase):
             self.SCHEMA,
             {"path": "notes/a.md", "lines": [1, "2"], "recursive": True},
         )
-        self.assertIn("$.lines[1]: expected integer, got string", failures)
-        self.assertIn("$: unknown property 'recursive'", failures)
+        self.assertIn("$.lines[1]: '2' is not of type 'integer'", failures)
+        self.assertIn("$: Additional properties are not allowed ('recursive' was unexpected)", failures)
 
     def test_pattern_rejects_traversal_and_absolute_paths(self):
         from tool_argument_guard import validate_arguments
 
-        pattern = self.SCHEMA["properties"]["path"]["pattern"]
         for bad in ("../../etc/passwd", "/etc/passwd"):
-            self.assertIn(f"$.path: does not match {pattern}", validate_arguments(self.SCHEMA, {"path": bad}))
+            failures = validate_arguments(self.SCHEMA, {"path": bad})
+            self.assertEqual(len(failures), 1, failures)
+            self.assertTrue(failures[0].startswith("$.path: "), failures)
+            self.assertIn("does not match", failures[0])
 
     def test_missing_required_and_wrong_enum(self):
         from tool_argument_guard import validate_arguments
 
         self.assertIn(
-            "$: missing required property 'path'",
+            "$: 'path' is a required property",
             validate_arguments(self.SCHEMA, {"max_bytes": 10}),
         )
         self.assertIn(
-            "$.encoding: must be one of ['utf8', 'base64']",
+            "$.encoding: 'UTF8' is not one of ['utf8', 'base64']",
             validate_arguments(self.SCHEMA, {"path": "a.md", "encoding": "UTF8"}),
         )
 
     def test_unknown_schema_type_fails_closed(self):
         from tool_argument_guard import validate_arguments
 
-        self.assertEqual(validate_arguments({"type": "interger"}, 5), ["$: unknown schema type 'interger'"])
+        failures = validate_arguments({"type": "interger"}, 5)
+        self.assertEqual(len(failures), 1, failures)
+        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
+        self.assertIn("interger", failures[0])
+
+    def test_refs_and_unions_are_validated_not_ignored(self):
+        from tool_argument_guard import validate_arguments
+
+        schema = {
+            "type": "object",
+            "properties": {"target": {"anyOf": [{"$ref": "#/$defs/non_empty"}, {"type": "integer"}]}},
+            "required": ["target"],
+            "$defs": {"non_empty": {"type": "string", "minLength": 1}},
+        }
+        self.assertEqual(validate_arguments(schema, {"target": "notes/a.md"}), [])
+        self.assertEqual(validate_arguments(schema, {"target": 7}), [])
+        self.assertEqual(
+            validate_arguments(schema, {"target": None}),
+            ["$.target: None is not valid under any of the given schemas"],
+        )
 
     def test_invoke_blocks_invalid_arguments_before_any_client(self):
         from tool_runtime import invoke_mcp_tool
@@ -4754,8 +4775,8 @@ class TestToolArgumentGuard(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertIn("invalid_tool_arguments", result["error"])
-        self.assertIn("missing required property 'path'", result["error"])
-        self.assertIn("missing required property", str(result["metadata"]))
+        self.assertIn("'path' is a required property", result["error"])
+        self.assertIn("required property", str(result["metadata"]))
 
     def test_invoke_dispatches_valid_arguments_unchanged(self):
         from tool_runtime import MCP_SOURCE, invoke_mcp_tool
@@ -4785,7 +4806,4 @@ class TestToolArgumentGuard(unittest.TestCase):
     def test_tool_without_schema_is_not_blocked(self):
         from tool_argument_guard import check_tool_call
 
-        self.assertEqual(
-            check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}),
-            {"checked": False, "schema_found": False, "failures": []},
-        )
+        self.assertEqual(check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}), [])

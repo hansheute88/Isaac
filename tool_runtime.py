@@ -214,15 +214,15 @@ async def invoke_mcp_tool(
 
         if bridge.get("source") == "remote":
             # Erst prüfen, dann verbinden: ungültige Argumente erreichen den Server nie.
-            guard = check_tool_call(bridge, tool_name, args)
-            if guard["failures"]:
+            failures = check_tool_call(bridge, tool_name, args)
+            if failures:
                 return error_result(
-                    "invalid_tool_arguments: " + "; ".join(guard["failures"]),
+                    "invalid_tool_arguments: " + "; ".join(failures),
                     metadata={
                         "source": MCP_SOURCE,
                         "tool": tool_name,
                         "schema": "remote",
-                        "failures": guard["failures"],
+                        "failures": failures,
                     },
                 )
             client = client or MCPClient(bridge.get("url") or base_url)

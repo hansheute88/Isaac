@@ -51,7 +51,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -U pip
 pip install -r requirements-free.txt
-# falls requirements-free fehlt: aiohttp websockets python-dotenv sentry-sdk …
+# falls requirements-free fehlt: aiohttp websockets python-dotenv jsonschema sentry-sdk …
 ```
 
 ### 3. Env (niemals in Screenshots posten)
