@@ -166,3 +166,51 @@ Requirements-Dateien, und der handgeschriebene Validator ist ersetzt, nicht erg�
    Meldung nennt Pfad und erwarteten Typ, mehr ist nicht belegt.
 4. `format` wird nicht erzwungen (kein `FormatChecker`) und ein `$ref` auf fremde Dokumente ist
    nicht auflösbar — solche Schemata blockieren jetzt, statt durchzulassen (fail closed).
+
+## Härtung: Regex-Budget gegen fremde Schemata (Nachtrag)
+
+**Risiko.** Der Guard prüft Argumente gegen ein Schema, das der *fremde* Server liefert.
+`jsonschema` wertet `pattern`/`patternProperties` mit `re.search` aus, und `re` kennt keine
+Zeitgrenze: `^(a+)+$` gegen `"aaaa…!"` backtrackt exponentiell. Damit war das Schema selbst ein
+Weg, genau den Guard zu blockieren, der die Argumente schützen soll — ein Server mit einem
+solchen `pattern` hätte den Kernel beliebig lange angehalten, ohne dass ein Tool je lief.
+
+**Entscheidung.** Kein selbst gebauter ReDoS-Filter (Heuristiken wie „kein verschachtelter
+Quantor" treffen legitime Muster wie `(?:https?://)?` und sind kein Beweis), sondern ein hartes
+Wall-Clock-Budget:
+
+- `has_regex_keywords()` geht alle Schema-Positionen ab und meldet, ob überhaupt ein
+  `pattern`/`patternProperties` ausgewertet würde (`default`/`examples`/`enum`/`const` werden
+  nicht als Schema gelesen). **Ohne Regex** bleibt alles wie bisher: in-process, 0,9 ms.
+- **Mit Regex** läuft `_validate()` in einem Kindprozess (`sys.executable -c`, Schema und Wert
+  als JSON über stdin/stdout) unter `subprocess.run(timeout=…)`. Bei Ablauf wird der Prozess
+  beendet und der Aufruf endet fail closed:
+  `$: schema not checkable: pattern check exceeded 1.5s budget`.
+- Kindprozess statt Thread oder `fork`: `re` läuft GIL-gebunden in C, ein Thread kann die
+  Schleife also nicht unterbrechen; `fork` aus einem Prozess mit Event-Loop-Threads ist
+  deadlock-anfällig; `sys.executable -c` startet einen frischen Interpreter ohne die
+  Main-Modul-Nebenwirkungen eines `multiprocessing`-`spawn`.
+- `ISAAC_TOOL_GUARD_PATTERN_BUDGET` überschreibt das Budget — nur für Tests gedacht.
+- `tool_runtime.py` ruft den Guard über `asyncio.to_thread` und nicht mehr direkt im
+  Event-Loop: sonst würde ein Schema am Budget den Kernel bis zu 1,5 s lang anhalten
+  (Dashboard/WS eingefroren), was derselbe Denial-of-Service in kleiner Form wäre.
+
+**Tests** (`TestToolArgumentGuard`, jetzt 12):
+
+- `test_expensive_pattern_is_cut_off_instead_of_hanging`: Schema mit `^(a+)+$`, Argument
+  `"a" * 40 + "!"`, Budget 0,5 s → genau eine Meldung `$: schema not checkable: … budget`,
+  Laufzeit < 5 s. Vor der Härtung lief dieser Fall praktisch unendlich.
+- `test_schemas_without_regex_are_checked_in_process`: ohne `pattern` wird
+  `_validate_supervised` nie gerufen (im Test auf `AssertionError` gepatcht).
+- Guard-Klasse: 12 Tests in 3,6 s; CI-Testauswahl 320 Tests OK; flake8 (CI-Auswahl) 0;
+  `evals.eval_runner` 231/231 (Hintergrundlauf, bekannte Playwright-/Shutdown-Meldungen).
+
+**Grenzen (gemessen, nicht behauptet):**
+
+- Kosten: Schema **mit** Regex **375 ms** pro Aufruf (Interpreter-Start + `jsonschema`-Import),
+  ohne Regex **0,9 ms**. Der Guard läuft nur im Remote-MCP-Zweig; ein warmgehaltener
+  Kindprozess oder ein Admission-Cache pro Schema wäre die nächste Stufe.
+- Das Budget begrenzt eine Blockade auf ~1,5 s **pro Aufruf**; ein bösartiger Server kann jeden
+  Aufruf weiterhin 1,5 s bremsen. Dagegen hilft Throttling, nicht dieses Budget.
+- Lässt sich kein Kindprozess starten (z. B. eingefrorene EXE, in der `sys.executable -c`
+  nicht funktioniert), blockiert der Aufruf fail closed statt ungeprüft durchzulaufen.

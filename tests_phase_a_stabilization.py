@@ -7,6 +7,7 @@ os.environ["ISAAC_PRIVILEGE_MODE"] = "user"
 
 import asyncio
 import json
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -4807,3 +4808,35 @@ class TestToolArgumentGuard(unittest.TestCase):
         from tool_argument_guard import check_tool_call
 
         self.assertEqual(check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}), [])
+
+    def test_expensive_pattern_is_cut_off_instead_of_hanging(self):
+        """Ein bösartiges Server-Schema darf den Kernel nicht blockieren."""
+        from tool_argument_guard import validate_arguments
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
+            "required": ["q"],
+        }
+        started = time.monotonic()
+        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.5"}):
+            failures = validate_arguments(schema, {"q": "a" * 40 + "!"})
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(len(failures), 1, failures)
+        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
+        self.assertIn("budget", failures[0])
+        self.assertLess(elapsed, 5.0, elapsed)
+
+    def test_schemas_without_regex_are_checked_in_process(self):
+        from tool_argument_guard import validate_arguments
+
+        def boom(*args, **kwargs):
+            raise AssertionError("ohne pattern/patternProperties kein Kindprozess")
+
+        with patch("tool_argument_guard._validate_supervised", boom):
+            self.assertEqual(validate_arguments({"type": "integer"}, 3), [])
+            self.assertEqual(
+                validate_arguments({"type": "integer"}, True),
+                ["$: True is not of type 'integer'"],
+            )

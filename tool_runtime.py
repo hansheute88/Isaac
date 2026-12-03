@@ -214,7 +214,8 @@ async def invoke_mcp_tool(
 
         if bridge.get("source") == "remote":
             # Erst prüfen, dann verbinden: ungültige Argumente erreichen den Server nie.
-            failures = check_tool_call(bridge, tool_name, args)
+            # Im Thread, damit das Regex-Budget des Guards den Event-Loop nicht anhält.
+            failures = await asyncio.to_thread(check_tool_call, bridge, tool_name, args)
             if failures:
                 return error_result(
                     "invalid_tool_arguments: " + "; ".join(failures),
