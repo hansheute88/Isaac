@@ -2322,3 +2322,95 @@ mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser (Preview verla
 Keine neue Außenrecherche: der Auftrag war eine Lücke im eigenen Prüfpfad, und die Muster
 (AST-basierte Kopfzeilen-Prüfung, Invariantenprüfung signierter Felder) stehen seit Zyklus 1
 in `docs/OPEN_SOURCE_PATTERNS.md`. Alles oben ist gemessen, nicht zitiert.
+
+---
+
+## Zyklus 19 · 03.12.2026
+
+Anlass war derselbe Fehler wie in Zyklus 17, nur eine Ebene weiter: der Lauf schrieb eine
+**getrackte** Datei, `evals/kernel_benchmark_snapshot.json`. Die Isolation deckte bis dahin
+nur `data/` ab — der Snapshot lag außerhalb ihres Blicks und wurde deshalb unbemerkt
+überschrieben.
+
+### (a) Der Benchmark schreibt nicht mehr ins Repo
+
+`evals/kernel_benchmark.py` liest sein Ziel jetzt aus `ISAAC_BENCHMARK_SNAPSHOT`; ohne
+Variable bleibt es beim bisherigen Pfad (der eingecheckte Stand bleibt also gültig und
+benutzbar). `tests_isolation.py` setzt die Variable beim Import auf ein prozess-eigenes
+Temp-Verzeichnis — **immer**, auch wenn `ISAAC_DATA_DIR` von außen vorgegeben ist (CI). Damit
+gilt die Regel unabhängig davon, wer den Prozess startet, und nicht nur für den einen Test,
+der den Benchmark heute aufruft.
+
+### (b) Der Vergleich wächst über `data/` hinaus
+
+`tracked_tree.py` nimmt die Dateiliste aus `git ls-files` (keine gepflegte Liste, eine neue
+Datei ist automatisch dabei), lässt `data/` aus und rechnet über Pfad + Größe + SHA-256 einen
+Baum-Hash. `--basis` schreibt den Stand, `--vergleich` prüft dagegen und **benennt** jede
+Abweichung als `geaendert`, `neu`, `entfernt` oder `status`; Exit 1 bei Befund. Eine geänderte
+Datei erzeugt genau einen Eintrag, nicht zwei (Inhalt ist der Beweis, `git status` nur die
+Sicht des Repos).
+
+### (c) Der Wächter löst beweisbar aus
+
+`TestTrackedTreeOutsideData` baut ein echtes Mini-Repo (git init, zwei Dateien, ein Commit),
+nimmt den Stand und lässt dann einen „Testfall“ eine getrackte Datei anfassen. Erwartet wird
+genau `('geaendert', 'snapshot.json')` — kein Sammelbefund. Zwei weitere Tests zeigen, dass
+auch `neu` (per `git add`) und `entfernt` (per `git rm --cached`) benannt werden, und dass die
+echte Liste aus git kommt und `data/` nicht enthält.
+
+### Weitere Schreiber — geprüft, nicht vermutet
+
+Über beide Blöcke hinweg: **0 Befunde**. Kein anderes Testmodul verändert eine getrackte Datei.
+Vor dem Umbau war genau eine betroffen (`evals/kernel_benchmark_snapshot.json`, als `M` im
+Status nach dem Lauf) — dieselbe Datei, die der Wächter jetzt benennt.
+
+### Beweise (gemessen, Server gestoppt für den `data/`-Vergleich)
+
+| Prüfung | Ergebnis |
+|---|---|
+| getrackter Baum (823 Dateien, ohne `data/`) vor/nach beiden Blöcken | `1f8f647b…` → `1f8f647b…`, `--vergleich` Exit 0 |
+| `data/`-Fingerabdruck vor/nach beiden Blöcken | `d6c669c9…` → `d6c669c9…` |
+| `git status --porcelain` vor/nach | identisch: nur `?? artifacts/`, `?? workspace/` (echte Belege, keine Reste des Laufs) |
+| Block A | **382 Tests OK** in 109,4 s |
+| Block B | **111 Tests OK** in 122,7 s |
+| `verify_evidence.py` auf dem jüngsten Beleg | **Exit 0**, `signatur`, `zeitanker`, `herkunft_reihe` (5 Einträge, Zustand ok) OK |
+
+Testzahl **493** statt 489 (+3 in Block A, +1 in Block B), kein Drop-out. Der Wächter in Block B
+kostet einen zweiten Benchmark-Lauf — Block B braucht dadurch rund 40 s länger als vorher.
+
+### Punktliste — Stand nach Zyklus 19
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Zyklus 17, Fingerabdruck; Zyklus 18 Wächter über die Kopfzeilen |
+| P1c · **keine getrackte Datei** mehr vom Lauf verändert | `ISAAC_BENCHMARK_SNAPSHOT` + `tracked_tree.py`, 823 Dateien vor/nach identisch |
+| P1d · Rückfall schlägt laut fehl | `TestTrackedTreeOutsideData` (geaendert/neu/entfernt) + `tracked_tree.py --vergleich` Exit 1 |
+| P3 · `verify_evidence.py` liest die Manifest-Reihe | Zyklus 18, hier erneut Exit 0 auf dem jüngsten Beleg |
+
+**Bewusst offen**
+
+| Punkt | Grund |
+|---|---|
+| `data/` ist aufgebläht (1 090 Zeilen) | echter Bestand, Aufräumen ist Besitzerentscheidung |
+| `server_abgleich` meldet 0 statt 5 | Zeilen liegen außerhalb des 200-Zeilen-Fensters; Fenstergröße ist eine Designentscheidung |
+| unversionierte Schreiber außerhalb `data/` | `tracked_tree.py` sieht nur getrackte Pfade — was ein Lauf nach `workspace/` schreibt, deckt der Vergleich nicht ab |
+| Benchmark doppelt in Block B | der Wächter prüft den echten Lauf, nicht eine Attrappe — kostet ~40 s |
+
+**Nur der Nutzer entscheidet** (unverändert): Backup auf ein zweites Medium · Keyset/Rotation
+mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser.
+
+**Kernel-/owner-blockiert** (unverändert): Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+### Grenzen
+
+- Der Vergleich ist ein **externer Schritt** (wie der `data/`-Fingerabdruck): ein Test kann den
+  Lauf, zu dem er gehört, nicht von innen beobachten. Bewacht wird die Mechanik (der Wächter
+  schlägt nachweislich an), nicht der Lauf selbst.
+- `git ls-files` liest den **Index**, nicht das Dateisystem: eine Datei, die ein Lauf löscht und
+  neu schreibt, fällt über den Inhalt auf — eine Datei, die nur ihre mtime ändert, nicht (so
+  gewollt, Zeitstempel sind kein Inhalt).
+- Die Messung von `data/` gilt nur bei **gestopptem Kernel**; mit laufendem Server schreibt
+  dieser selbst dorthin. Der getrackte Baum ist davon unberührt (auch mit laufendem Server
+  identisch gemessen).
