@@ -291,5 +291,21 @@ class TestRuntimeAuditIntegration(unittest.TestCase):
         self.assertEqual(interests[1]["payload"]["observation_research_id"], task2.id)
 
 
+class TestIsolationBinding(unittest.TestCase):
+    """Zyklus 18: eine neue Testdatei darf die Isolation nicht still vergessen.
+
+    Derselbe Wächter wie in Block A — hier, damit auch ein Lauf dieser Gruppe
+    allein den Kopfzeilen-Vertrag prüft und nicht nur Block A ihn sieht.
+    """
+
+    def test_every_test_module_binds_the_isolation_before_the_first_project_import(self):
+        import tests_isolation
+
+        befunde = tests_isolation.ungebundene_module()
+        self.assertEqual(befunde, [],
+                         "Testmodul ohne Bindung an die Isolation: "
+                         + "; ".join(f"{b['datei']} — {b['grund']}" for b in befunde))
+
+
 if __name__ == "__main__":
     unittest.main()

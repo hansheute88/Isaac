@@ -379,6 +379,77 @@ def parse_markdown_numbers(markdown: str) -> dict:
     return found
 
 
+REIHEN_ZUSTAENDE = ("ok", "unpin", "warn")
+
+
+def _pruefe_herkunft_reihe(reihe) -> tuple[bool, str]:
+    """Prüft die Herkunftsreihe des Manifests gegen ihre eigenen Angaben.
+
+    Die Reihe liegt in der signierten Form, ist also nachträglich nur mit dem
+    Schlüssel änderbar. Geprüft wird, ob sie sich selbst trägt: `anzahl` gegen
+    die Liste, der Gesamtzustand gegen den schlechtesten Einzelzustand, und je
+    Eintrag die Prüfquote (`ok` + `fehlend` = `gesamt`) sowie die Bedeutung von
+    „ok" (gepinnt, gleicher `key_id`, kein fehlender Check). Belege vor Zyklus 16
+    führen die Reihe nicht; das steht als Befund da und gilt nicht als Fehler.
+    """
+    if not isinstance(reihe, dict):
+        return True, "nicht enthalten (Beleg vor Zyklus 16) — nichts zu prüfen"
+    eintraege = reihe.get("eintraege")
+    if not isinstance(eintraege, list):
+        return False, "eintraege fehlt oder ist keine Liste"
+
+    probleme: list[str] = []
+    zustaende: list[str] = []
+    for i, e in enumerate(eintraege):
+        if not isinstance(e, dict):
+            probleme.append(f"Eintrag {i} ist kein Objekt")
+            continue
+        fehlend_felder = [k for k in ("md", "manifest", "zeit", "zustand", "erwartet",
+                                      "gefunden", "gepinnt", "pruefungen") if k not in e]
+        if fehlend_felder:
+            probleme.append(f"Eintrag {i}: Feld(er) {', '.join(fehlend_felder)} fehlen")
+        zustand = e.get("zustand")
+        if zustand not in REIHEN_ZUSTAENDE:
+            probleme.append(f"Eintrag {i}: Zustand {zustand!r} ist keiner der drei")
+        zustaende.append(zustand)
+        pr = e.get("pruefungen") if isinstance(e.get("pruefungen"), dict) else {}
+        ok_zahl, gesamt = pr.get("ok"), pr.get("gesamt")
+        fehlt = pr.get("fehlend") if isinstance(pr.get("fehlend"), list) else []
+        if not isinstance(ok_zahl, int) or not isinstance(gesamt, int):
+            probleme.append(f"Eintrag {i}: Prüfzahlen fehlen")
+        else:
+            if not 0 <= ok_zahl <= gesamt:
+                probleme.append(f"Eintrag {i}: {ok_zahl}/{gesamt} ist unmöglich")
+            elif len(fehlt) != gesamt - ok_zahl:
+                probleme.append(f"Eintrag {i}: {len(fehlt)} fehlende Checks passen nicht "
+                                f"zu {ok_zahl}/{gesamt}")
+        if zustand == "ok":
+            if not e.get("gepinnt"):
+                probleme.append(f"Eintrag {i}: 'ok' ohne Pin")
+            if str(e.get("gefunden") or "") != str(e.get("erwartet") or ""):
+                probleme.append(f"Eintrag {i}: 'ok' mit erwartet {e.get('erwartet')} "
+                                f"≠ gefunden {e.get('gefunden')}")
+            if fehlt:
+                probleme.append(f"Eintrag {i}: 'ok' trotz fehlender Checks "
+                                f"{', '.join(str(c) for c in fehlt)}")
+        elif zustand == "unpin" and e.get("gepinnt"):
+            probleme.append(f"Eintrag {i}: 'unpin' mit gesetztem Pin")
+
+    if reihe.get("anzahl") != len(eintraege):
+        probleme.append(f"anzahl {reihe.get('anzahl')} ≠ {len(eintraege)} Einträge")
+    erwartet_zustand = ("warn" if "warn" in zustaende
+                        else "unpin" if "unpin" in zustaende
+                        else "ok" if eintraege else "leer")
+    if reihe.get("zustand") != erwartet_zustand:
+        probleme.append(f"Gesamtzustand {reihe.get('zustand')!r} ≠ {erwartet_zustand!r} "
+                        "aus den Einträgen")
+    if probleme:
+        return False, "; ".join(probleme[:3]) + (f" (+{len(probleme) - 3} weitere)"
+                                                 if len(probleme) > 3 else "")
+    return True, (f"{len(eintraege)} Einträge · Zustand {reihe.get('zustand')} "
+                  f"· alle Prüfquoten stimmen")
+
+
 def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None,
                 pruefe_herkunft: bool = True, tsa_ca: str | None = None,
                 pinned_key_id: str | None = None, use_pin: bool = True) -> dict:
@@ -460,6 +531,8 @@ def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = 
             if not ident_ok:
                 ident_detail += " — Signatur-Identität weicht ab, Beleg nicht von der gepinnten Identität"
         add("identitaet", ident_ok, ident_detail)
+        reihe_ok, reihe_detail = _pruefe_herkunft_reihe(manifest.get("herkunft_reihe"))
+        add("herkunft_reihe", reihe_ok, reihe_detail)
         herkunft = {"signatur": sig, "zeitanker": anker,
                     "identitaet": {"erwartet": erwartet or None, "gefunden": gefunden or None,
                                    "gepinnt": bool(erwartet), "wechsel": not ident_ok}}

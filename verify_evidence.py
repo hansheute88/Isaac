@@ -30,6 +30,12 @@ Geprüft wird:
    RFC-3161-Zeitanker über `sha256(utf8(chain_head))`. Beides wird offline
    geprüft; der Zeitanker braucht kein Netz, weil Anfrage, Antwort und
    TSA-Zertifikat im Manifest liegen.
+7. die Herkunftsreihe im Manifest (`herkunft_reihe`): `anzahl` gegen die Liste,
+   der Gesamtzustand gegen den schlechtesten Einzelzustand und je Eintrag die
+   Prüfquote (`ok` + `fehlend` = `gesamt`) sowie die Bedeutung von „ok" (gepinnt,
+   gleicher `key_id`, kein fehlender Check). Eine Abweichung ist der eigene
+   Befund `herkunft_reihe` — auch dann, wenn die Signatur gültig ist. Belege vor
+   Zyklus 16 führen die Reihe nicht; dort steht das im Befund statt als Fehler.
 
 Exit-Codes: 0 = alles stimmt, 1 = Abweichung, 2 = Aufruf-/Lesefehler.
 

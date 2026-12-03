@@ -20,9 +20,15 @@ Ein Testmodul bindet die Isolation mit einer Zeile ein, **vor** dem ersten
 Projekt-Import:
 
     import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
+
+Wer die Zeile vergisst, fällt auf: `ungebundene_module()` liest die Kopfzeilen
+aller `tests_*.py` und meldet jedes Modul, das die Isolation nicht **vor** dem
+ersten Projekt-Import bindet. Die Wächter-Tests in `tests_dashboard_render.py`
+(Block A) und `tests_isaac_runtime_audit.py` (Block B) rufen sie auf.
 """
 from __future__ import annotations
 
+import ast
 import atexit
 import os
 import shutil
@@ -66,6 +72,72 @@ def isolate_test_data(namespace: str = "suite") -> Path | None:
 def aktueller_pfad() -> str:
     """Der Pfad, gegen den die Laufzeit gerade schreibt — für Prüfungen im Test."""
     return (os.getenv("ISAAC_DATA_DIR") or "data").strip() or "data"
+
+
+# ── Wächter: jedes Testmodul bindet die Isolation vor dem ersten Projekt-Import ──
+
+def _projektmodule(ordner: Path) -> set[str]:
+    """Namen, die in diesem Repo auf ein Modul zeigen — nicht Stdlib, nicht Paket."""
+    namen: set[str] = set()
+    try:
+        eintraege = sorted(ordner.iterdir())
+    except OSError:
+        return namen
+    for pfad in eintraege:
+        if pfad.is_file() and pfad.suffix == ".py":
+            namen.add(pfad.stem)
+        elif pfad.is_dir() and (pfad / "__init__.py").is_file():
+            namen.add(pfad.name)
+    namen.discard(Path(__file__).stem)
+    return {name for name in namen if not name.startswith("tests_")}
+
+
+def _importnamen(knoten: ast.AST) -> set[str]:
+    """Die Top-Level-Namen eines Import-Knotens (`a.b` → `a`)."""
+    if isinstance(knoten, ast.Import):
+        return {alias.name.split(".")[0] for alias in knoten.names}
+    if isinstance(knoten, ast.ImportFrom):
+        return {(knoten.module or "").split(".")[0]} - {""}
+    return set()
+
+
+def ungebundene_module(ordner: str | Path | None = None) -> list[dict]:
+    """Testmodule ohne Bindung an die Isolation — leer heißt: alle gebunden.
+
+    Geprüft wird die Kopfzeile jeder `tests_*.py`: `import tests_isolation` muss
+    vorhanden sein **und** vor dem ersten Import eines Moduls aus diesem Repo
+    stehen. Sonst liest `config` beim Import schon `data/`, und die Isolation
+    kommt zu spät. Rückgabe ist eine Liste von Befunden mit `datei`, `grund` und
+    `zeile`; ein leerer Rückgabewert ist die Zusicherung.
+    """
+    wurzel = Path(ordner) if ordner else Path(__file__).resolve().parent
+    projekt = _projektmodule(wurzel)
+    befunde: list[dict] = []
+    for datei in sorted(wurzel.glob("tests_*.py")):
+        if datei.name == Path(__file__).name:
+            continue
+        try:
+            baum = ast.parse(datei.read_text(encoding="utf-8"), filename=str(datei))
+        except (OSError, SyntaxError) as exc:
+            befunde.append({"datei": datei.name, "grund": f"nicht lesbar: {exc}",
+                            "zeile": None})
+            continue
+        bindung: ast.stmt | None = None
+        erster: ast.stmt | None = None
+        for knoten in baum.body:
+            namen = _importnamen(knoten)
+            if bindung is None and Path(__file__).stem in namen:
+                bindung = knoten
+            if erster is None and namen & projekt:
+                erster = knoten
+        if bindung is None:
+            befunde.append({"datei": datei.name, "grund": "kein `import tests_isolation`",
+                            "zeile": erster.lineno if erster is not None else None})
+        elif erster is not None and bindung.lineno > erster.lineno:
+            befunde.append({"datei": datei.name,
+                            "grund": f"erst nach dem Projekt-Import in Zeile {erster.lineno}",
+                            "zeile": bindung.lineno})
+    return befunde
 
 
 isolate_test_data()

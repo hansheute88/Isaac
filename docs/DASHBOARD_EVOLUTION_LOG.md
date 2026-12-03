@@ -2228,3 +2228,96 @@ Trace je Lauf, Gate-Zustand „held", `record_*`-Verdrahtung — alle drei brauc
 Keine neue Außenrecherche in diesem Zyklus: der Auftrag war ein messbarer Umbau im eigenen
 Bestand, und die einschlägigen Muster (isolierte Fixtures, `tmp_path`) sind seit Zyklus 1 in
 `docs/OPEN_SOURCE_PATTERNS.md` referenziert. Was hier steht, ist gemessen, nicht zitiert.
+
+---
+
+## Zyklus 18 · 03.12.2026
+
+Zwei kleine Schließungen: die Isolation bekommt einen Wächter, und `verify_evidence.py` liest
+endlich die Herkunftsreihe, die seit Zyklus 16 in der signierten Manifestform liegt.
+
+### Der Wächter über die Kopfzeilen
+
+`tests_isolation.ungebundene_module()` liest jede `tests_*.py`, parst sie mit `ast` und
+verlangt zwei Dinge: `import tests_isolation` muss vorkommen **und** vor dem ersten Import
+eines Moduls aus diesem Repo stehen. „Projektmodul“ ist dabei nicht geraten, sondern
+abgeleitet: eine `*.py` oder ein Paket mit `__init__.py` im Wurzelverzeichnis. Damit ist die
+Regel prüfbar, ohne eine Liste zu pflegen, die veraltet.
+
+Der Wächter läuft in **beiden** Blöcken (`TestDataIsolation` in `tests_dashboard_render.py`,
+`TestIsolationBinding` in `tests_isaac_runtime_audit.py`) — sonst sähe ihn nur Block A.
+Dazu der Gegenbeweis in `test_the_guard_itself_recognises_a_missing_or_late_binding`:
+drei erfundene Kopfzeilen in einem Temp-Verzeichnis, eine ohne Import, eine mit Import
+*nach* `import config`, eine korrekte. Erwartet werden genau die zwei Verstöße — ein
+Wächter, der nie anschlägt, schützt nichts.
+
+Gemessen am echten Bestand: **58 Module geprüft, 0 Befunde**.
+
+### Die Herkunftsreihe als eigener Befund
+
+`verify_pair()` prüft jetzt `herkunft_reihe` gegen ihre eigenen Angaben: `anzahl` gegen die
+Liste, den Gesamtzustand gegen den schlechtesten Einzelzustand (`warn` vor `unpin` vor `ok`),
+je Eintrag die Prüfquote (`ok` + `fehlend` = `gesamt`) und die Bedeutung von „ok“ — nur
+gepinnt, nur mit gleichem `key_id`, nur ohne fehlenden Check. Belege vor Zyklus 16 führen die
+Reihe nicht; dort steht „nicht enthalten … nichts zu prüfen“ als Befund, statt einen alten,
+völlig unversehrten Beleg zum Fehlfall zu machen.
+
+Weil die Prüfung in `verify_pair()` sitzt, sehen sie alle drei: `verify_evidence.py`, der
+Herkunftsbericht des Dashboards und die Prüfung beim Schreiben.
+
+### Beweise (gemessen)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Fingerabdruck `data/`, vor und nach beiden Blöcken | `36feaab5…` → `36feaab5…` |
+| Block A | **379 Tests OK** in 109,0 s |
+| Block B | **110 Tests OK** in 83,5 s |
+| `verify_evidence.py workspace/evidence/beleg-20261203-042131.md` | **Exit 0**, 10 Prüfungen OK, `herkunft_reihe: 5 Einträge · Zustand ok · alle Prüfquoten stimmen` |
+| `GET /api/evidence/herkunft?limit=5` (Server, neu gestartet) | 5 Paare, jedes **10/10 · fehlend []** — vorher waren es 9 Prüfungen je Paar |
+| Abweichung mit **gültiger** Signatur (Test) | `anzahl` verstellt, neu signiert → genau **ein** Fehlbefund: `herkunft_reihe` |
+
+Testzahl **489** statt 485: drei neue Tests in Block A (Wächter, Wächter-Gegenbeweis,
+Reihen-Prüfung), einer in Block B. Kein Drop-out.
+
+### Punktliste — Stand nach Zyklus 18
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Zyklus 17, Fingerabdrücke; jetzt zusätzlich bewacht |
+| P1b · eine neue Testdatei kann die Isolation nicht mehr still vergessen | `ungebundene_module()`, Wächter in beiden Blöcken, Gegenbeweis im Test |
+| P3 · `verify_evidence.py` liest die Manifest-Reihe | neuer Befund `herkunft_reihe`, Deviationstest, 10/10 auf fünf echten Belegen |
+| P3b · Eintrag anklickbar → fehlende Checks | Zyklus 16, `TestHerkunftChecks` |
+| P2 · Herkunft als vollständige Reihe im Manifest | Zyklus 16 |
+
+**Bewusst offen (machbar, nicht in diesem Zyklus)**
+
+| Punkt | Grund |
+|---|---|
+| `data/` ist aufgebläht (1 090 Zeilen) | echter Bestand, Aufräumen ist Besitzerentscheidung |
+| `server_abgleich` meldet 0 statt 5 | Folge des Vor-Fix-Laufs; die Zeilen liegen außerhalb des 200-Zeilen-Fensters — Fenstergröße ist eine Designentscheidung, kein Testfehler |
+| Suite schreibt `evals/kernel_benchmark_snapshot.json` | dieselbe Fehlerklasse wie P1, aber außerhalb von `data/`: der Snapshot ist ein Messartefakt, kein Beweisbestand — eigener Schritt, nicht in diesem Zyklus |
+
+**Nur der Nutzer entscheidet** (unverändert): Backup auf ein zweites Medium · Keyset/Rotation
+mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser (Preview verlangt
+„Sign-in required“).
+
+**Kernel-/owner-blockiert** (unverändert): Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+### Grenzen
+
+- Der Wächter prüft die **Kopfzeile**, nicht das Verhalten: ein Modul, das die Isolation
+  korrekt importiert und danach `config.DATA_DIR` überschreibt, fängt er nicht. Das bleibt
+  Aufgabe von `TestDataIsolation` und des Fingerabdrucks.
+- Die Reihen-Prüfung erkennt **Widersprüche in der Reihe**, nicht ihre Vollständigkeit: ob
+  der Server wirklich die fünf jüngsten Paare geprüft hat, kann sie nicht wissen — nur, dass
+  die signierte Aussage in sich stimmt.
+- Fünf echte Belege geprüft; ein Beleg **ohne** Reihe existiert im Bestand nicht (alle fünf
+  jüngsten tragen sie), der Zweig ist nur durch Testdaten belegt.
+
+### Recherche
+
+Keine neue Außenrecherche: der Auftrag war eine Lücke im eigenen Prüfpfad, und die Muster
+(AST-basierte Kopfzeilen-Prüfung, Invariantenprüfung signierter Felder) stehen seit Zyklus 1
+in `docs/OPEN_SOURCE_PATTERNS.md`. Alles oben ist gemessen, nicht zitiert.

@@ -1624,6 +1624,38 @@ class TestExportCarriesOrigin(unittest.TestCase):
         self.assertIn("signatur", {c["check"] for c in after["checks"] if not c["ok"]},
                       "die Reihe liegt in der signierten Form")
 
+    def test_changed_series_is_reported_as_its_own_check(self):
+        result = self._export()
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        baseline = {c["check"]: c for c in
+                    self.me.verify_pair(result["markdown"], stored)["checks"]}
+        self.assertIn("herkunft_reihe", baseline, "die Reihe wird geprüft")
+        self.assertTrue(baseline["herkunft_reihe"]["ok"],
+                        baseline["herkunft_reihe"]["detail"])
+
+        # Gültig signiert, aber die Reihe widerspricht sich selbst: die Zählung
+        # passt nicht zur Liste. Das muss ohne Signaturbruch auffallen.
+        stored["herkunft_reihe"]["anzahl"] = 9
+        neu = self.es.sign_manifest(stored)
+        again = {c["check"]: c for c in self.me.verify_pair(result["markdown"], neu)["checks"]}
+        self.assertFalse(again["herkunft_reihe"]["ok"])
+        self.assertIn("anzahl", again["herkunft_reihe"]["detail"])
+        self.assertEqual({c["check"] for c in self.me.verify_pair(result["markdown"], neu)["checks"]
+                          if not c["ok"]}, {"herkunft_reihe"},
+                         "nur dieser Befund darf anschlagen")
+
+        # Und die Bedeutung von „ok" wird geprüft, nicht nur die Form: ein
+        # Eintrag mit „ok" ohne Pin ist ein Widerspruch in sich.
+        flip = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        flip["herkunft_reihe"]["eintraege"][0]["zustand"] = "ok"
+        flip["herkunft_reihe"]["eintraege"][0]["gepinnt"] = False
+        flip["herkunft_reihe"]["zustand"] = "unpin"
+        again = {c["check"]: c for c in
+                 self.me.verify_pair(result["markdown"],
+                                     self.es.sign_manifest(flip))["checks"]}
+        self.assertFalse(again["herkunft_reihe"]["ok"])
+        self.assertIn("Pin", again["herkunft_reihe"]["detail"])
+
 
 class TestHerkunftChecks(unittest.TestCase):
     """Zyklus 16: `7/9` beantwortet nicht, welcher Check fehlt — er steht dabei.
@@ -1712,3 +1744,33 @@ class TestDataIsolation(unittest.TestCase):
         self.assertTrue(probe.is_file())
         self.assertFalse((repo_data / "isolation-probe.txt").exists(),
                          "Schreibprobe ist im echten Bestand gelandet")
+
+    def test_every_test_module_binds_the_isolation_before_the_first_project_import(self):
+        import tests_isolation
+
+        befunde = tests_isolation.ungebundene_module()
+        self.assertEqual(befunde, [],
+                         "Testmodul ohne Bindung an die Isolation: "
+                         + "; ".join(f"{b['datei']} — {b['grund']}" for b in befunde))
+
+    def test_the_guard_itself_recognises_a_missing_or_late_binding(self):
+        # Ein Wächter, der nie anschlägt, schützt nichts — deshalb hier der
+        # Gegenbeweis an drei erfundenen Kopfzeilen in einem Temp-Verzeichnis.
+        import tests_isolation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ordner = Path(tmp)
+            (ordner / "config.py").write_text("DATA_DIR = 'data'\n", encoding="utf-8")
+            (ordner / "tests_ohne.py").write_text(
+                '"""x"""\nimport config\n', encoding="utf-8")
+            (ordner / "tests_spaet.py").write_text(
+                '"""x"""\nimport config\nimport tests_isolation  # noqa: F401\n',
+                encoding="utf-8")
+            (ordner / "tests_richtig.py").write_text(
+                '"""x"""\nfrom __future__ import annotations\n'
+                'import tests_isolation  # noqa: F401\nimport config\n', encoding="utf-8")
+            befunde = {b["datei"]: b["grund"]
+                       for b in tests_isolation.ungebundene_module(ordner)}
+        self.assertEqual(sorted(befunde), ["tests_ohne.py", "tests_spaet.py"])
+        self.assertIn("kein", befunde["tests_ohne.py"])
+        self.assertIn("Projekt-Import", befunde["tests_spaet.py"])
