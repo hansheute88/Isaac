@@ -2109,3 +2109,122 @@ Erprobung. Geöffnet wurden nur diese Seiten.
 | P2 | Keyset/Rotation mit Endorsement | Export zeigt den Wechsel, überbrückt ihn nicht |
 | P2 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
 | P3 | Reihe im Manifest gegen `verify_evidence.py` prüfen | heute deckt die Signatur sie, der Prüfer liest sie nicht |
+
+---
+
+## Zyklus 17 · 03.12.2026
+
+Leitthema: **Die Suite fasst den echten Bestand nicht mehr an.** Seit Zyklus 11 stand „Tests
+schreiben weiter in `data/`" als P1 in jeder Liste. Jetzt ist es gemessen, behoben und mit
+Fingerabdrücken belegt.
+
+### Der Befund, vor dem Umbau gemessen
+
+Fingerabdruck über Pfade **und** Inhalte von `data/` (`scripts/data_fingerprint.py`), Block A
+der Suite dazwischen, Server lief:
+
+| | Dateien | Baum-SHA-256 |
+|---|---|---|
+| vorher | 31 | `322ca51e0692f0d6…` |
+| nachher | 31 | `33d1c4b6d6fa4847…` |
+
+Zehn Dateien hatten anderen Inhalt: `audit.jsonl`, `decay_state.json`, `empathie_modell.json`,
+`goal_digest_state.json`, `isaac.db`, `learning_events.jsonl`, `meaning.json`,
+`memory_usage.jsonl`, `neural_weights.json`, `owner_blockers.jsonl` — keine neuen Pfade.
+Zwei davon (`empathie_modell.json`, `background_state.json`) schrieb der laufende Kernel selbst;
+nach der Isolation blieben genau diese beiden übrig, solange der Server lief, und **keine** mehr,
+sobald er für die Messung stand.
+
+### Was der Vorher-Lauf gekostet hat (Nebenbefund, echt)
+
+`data/isaac.db` wuchs durch die Testläufe von ~390 auf **1 090** Zeilen. Die fünf echten
+Gate-Läufe stehen jetzt auf Position **1000 / 1015 / 1016 / 1017 / 1054** (0 = neuester) und
+liegen damit außerhalb des 200-Zeilen-Lesefensters. Folge, gemessen: ein Export gegen den
+laufenden Kernel meldet `server_abgleich: FEHL — Manifest nennt 5 persistierte Läufe · Server
+liest 0`, während das Manifest vom 01.12. noch `Server liest 5` festhält. Das ist genau der in
+Zyklus 11 beschriebene Fehlermodus — hier von der Testsuite ausgelöst. Die Zeilen selbst sind
+unversehrt; nur das Fenster sieht sie nicht mehr.
+
+### Umgesetzt
+
+| Baustein | Inhalt |
+|---|---|
+| `tests_isolation.py` (neu) | legt beim Import ein prozess-eigenes Temp-Verzeichnis an und setzt `ISAAC_DATA_DIR`, `ISAAC_EVIDENCE_DIR`, `ISAAC_EVIDENCE_KEY_DIR`, `ISAAC_EVIDENCE_BACKUP_DIR`; `atexit` räumt auf; eine von außen gesetzte Vorgabe (CI, `evals/eval_runner.py`) wird respektiert, nicht überschrieben |
+| 59 Testmodule | binden die Isolation mit einer Zeile ganz oben ein (vor dem ersten Projekt-Import) |
+| `evidence_signing.key_dir()` | fällt ohne Override auf `config.DATA_DIR` zurück statt auf ein relatives `"data"` am cwd — Schlüssel und Pin folgen derselben Autorität wie der übrige Zustand |
+| `tool_registry.py`, `updater.py`, `credential_access.py`, `empathie.py` | vier hartkodierte `data/`-Pfade auf `config.DATA_DIR` umgestellt (Default unverändert: `<repo>/data`) |
+| `scripts/data_fingerprint.py` (neu) | Pfad + Größe + SHA-256 je Datei, Baum-Hash; `--kurz` für den Vergleich in einer Zeile |
+| `TestDataIsolation` | hält fest, dass `config.DATA_DIR` außerhalb des Repos liegt und eine Schreibprobe dort landet, nicht in `data/` |
+
+`config.DATA_DIR` war die Autorität schon immer — vier Module hatten sie umgangen. Diese vier sind
+jetzt angeglichen, nicht neu erfunden.
+
+### Beweise (alle echt, in dieser Reihenfolge)
+
+| Lauf | Tests | Fingerabdruck vorher → nachher |
+|---|---|---|
+| Block A, Fix, Server **aus** | 376 OK | `84da7c3710cd3813…` → **identisch**, 0 neue Pfade |
+| Block A, Fix, Server **an**, mit Testresten in `data/` | 376 OK | `1582e9462eac78b3…` → **identisch** |
+| Block B, Fix, Server an, dieselben Testreste | 109 OK | `1582e9462eac78b3…` → **identisch** |
+| Block A, alle 59 Module gepatcht | 376 OK | `dc6e9ea0d3ca108a…` → **identisch** |
+| Block B, alle 59 Module gepatcht, Server aus | 109 OK | `dc6e9ea0d3ca108a…` → **identisch** |
+
+Testreste für den Härtefall waren echte Dateien im Bestand
+(`data/testrest-zyklus17.json` 35 B, `data/beleg-00000000-000000.md` 71 B). Nach den Läufen:
+beide unverändert (gleiche Größe), keine neuen Pfade, danach wieder entfernt — der Baum hatte
+wieder 31 Dateien, keine neuen, keine verschwundenen; einzig `tools_registry.json` trägt noch
+die Änderung des **Vorher**-Laufs.
+
+Testzahl: **485** (376 + 109) gegen 484 im Zyklus davor — der Zuwachs ist genau der neue
+Wächter-Test, kein stiller Drop-out. `sanity_check.py` OK. Server neu gestartet (PID 30497),
+`/` und `/healthz` **200/200**. Echter Export nach dem Umbau (`beleg-20261203-042126.md`,
+4 970 B): `signatur`, `zeitanker`, `identitaet`, `md_sha256`, `bytes`, `kette`,
+`kette_gegen_kennzahlen` je OK — **9 von 10 Prüfungen** des Servers, offen bleibt allein
+`server_abgleich` (der Fenster-Befund oben). `verify_evidence.py` **Exit 0**; die Signatur
+identifiziert weiterhin `972f371d59edf0d4`.
+
+### Punktliste — Stand nach Zyklus 17
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Fingerabdrücke oben; `tests_isolation.py`, `TestDataIsolation`, `scripts/data_fingerprint.py` |
+| P3 · Eintrag anklickbar → fehlende Checks | Zyklus 16, `TestHerkunftChecks` |
+| P2 · Herkunft als vollständige Reihe im Manifest | Zyklus 16, `herkunft_reihe` in der signierten Form, Manipulationsprobe Exit 1 |
+
+**Bewusst offen (machbar, nicht in diesem Zyklus)**
+
+| Punkt | Grund |
+|---|---|
+| P3 · `verify_evidence.py` liest die Manifest-Reihe nicht | die Signatur deckt sie, der Prüfer nennt sie nicht; eigener kleiner Schritt |
+| P2 · `data/` ist bereits aufgebläht (1 090 Zeilen) | das ist echter Bestand, kein Testmüll — Aufräumen ist eine Besitzerentscheidung, keine Agentenaktion |
+
+**Nur der Nutzer entscheidet**
+
+| Punkt | Warum nicht von mir |
+|---|---|
+| Backup auf ein zweites Medium (`backup --to`) | Ortswahl und Medium sind Besitzerentscheidung |
+| Keyset/Rotation mit Endorsement | ändert die Vertrauensarchitektur, nicht additiv |
+| Zweiter Zeitanker (OpenTimestamps) | zusätzliche Abhängigkeit von einem fremden Dienst |
+| Optik-Prüfung im Browser | der Preview-Host antwortet mit „Sign-in required" — nur der Nutzer kann die Sitzung öffnen oder einen Host freigeben |
+
+**Kernel-/owner-blockiert (unverändert)**
+
+Trace je Lauf, Gate-Zustand „held", `record_*`-Verdrahtung — alle drei brauchen Änderungen an
+`executor.py`, `tool_policy.py` bzw. Freigaben, die dieser Zyklus nicht hat.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem**, **TOFU-Pin global**, **kein Endorsement/Keyset** — unverändert.
+- **Die Isolation endet mit dem Prozess**: `atexit` räumt auf, ein `kill -9` hinterlässt ein
+  Temp-Verzeichnis, das das Betriebssystem später einsammelt. Belege in `workspace/evidence/`
+  sind davon nicht betroffen (eigene Variable).
+- **Der laufende Kernel schreibt weiter in `data/`** — das ist Betrieb, nicht Test. Für den
+  sauberen Beweis wurde er für zwei Messungen gestoppt.
+
+### Recherche
+
+Keine neue Außenrecherche in diesem Zyklus: der Auftrag war ein messbarer Umbau im eigenen
+Bestand, und die einschlägigen Muster (isolierte Fixtures, `tmp_path`) sind seit Zyklus 1 in
+`docs/OPEN_SOURCE_PATTERNS.md` referenziert. Was hier steht, ist gemessen, nicht zitiert.

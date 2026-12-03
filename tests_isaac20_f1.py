@@ -1,5 +1,7 @@
 """Tests for Isaac 2.0 F1 governance evidence package."""
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import unittest
 

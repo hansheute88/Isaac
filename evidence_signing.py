@@ -77,9 +77,14 @@ def _last_line(proc: subprocess.CompletedProcess) -> str:
 
 def key_dir() -> Path:
     # Absolut, weil OpenSSL mit einem temporären cwd läuft: ein relativer Pfad
-    # würde dort gesucht und nicht im Projektverzeichnis.
+    # würde dort gesucht und nicht im Projektverzeichnis. Ohne Override gilt
+    # dieselbe Autorität wie für allen anderen Zustand: `config.DATA_DIR`
+    # (folgt `ISAAC_DATA_DIR`) statt eines relativen "data" am cwd.
     override = os.getenv("ISAAC_EVIDENCE_KEY_DIR")
-    return (Path(override) if override else Path("data")).resolve()
+    if override:
+        return Path(override).resolve()
+    from config import DATA_DIR
+    return Path(DATA_DIR).resolve()
 
 
 def private_key_path() -> Path:
