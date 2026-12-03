@@ -26,6 +26,50 @@ from enum import Enum
 from isaac_runtime_audit import audited_surface
 
 
+# Evidenz-Frische im Retrieval: der Kontext zeigt, wie alt eine Erinnerung ist,
+# statt jede Erinnerung gleich aktuell aussehen zu lassen. StaleBench
+# (arXiv 2611.19752) zeigt, dass Leser ohne Datumsangabe zwischen alter und
+# aktueller Aussage 29,5 bzw. 65,6 Punkte schlechter unterscheiden.
+# Nur Sichtbarkeit, kein Filter: nichts wird verworfen oder umsortiert.
+STALE_EVIDENCE_DAYS = 30
+
+
+def evidence_recency(
+    stamp: Any, *, now: datetime | None = None
+) -> tuple[str, int | None, bool]:
+    """Alter einer Evidenz: (observed_at, age_days, stale).
+
+    Robust gegen fehlende/kaputte Zeitstempel: dann ("", None, False) und
+    keine Aussage über Aktualität.
+    """
+    raw = str(stamp or "").strip()
+    if not raw:
+        return "", None, False
+    parsed: datetime | None = None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                parsed = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+    if parsed is None:
+        return "", None, False
+    if now is not None:
+        ref = now
+    elif parsed.tzinfo is not None:
+        ref = datetime.now(parsed.tzinfo)
+    else:
+        ref = datetime.now()
+    if (ref.tzinfo is None) != (parsed.tzinfo is None):
+        parsed = parsed.replace(tzinfo=None)
+        ref = ref.replace(tzinfo=None)
+    age_days = max(0, int((ref - parsed).total_seconds() // 86400))
+    return parsed.isoformat(timespec="seconds"), age_days, age_days >= STALE_EVIDENCE_DAYS
+
+
 class EpistemicClass(Enum):
     FACT            = "FACT"
     OBSERVATION     = "OBSERVATION"
@@ -1012,11 +1056,17 @@ class Memory:
         relevant_facts = []
         for fact in facts:
             value = (fact.get("value") or "").strip()
+            observed_at, age_days, stale = evidence_recency(
+                fact.get("updated") or fact.get("ts")
+            )
             normalized = {
                 "key": fact.get("key", ""),
                 "value": value[:180],
                 "confidence": fact.get("confidence", 0.0),
                 "source": fact.get("source", ""),
+                "observed_at": observed_at,
+                "age_days": age_days,
+                "stale": stale,
             }
             relevant_facts.append(normalized)
             key = (fact.get("key") or "").lower()
@@ -1059,11 +1109,15 @@ class Memory:
         behavioral_risks = []
         relevant_reflections = []
         for result in relevant_results:
+            observed_at, age_days, stale = evidence_recency(result.get("ts"))
             normalized = {
                 "description": (result.get("description") or "")[:120],
                 "result": (result.get("result") or "")[:220],
                 "score": result.get("score", 0.0),
                 "provider": result.get("provider", ""),
+                "observed_at": observed_at,
+                "age_days": age_days,
+                "stale": stale,
             }
             relevant_task_results.append(normalized)
             result_text = normalized["result"].lower()
