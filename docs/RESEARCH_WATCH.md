@@ -46,10 +46,12 @@ Integrationsbranch umlenken.
 2. **Actions aktivieren:** Repo → Settings → Actions → General →
    „Allow all actions and reusable workflows".
 3. **Workflow-Rechte:** Settings → Actions → General → Workflow permissions →
-   „Read and write permissions" (das YAML setzt `contents: write`, eine
-   Org-Policy kann es aber überschreiben).
-4. Optional PR-Modus: Repository-Secret `GH_TOKEN` (repo-Scope) anlegen und im
-   Workflow `RESEARCH_WATCH_OPEN_PR=1` setzen. Ohne Token wird der PR-Schritt
+   „Read and write permissions" (das YAML setzt `contents: write` und
+   `pull-requests: write`, eine Org-Policy kann beides aber überschreiben).
+4. Optional PR-Modus: im Workflow `RESEARCH_WATCH_OPEN_PR=1` setzen. Das YAML
+   fordert dafür `pull-requests: write` an, deshalb genügt `GITHUB_TOKEN`; ein
+   eigenes Repository-Secret `GH_TOKEN` (repo-Scope) ist nur nötig, wenn eine
+   Org-Policy die Workflow-Rechte beschneidet. Ohne Token wird der PR-Schritt
    sauber übersprungen; Standard ist **aus**.
 5. Optional Semantic Scholar: Secret `S2_API_KEY` (ohne Key fast immer 429).
 
@@ -70,7 +72,7 @@ bash scripts/verify_research_watch.sh
 ```
 
 Das Skript baut ein Wegwerf-Repo mit Bare-Remote, kopiert Workflow + Skripte,
-führt die Workflow-Kommandos wirklich aus und prüft 46 Punkte:
+führt die Workflow-Kommandos wirklich aus und prüft 48 Punkte:
 
 | Fall | Beweis |
 |------|--------|
@@ -80,6 +82,7 @@ führt die Workflow-Kommandos wirklich aus und prüft 46 Punkte:
 | Remote fehlt | Exit **0**, Meldung „NOT published", Bare-Remote unverändert, lokaler Commit bleibt |
 | Token fehlt (PR) | Exit **0**, „PR skipped", Push der aufgelaufenen Commits funktioniert |
 | geschützter Branch | `main`, `master`, `origin/main`, `refs/heads/main` → Exit **1** für `--prepare` **und** `--publish`, kein Commit, `main` SHA und Bare-Remote unverändert, HEAD bleibt `research-watch` |
+| Workflow-Rechte | die kopierte `.github/workflows/research-watch.yml` enthält `contents: write` **und** `pull-requests: write` (Basis für `RESEARCH_WATCH_OPEN_PR=1` mit `GITHUB_TOKEN`) |
 
 Das echte Repo und seine Remotes werden nicht angefasst (Temp-Verzeichnis,
 `trap` räumt auf).
