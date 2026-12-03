@@ -13,6 +13,7 @@
 #   3. mixed feed      = only genuinely new items are added (marker dedupe)
 #   4. missing remote  = soft push failure, exit 0, remote unchanged
 #   5. missing token   = soft PR skip, exit 0
+#   6. main/master     = hard refusal, exit 1, no commit, nothing checked out
 #
 # Never touches the real repository or its remotes.
 set -euo pipefail
@@ -184,6 +185,33 @@ expect_eq "missing token: exit code is soft 0" "0" "$PR_CODE"
 expect_contains "missing token: PR skipped message" "$SCRATCH/publish5.log" "PR skipped"
 expect_eq "missing token: queued commits published" "4" "$(remote_ahead)"
 expect_clean_tree "missing token: clean working tree"
+
+# ── Run 6: protected branch -> hard refusal ─────────────────────────────────
+# The digest branch is the only writable ref: main/master (also as origin/main,
+# refs/heads/main) must be refused before any checkout, commit or push.
+BEFORE_MAIN_SHA="$(git rev-parse main)"
+BEFORE_HEAD_SHA="$(git rev-parse HEAD)"
+BEFORE_AHEAD="$(local_ahead)"
+PB_N=0
+for pb in main master origin/main refs/heads/main; do
+  PB_N=$((PB_N + 1))
+  PB_LOG="$SCRATCH/publish6-$PB_N.log"
+  set +e
+  PB_PREPARE_OUT="$(RESEARCH_WATCH_BRANCH="$pb" bash scripts/publish_research_watch.sh --prepare 2>&1)"
+  PB_PREPARE_CODE=$?
+  PB_PUBLISH_OUT="$(RESEARCH_WATCH_BRANCH="$pb" bash scripts/publish_research_watch.sh --publish 2>&1)"
+  PB_PUBLISH_CODE=$?
+  set -e
+  printf '%s\n--publish--\n%s\n' "$PB_PREPARE_OUT" "$PB_PUBLISH_OUT" >"$PB_LOG"
+  expect_eq "protected '$pb': --prepare refused with exit 1" "1" "$PB_PREPARE_CODE"
+  expect_eq "protected '$pb': --publish refused with exit 1" "1" "$PB_PUBLISH_CODE"
+  expect_contains "protected '$pb': refusal is explicit" "$PB_LOG" "protected branch"
+done
+expect_eq "protected: main SHA untouched" "$BEFORE_MAIN_SHA" "$(git rev-parse main)"
+expect_eq "protected: no commit created" "$BEFORE_AHEAD" "$(local_ahead)"
+expect_eq "protected: HEAD unchanged" "$BEFORE_HEAD_SHA" "$(git rev-parse HEAD)"
+expect_eq "protected: still on digest branch" "$BRANCH" "$(git rev-parse --abbrev-ref HEAD)"
+expect_eq "protected: bare remote untouched" "4" "$(remote_ahead)"
 
 echo
 if [ "$FAIL" -ne 0 ]; then

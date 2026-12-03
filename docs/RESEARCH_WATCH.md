@@ -30,6 +30,13 @@ Ablauf im Workflow (bewusst in dieser Reihenfolge):
 Commit lokal, es gibt eine klare Warnung und **Exit 0** — kein harter Fehler,
 keine Meldung „veröffentlicht". Der Remote bleibt unverändert.
 
+**Branch-Guard ist hart:** `main` und `master` (auch als `origin/main`,
+`refs/heads/main`, …) werden von `publish_research_watch.sh` in `--prepare` und
+`--publish` mit **Exit 1** verweigert, bevor irgendetwas ausgecheckt, committet
+oder gepusht wird. Der Guard hängt nicht an einer Env-Variable, sondern am
+Branch-Namen: `RESEARCH_WATCH_BRANCH=main` kann einen Lauf nicht auf den
+Integrationsbranch umlenken.
+
 ---
 
 ## 2. Einmalige Nutzer-Aktivierung (nur du kannst das)
@@ -63,7 +70,7 @@ bash scripts/verify_research_watch.sh
 ```
 
 Das Skript baut ein Wegwerf-Repo mit Bare-Remote, kopiert Workflow + Skripte,
-führt die Workflow-Kommandos wirklich aus und prüft 29 Punkte:
+führt die Workflow-Kommandos wirklich aus und prüft 46 Punkte:
 
 | Fall | Beweis |
 |------|--------|
@@ -72,6 +79,7 @@ führt die Workflow-Kommandos wirklich aus und prüft 29 Punkte:
 | gemischter Feed (alt + neu) | nur das neue Item wird gemeldet; alter Marker bleibt **einmal** |
 | Remote fehlt | Exit **0**, Meldung „NOT published", Bare-Remote unverändert, lokaler Commit bleibt |
 | Token fehlt (PR) | Exit **0**, „PR skipped", Push der aufgelaufenen Commits funktioniert |
+| geschützter Branch | `main`, `master`, `origin/main`, `refs/heads/main` → Exit **1** für `--prepare` **und** `--publish`, kein Commit, `main` SHA und Bare-Remote unverändert, HEAD bleibt `research-watch` |
 
 Das echte Repo und seine Remotes werden nicht angefasst (Temp-Verzeichnis,
 `trap` räumt auf).
