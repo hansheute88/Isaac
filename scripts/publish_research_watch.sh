@@ -11,7 +11,7 @@
 #   1  real local failure (not a git repo, cannot check out, commit failed)
 #
 # Env:
-#   RESEARCH_WATCH_BRANCH   default research-watch
+#   RESEARCH_WATCH_BRANCH   default research-watch; main/master are hard-refused
 #   RESEARCH_WATCH_REMOTE   default origin
 #   RESEARCH_WATCH_DIR      default research_digests
 #   RESEARCH_WATCH_PUSH     "0" disables push (commit stays local)
@@ -36,6 +36,23 @@ hard() { log "::error::$*"; log "publish: failed — $*"; exit 1; }
 in_git_repo() { git rev-parse --is-inside-work-tree >/dev/null 2>&1; }
 has_remote() { git remote get-url "$REMOTE" >/dev/null 2>&1; }
 
+# The digest branch is the only ref this script may ever write. 'main'/'master'
+# (also as refs/heads/…, origin/main, …) stay human-only: no env override can
+# redirect a scheduled run onto an integration branch.
+guard_branch() {
+  local name="$BRANCH"
+  name="${name#refs/heads/}"
+  name="${name#refs/remotes/}"
+  name="${name#remotes/}"
+  name="${name#"$REMOTE"/}"
+  case "$name" in
+    main|master)
+      hard "protected branch '$name' refused (RESEARCH_WATCH_BRANCH='$BRANCH') — digests go to a side branch, never '$name'"
+      ;;
+  esac
+  return 0
+}
+
 configure_identity() {
   if [ -z "$(git config --get user.name || true)" ]; then
     git config user.name "isaac-research-watch"
@@ -46,6 +63,7 @@ configure_identity() {
 }
 
 prepare() {
+  guard_branch
   in_git_repo || hard "not a git repository"
   configure_identity
   if ! has_remote; then
@@ -67,6 +85,7 @@ prepare() {
 }
 
 publish() {
+  guard_branch
   in_git_repo || hard "not a git repository"
   configure_identity
 
