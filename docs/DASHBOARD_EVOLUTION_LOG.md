@@ -2037,7 +2037,7 @@ sondern Ersetzung erlaubt.
 Ein Zitat im Codeblock bleibt stehen: dort steht der Text nicht als Überschrift, und der
 Server-Abschnitt kommt trotzdem. Entfernt wird nur, was den Abschnitt *als Abschnitt* beansprucht.
 
-### Echte Läufe (Server PID 5896, `/` und `/healthz` je 200)
+### Echte Läufe (Server PID 6032, `/` und `/healthz` je 200)
 
 | Lauf | Ergebnis |
 |---|---|
@@ -2073,7 +2073,7 @@ Markup, nicht auf Pixel.
 
 ### Prüfstand
 
-Server neu gestartet (PID 5896), `/` und `/healthz` **200/200**. `node --check` OK (141 828
+Server neu gestartet (PID 6032), `/` und `/healthz` **200/200**. `node --check` OK (141 828
 Zeichen), `sanity_check.py` OK, Suite **484 Tests OK** (375 + 109), keine Fehlschläge.
 Das `.venv` musste neu angelegt werden (Checkpoint lässt Abhängigkeiten fallen): `flask`,
 `pyyaml`, `requests`, `aiohttp`, `websockets`, `python-dotenv`.
