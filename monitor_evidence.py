@@ -671,14 +671,97 @@ def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
 
 HISTORIE_LIMIT = 5
 HERKUNFT_ABSCHNITT = "## Herkunft der Belege"
+_HERKUNFT_TITEL = "herkunft der belege"
 
 
-def herkunft_markdown(report: dict | None) -> str:
+def herkunft_reihe(hist: dict | None) -> dict:
+    """Die Herkunftsreihe fürs Manifest — gleiche Feldnamen wie der Bericht.
+
+    Im Blatt ist sie Prosa, im JSON die volle Antwort; im Manifest ist sie der
+    Befund „diese Paare hat der Server zum Signierzeitpunkt mit `verify_pair()`
+    geprüft“. Sie steht in der signierten Form, ist also nachträglich nicht
+    unbemerkt änderbar (jede Änderung bricht die `signatur`).
+    """
+    hist = hist if isinstance(hist, dict) else {}
+    eintraege: list[dict] = []
+    for e in hist.get("eintraege") or []:
+        if not isinstance(e, dict):
+            continue
+        pr = e.get("pruefungen") if isinstance(e.get("pruefungen"), dict) else {}
+        eintraege.append({
+            "md": e.get("md"),
+            "manifest": e.get("manifest"),
+            "zeit": e.get("zeit"),
+            "zustand": e.get("zustand"),
+            "erwartet": e.get("erwartet"),
+            "gefunden": e.get("gefunden"),
+            "gepinnt": bool(e.get("gepinnt")),
+            "pruefungen": {"ok": pr.get("ok"), "gesamt": pr.get("gesamt"),
+                           "fehlend": [str(c) for c in (pr.get("fehlend") or [])]},
+        })
+    return {
+        "quelle": "herkunft_history() → herkunft_report() → verify_pair()",
+        "limit": hist.get("limit") or HISTORIE_LIMIT,
+        "anzahl": len(eintraege),
+        "zustand": hist.get("zustand") or "leer",
+        "hinweis": ("Stand beim Signieren; der eigene Beleg dieses Exports entsteht "
+                    "danach und ist der nächste Eintrag."),
+        "eintraege": eintraege,
+    }
+
+
+def _kopf_stufe(zeile: str) -> tuple[int, str] | None:
+    """`## Text` → (2, 'Text'); alles, was kein ATX-Kopf ist, → None."""
+    m = re.match(r"^ {0,3}(#{1,6})\s+(.*)$", zeile or "")
+    return (len(m.group(1)), m.group(2)) if m else None
+
+
+def _herkunft_abschnitt_entfernen(markdown: str) -> tuple[str, int]:
+    """Entfernt jeden mitgeschickten Abschnitt gleichen Namens.
+
+    Der Herkunftsabschnitt ist eine Aussage des Servers über seine eigenen
+    Dateien. Ein Client, der eine gleichnamige Überschrift mitschickt — aus
+    Irrtum oder Absicht —, bekommt sie ersetzt, nicht gedoppelt und nicht als
+    Ersatz akzeptiert. Geschnitten wird bis zur nächsten Überschrift gleicher
+    oder höherer Stufe; Abschnitte, die im Text als Zitat in einem Codeblock
+    stehen, bleiben unangetastet (dort stehen sie nicht als Überschrift).
+    """
+    zeilen = (markdown or "").splitlines()
+    behalten: list[str] = []
+    entfernt = 0
+    im_code = False
+    i = 0
+    while i < len(zeilen):
+        zeile = zeilen[i]
+        if zeile.lstrip().startswith(("```", "~~~")):
+            im_code = not im_code
+        kopf = None if im_code else _kopf_stufe(zeile)
+        if kopf and " ".join(kopf[1].split()).casefold() == _HERKUNFT_TITEL:
+            entfernt += 1
+            stufe = kopf[0]
+            i += 1
+            while i < len(zeilen):
+                if zeilen[i].lstrip().startswith(("```", "~~~")):
+                    im_code = not im_code
+                naechste = None if im_code else _kopf_stufe(zeilen[i])
+                if naechste and naechste[0] <= stufe:
+                    break
+                i += 1
+            while behalten and not behalten[-1].strip():
+                behalten.pop()
+            continue
+        behalten.append(zeile)
+        i += 1
+    return "\n".join(behalten), entfernt
+
+
+def herkunft_markdown(report: dict | None, ersetzt: int = 0) -> str:
     """Der Herkunftsabschnitt für die exportierte Datei.
 
     Reine Wiedergabe von `herkunft_report()` — hier wird nicht geprüft und
     nicht gezählt. Wer den Beleg als Datei weitergibt, soll dieselben Zustände
-    sehen wie das Dashboard und `verify_evidence.py`.
+    sehen wie das Dashboard und `verify_evidence.py`. `ersetzt` nennt, wie viele
+    mitgeschickte Abschnitte gleichen Namens dafür verworfen wurden.
     """
     hist = (report or {}).get("historie") or {}
     eintraege = hist.get("eintraege") or []
@@ -686,10 +769,18 @@ def herkunft_markdown(report: dict | None) -> str:
     zeilen = ["", HERKUNFT_ABSCHNITT, "",
               "Geprüft mit `verify_pair()` — derselbe Pfad wie `verify_evidence.py`. "
               f"Neueste zuerst, {len(eintraege)} von {grenze}.", ""]
+    if ersetzt:
+        zeilen += [f"> {ersetzt} mitgeschickte(r) Abschnitt gleichen Namens wurde(n) ersetzt — "
+                   "dieser Abschnitt stammt vom Server.", ""]
     for e in eintraege:
+        pr = e.get("pruefungen") or {}
+        fehlt = [str(c) for c in (pr.get("fehlend") or []) if c]
+        urteil = (f"{pr.get('ok', '—')}/{pr.get('gesamt', '—')}"
+                  + (f" (fehlt: {', '.join(fehlt)})" if fehlt else "")) if pr else "—"
         zeilen.append("- `" + str(e.get("md") or "—") + "` · " + str(e.get("zustand") or "—")
                       + " · erwartet " + str(e.get("erwartet") or "—")
                       + " · gefunden " + str(e.get("gefunden") or "—")
+                      + " · " + urteil
                       + " · " + str(e.get("zeit") or "—"))
     if not eintraege:
         zeilen.append("- noch kein früheres Paar geprüft")
@@ -725,12 +816,13 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValueError("markdown fehlt")
     # Die Herkunft reist mit: derselbe Bericht, den das Blatt zeigt
-    # (`herkunft_report` → `verify_pair`), als ruhiger Abschnitt am Ende.
+    # (`herkunft_report` → `verify_pair`), als ruhiger Abschnitt am Ende. Der
+    # Abschnitt kommt **immer** vom Server: ein mitgeschickter Abschnitt
+    # gleichen Namens wird entfernt, nicht als Ersatz übernommen.
     herkunft = herkunft_report(mit_historie=HISTORIE_LIMIT)
-    geaendert = False
-    if HERKUNFT_ABSCHNITT not in markdown:
-        markdown = markdown.rstrip("\n") + "\n" + herkunft_markdown(herkunft)
-        geaendert = True
+    markdown, vom_client = _herkunft_abschnitt_entfernen(markdown)
+    markdown = markdown.rstrip("\n") + "\n" + herkunft_markdown(herkunft, ersetzt=vom_client)
+    herkunft["abschnitt"] = {"quelle": "server", "client_teile_ersetzt": vom_client}
     raw = markdown.encode("utf-8")
     if len(raw) > MAX_MARKDOWN_BYTES:
         raise ValueError(f"markdown zu groß ({len(raw)} B > {MAX_MARKDOWN_BYTES} B)")
@@ -757,6 +849,7 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
         "sha256": hashlib.sha256(raw).hexdigest(),
         "erzeugt": time.strftime("%Y-%m-%d %H:%M:%S"),
         "markdown": markdown,
+        "herkunft_abschnitt": herkunft["abschnitt"],
     }
 
     if isinstance(manifest, dict):
@@ -765,11 +858,16 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
         # sonst zeigte das Manifest auf einen Text, den niemand hat.
         stored["md_sha256"] = hashlib.sha256(raw).hexdigest()
         stored["bytes"] = len(raw)
-        if geaendert:
-            # Die vorherige Signatur deckte die alte Prüfsumme. Der Anker hängt
-            # nur am Kettenkopf und bleibt gültig.
-            stored.pop("signatur", None)
-            verification = None
+        # Die Herkunftsreihe gehört in die **signierte** Form: sie beschreibt,
+        # welche Paare der Server zum Signierzeitpunkt geprüft hat, und darf
+        # nicht nachträglich umgeschrieben werden können. Sie liegt zeitlich vor
+        # der Signatur fest (die Datei dieses Exports existiert noch nicht) —
+        # der eigene Beleg ist deshalb der nächste, nicht der erste Eintrag.
+        stored["herkunft_reihe"] = herkunft_reihe(herkunft.get("historie"))
+        # Jeder hereinkommende Text wird umgeschrieben (der Abschnitt wird
+        # angehängt), also deckte eine mitgeschickte Signatur den falschen Text.
+        stored.pop("signatur", None)
+        verification = None
         if signieren and not isinstance(stored.get("signatur"), dict):
             stored = sign_manifest(stored)
         if signieren and not isinstance(stored.get("zeitanker"), dict):
@@ -810,5 +908,8 @@ def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
                               "tsa": anker.get("tsa"), "fehler": anker.get("fehler")}
         result["identitaet"] = (verification.get("herkunft") or {}).get("identitaet") \
             if isinstance(verification.get("herkunft"), dict) else None
+        result["herkunft_reihe"] = {"anzahl": stored["herkunft_reihe"]["anzahl"],
+                                   "zustand": stored["herkunft_reihe"]["zustand"],
+                                   "signiert": bool(isinstance(stored.get("signatur"), dict))}
         result["verification"] = verification
     return result

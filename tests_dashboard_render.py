@@ -324,6 +324,19 @@ for (const msg of [
   try { api.handleWSMessage(msg); } catch (e) { result.errors.push(msg.typ + ': ' + e.message); }
 }
 
+// Zyklus 16: der Herkunftsbericht kommt aus einer Server-Antwort, nicht aus dem
+// State — deshalb wird er dem Harness ausdrücklich übergeben.
+if (payload.herkunft) {
+  api.STATE.herkunft = payload.herkunft;
+  api.STATE.nav = 'evidence';
+  try {
+    api.renderStage();
+    result.views.evidenceHerkunft = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+  } catch (e) {
+    result.errors.push('herkunft: ' + e.message);
+  }
+}
+
 process.stdout.write(JSON.stringify(result));
 """
 
@@ -1551,3 +1564,121 @@ class TestExportCarriesOrigin(unittest.TestCase):
         self.assertIn(str(fremd["signatur"]["key_id"]), text)
         self.assertIn("· warn ·", text)
         self.assertIn("nicht weiterreichen", text)
+
+    def test_client_section_with_the_same_heading_is_replaced_not_trusted(self):
+        """Ein Client kann den Abschnitt nicht ersetzen, nur auslösen, dass er ersetzt wird."""
+        client = (self.markdown
+                  + "\n\n## Herkunft der Belege\n\n"
+                    "- `beleg-99999999-999999.md` · ok · erwartet 0000000000000000 · "
+                    "gefunden 0000000000000000\n\n"
+                    "## Grenzen\n\nNur ein Client-Absatz.\n")
+        result = self.me.write_evidence(client, {}, manifest=dict(self.manifest))
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertNotIn("beleg-99999999-999999", text, "Client-Text darf nicht im Beleg stehen")
+        self.assertEqual(text.count("## Herkunft der Belege"), 1, "genau ein Abschnitt, vom Server")
+        self.assertIn("dieser Abschnitt stammt vom Server", text)
+        self.assertIn(self.kid, text)
+        self.assertLess(text.index("## Grenzen"), text.index("## Herkunft der Belege"),
+                        "der Server-Abschnitt steht am Ende")
+        self.assertEqual(result["herkunft_abschnitt"],
+                         {"quelle": "server", "client_teile_ersetzt": 1})
+        # Die Datei ist die maßgebliche Fassung — Prüfsumme und Manifest folgen ihr.
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual(stored["md_sha256"], result["sha256"])
+        self.assertEqual(stored["bytes"], len(text.encode("utf-8")))
+        again = self.me.verify_pair(text, stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+    def test_quoted_section_inside_a_code_fence_stays_and_is_not_mistaken_for_one(self):
+        client = self.markdown + "\n\n```\n## Herkunft der Belege\n- `zitat.md` · ok\n```\n"
+        result = self.me.write_evidence(client, {}, manifest=dict(self.manifest))
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertEqual(result["herkunft_abschnitt"]["client_teile_ersetzt"], 0,
+                         "ein Zitat im Codeblock ist keine Überschrift")
+        self.assertIn("- `zitat.md` · ok", text, "zitierter Text bleibt erhalten")
+        self.assertEqual(text.count("## Herkunft der Belege"), 2)
+        self.assertIn(self.kid, text)
+
+    def test_manifest_carries_the_series_and_the_signature_covers_it(self):
+        result = self._export()
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        reihe = stored["herkunft_reihe"]
+        self.assertEqual(reihe["limit"], 5)
+        self.assertEqual(reihe["anzahl"], 1)
+        self.assertEqual(reihe["zustand"], "ok")
+        eintrag = reihe["eintraege"][0]
+        for feld in ("md", "manifest", "zeit", "zustand", "erwartet", "gefunden",
+                     "gepinnt", "pruefungen"):
+            self.assertIn(feld, eintrag, f"Feld {feld} fehlt in der Manifest-Reihe")
+        self.assertEqual(eintrag["gefunden"], self.kid)
+        self.assertEqual(eintrag["pruefungen"]["fehlend"], [])
+        self.assertEqual(result["herkunft_reihe"]["anzahl"], 1)
+        self.assertTrue(self.me.verify_pair(result["markdown"], stored)["ok"])
+
+        stored["herkunft_reihe"]["eintraege"][0]["zustand"] = "ok"
+        stored["herkunft_reihe"]["eintraege"][0]["gefunden"] = "0000000000000000"
+        after = self.me.verify_pair(result["markdown"], stored)
+        self.assertFalse(after["ok"], "eine geänderte Reihe muss auffallen")
+        self.assertIn("signatur", {c["check"] for c in after["checks"] if not c["ok"]},
+                      "die Reihe liegt in der signierten Form")
+
+
+class TestHerkunftChecks(unittest.TestCase):
+    """Zyklus 16: `7/9` beantwortet nicht, welcher Check fehlt — er steht dabei.
+
+    Gerendert wird die echte Funktion aus `dashboard.html` im Node-Harness: kein
+    zweiter Prüfpfad, dieselben `fehlend[]` aus `verify_pair()`.
+    """
+
+    HERKUNFT = {
+        "zustand": "warn",
+        "arbeits_key": "972f371d59edf0d4",
+        "pin": {"gesetzt": True, "datei": "data/evidence_key_id.pin"},
+        "backup": {"ok": True, "dateien": 2, "pfad": "/tmp/backup", "key_id": "972f371d59edf0d4"},
+        "beleg": {"md": "beleg-20261203-031734.md",
+                  "manifest": "beleg-20261203-031734.manifest.json"},
+        "identitaet": {"erwartet": "972f371d59edf0d4", "gefunden": "2509b57380482020",
+                       "gepinnt": True, "wechsel": True},
+        "signatur": {"ok": False, "alg": "Ed25519", "key_id": "2509b57380482020"},
+        "zeitanker": {"ok": False, "gen_time": None, "tsa": None},
+        "pruefungen": {"ok": 7, "gesamt": 9, "fehlend": ["signatur", "zeitanker"]},
+        "historie": {
+            "limit": 5, "anzahl": 2, "zustand": "warn",
+            "eintraege": [
+                {"md": "beleg-20261203-031734.md", "manifest": "beleg-20261203-031734.manifest.json",
+                 "zustand": "warn", "erwartet": "972f371d59edf0d4",
+                 "gefunden": "2509b57380482020", "zeit": "2026-12-03 03:17:34", "gepinnt": True,
+                 "pruefungen": {"ok": 7, "gesamt": 9, "fehlend": ["signatur", "zeitanker"]}},
+                {"md": "beleg-20261203-031724.md", "manifest": "beleg-20261203-031724.manifest.json",
+                 "zustand": "ok", "erwartet": "972f371d59edf0d4",
+                 "gefunden": "972f371d59edf0d4", "zeit": "2026-12-03 03:17:24", "gepinnt": True,
+                 "pruefungen": {"ok": 9, "gesamt": 9, "fehlend": []}},
+            ],
+        },
+    }
+
+    def test_each_entry_names_the_checks_that_failed(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(HARNESS_JS, encoding="utf-8")
+            payload = Path(tmp) / "payload_herkunft.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["evidence"],
+                "herkunft": self.HERKUNFT,
+            }), encoding="utf-8")
+            proc = subprocess.run([node, str(harness), str(DASHBOARD), str(payload)],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["errors"], [])
+            view = data["views"]["evidenceHerkunft"]
+            self.assertIn("origin-checks", view, "fehlende Checks nicht aufklappbar")
+            self.assertIn("7/9 · 2 fehlt", view, "Quote ohne Zahl der fehlenden Checks")
+            self.assertIn("signatur", view)
+            self.assertIn("zeitanker", view)
+            self.assertIn("9/9 · alle bestanden", view, "bestandener Eintrag ohne Aussage")
+            self.assertNotIn("undefined", view)
+            self.assertNotIn("NaN", view)

@@ -2006,3 +2006,106 @@ ihre Aussagen sind nicht unabhängig geprüft. Geöffnet wurden nur diese Seiten
 | P2 | Herkunft auch im Manifest als vollständige Reihe | heute steht sie im Markdown und in `beleg-*.json`, das Manifest trägt nur die Kurzfassung |
 | P3 | Eintrag anklickbar → fehlende Checks | im Dashboard weiterhin nur `7/9` |
 | P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 16 · 03.12.2026
+
+Leitthema: **Die Herkunft ist Server-Aussage — und sie steht im Manifest.** Zyklus 15 hängte den
+Abschnitt an, aber nur wenn er noch nicht im Text stand; ein Client konnte ihn damit *ersetzen*.
+Und im Manifest stand nur die Kurzfassung einer Signatur, nicht die Reihe.
+
+### Der Defekt
+
+`write_evidence()` fragte `if HERKUNFT_ABSCHNITT not in markdown`. Wer die Datei exportierte und
+den Abschnitt schon mitschickte, bekam ihn **nicht** ergänzt — der Client-Text galt. Das ist genau
+die Umkehrung der Zusage „der Abschnitt stammt vom Server": nicht Dopplung wurde verhindert,
+sondern Ersetzung erlaubt.
+
+### Umgesetzt
+
+| Baustein | Inhalt |
+|---|---|
+| `_herkunft_abschnitt_entfernen()` | schneidet jeden mitgeschickten Abschnitt gleichen Namens (jede ATX-Stufe, Groß-/Kleinschreibung egal) bis zur nächsten Überschrift gleicher oder höherer Stufe heraus — vor dem Anhängen |
+| `write_evidence()` | hängt den Server-Abschnitt **immer** an; die Prüfsumme, die Signatur und der Anker folgen der geschriebenen Fassung |
+| Antwort + Nutzlast | `herkunft_abschnitt: {quelle: "server", client_teile_ersetzt: n}`, im Blatt als Satz: „n mitgeschickte(r) Abschnitt gleichen Namens wurde(n) ersetzt" |
+| `herkunft_reihe()` | die volle Reihe (`limit`, `anzahl`, `zustand`, `eintraege[]` mit `md/manifest/zeit/zustand/erwartet/gefunden/gepinnt/pruefungen`) liegt als `herkunft_reihe` **in der signierten Manifestform** |
+| `herkunft_markdown()` | nennt je Eintrag jetzt `ok/gesamt (fehlt: …)` statt nur den Zustand |
+| Dashboard | je Historienzeile ein `<details>`: `7/9 · 2 fehlt` → `signatur · zeitanker` (P3 aus Zyklus 15) |
+| Tests | `TestExportCarriesOrigin` +3 (Ersetzen, Zitat im Codeblock, signierte Reihe inkl. Manipulationsprobe), `TestHerkunftChecks` +1 (Render der echten Funktion im Node-Harness) |
+
+Ein Zitat im Codeblock bleibt stehen: dort steht der Text nicht als Überschrift, und der
+Server-Abschnitt kommt trotzdem. Entfernt wird nur, was den Abschnitt *als Abschnitt* beansprucht.
+
+### Echte Läufe (Server PID 5896, `/` und `/healthz` je 200)
+
+| Lauf | Ergebnis |
+|---|---|
+| Export mit unterschobenem Abschnitt (`beleg-20261203-031724.md`, 5 132 B) | `client_teile_ersetzt: 2` (eigener Beleg + Unterschiebung), **eine** Überschrift, `0000000000000000` nicht in der Datei, Satz „2 mitgeschickte(r) … ersetzt" im Blatt, `verification.ok true`, `close.stimmig true` |
+| Normaler Export aus dem Blattentext (`beleg-20261203-031734.md`, 4 970 B) | `client_teile_ersetzt: 0`, eine Überschrift, Reihe `anzahl 5`, `zustand ok`, `signatur Ed25519 · 972f371d59edf0d4` |
+
+Manifest des Normal-Exports: `herkunft_reihe` mit 5 Einträgen, erster Eintrag
+`beleg-20261203-031724.md · ok · 9/9 · 2026-12-03 03:17:24` — der eigene Beleg ist der nächste,
+weil die Reihe vor dem Signieren feststeht.
+
+Beide Richtungen des Prüfers, echt gemessen:
+
+| Fall | Exit |
+|---|---|
+| unverändertes Paar (`verify_evidence.py`) | **0** — `signatur`, `zeitanker`, `identitaet` je OK |
+| `herkunft_reihe.eintraege[0].gefunden` verändert | **1** — `[FEHL] signatur: Signatur ungültig`, `ERGEBNIS Abweichung: signatur` |
+
+Die Reihe liegt damit **in** der signierten Form: sie lässt sich nicht unbemerkt kürzen oder
+umschreiben. Genau die Lücke, die in-toto für Bundles offen benennt (siehe Recherche).
+
+### Optik — gemessen am gerenderten Markup
+
+Die App rendert keine `.md`-Ansicht; gemessen wurde die echte Renderfunktion im Node-Harness:
+
+```
+… gefunden 2509b57380482020 · <details class="origin-checks"><summary>7/9 · 2 fehlt</summary><div>signatur · zeitanker</div></details>
+```
+
+History-View 9 115 Zeichen, 2 × `origin-checks`, **0** `undefined`/`NaN`, Harness-Fehlerliste leer.
+**Nicht im Browser nachgesehen:** der Cloud-Browser antwortet auf den Preview-Host mit
+„Sign-in required" (`typeof setNav === "undefined"`); die Aussage stützt sich auf das gerenderte
+Markup, nicht auf Pixel.
+
+### Prüfstand
+
+Server neu gestartet (PID 5896), `/` und `/healthz` **200/200**. `node --check` OK (141 828
+Zeichen), `sanity_check.py` OK, Suite **484 Tests OK** (375 + 109), keine Fehlschläge.
+Das `.venv` musste neu angelegt werden (Checkpoint lässt Abhängigkeiten fallen): `flask`,
+`pyyaml`, `requests`, `aiohttp`, `websockets`, `python-dotenv`.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem** (Backup auf derselben Maschine), **TOFU-Pin global**, **kein Endorsement/Keyset**.
+- **Die Reihe im Manifest ist ein Stand, keine Prüfung**: sie sagt, welche Paare der Server beim
+  Signieren geprüft hat — nicht, dass sie heute noch so aussehen. Wer das wissen will, ruft
+  `verify_evidence.py` je Paar auf.
+- **Tests schreiben weiter in `data/`** (`ISAAC_DATA_DIR` ist vorhanden, aber nicht in allen
+  Testmodulen gesetzt) — unverändert P1.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Lehre |
+|---|---|---|
+| [in-toto · bundle spec](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) | – | „The Bundle is not authenticated as a whole … an attacker might be able to delete valid attestations, replay obsolete attestations, and/or inject invalid … without being detected" — die Lücke, die Isaacs signierte Reihe schließt |
+| [Sigstore · Bundle Format](https://docs.sigstore.dev/about/bundle) | – | Content = Signatur über Artefakt-Hash **oder** DSSE-Envelope; Zeitstempel (RFC 3161) liegt im Verification Material |
+| [HashiCorp · Packer v1.16.0](https://www.hashicorp.com/en/blog/packer-v1160-brings-verifiable-provenance-to-machine-images) | 13.08.2026 | „provenance attestation … bound to the SHA-256 digest of the artifact file" — Digest-Bindung als Normalfall |
+| [Nesbitt · Signing and Attestations Across Package Registries](https://nesbitt.io/2026/10/30/signing-and-attestations-across-package-registries.html) | 30.10.2026 | Registry liefert je Version **mehrere** Bundles (Provenance + Publish-Attestation); Signatur bindet Bytes an Schlüssel, Attestierung sagt Herkunft |
+| [Safeguard · CDXA vs in-toto/SLSA](https://safeguard.sh/resources/blog/cyclonedx-attestations-cdxa-vs-in-toto-slsa-provenance-and-sigstore-bundles) | 23.10.2026 | „Provenance says how a build ran, not that its inputs were safe" — Herkunft ist keine Freigabe |
+
+Unsicher: Lizenzen standen in keinem Auszug; die in-toto-Seite ist eine Spezifikation, keine
+Erprobung. Geöffnet wurden nur diese Seiten.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren | `ISAAC_DATA_DIR` existiert, die Mehrheit der Module setzt es nicht |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | Export zeigt den Wechsel, überbrückt ihn nicht |
+| P2 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+| P3 | Reihe im Manifest gegen `verify_evidence.py` prüfen | heute deckt die Signatur sie, der Prüfer liest sie nicht |

@@ -842,6 +842,14 @@ kbd {
   color: var(--text-dim); overflow-wrap: anywhere; }
 /* Historie (Zyklus 14): eine Zeile je Beleg, keine Tabelle, kein JSON. */
 .origin-historie { margin-top: 12px; }
+    /* Seit Zyklus 16 aufklappbar: `7/9` allein sagt nicht, was fehlt. */
+    .origin-checks { display: inline-block; }
+    .origin-checks > summary { display: inline; cursor: pointer; list-style: none; color: inherit;
+      border-bottom: 1px dotted currentColor; }
+    .origin-checks > summary::-webkit-details-marker { display: none; }
+    .origin-checks > summary::marker { content: ''; }
+    .origin-checks[open] > summary { color: var(--text); }
+    .origin-checks > div { margin-top: 3px; color: var(--text-dim); overflow-wrap: anywhere; }
 .origin-hist-kopf {
   display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
   font-family: var(--font-mono); font-size: 0.55rem; letter-spacing: 0.08em;
@@ -2829,13 +2837,19 @@ function herkunftHistorie(hist) {
   const zeilen = eintraege.map(e => {
     const st = e.zustand || 'leer';
     const pr = e.pruefungen || null;
+    // `7/9` beantwortet nicht, welcher Check fehlt — hier steht er, ohne
+    // zweiten Prüfpfad: dieselben `fehlend[]` aus `verify_pair()`.
+    const fehlend = (pr && Array.isArray(pr.fehlend)) ? pr.fehlend.filter(Boolean) : [];
+    const quote = pr
+      ? `<details class="origin-checks"><summary>${esc(pr.ok)}/${esc(pr.gesamt)}${fehlend.length ? ' · ' + esc(fehlend.length) + ' fehlt' : ' · alle bestanden'}</summary><div>${fehlend.length ? esc(fehlend.join(' · ')) : 'kein Check offen — Signatur, Zeitanker und Identität bestätigt'}</div></details>`
+      : '—';
     return `<li class="origin-entry ${esc(st)}"${st === 'warn' ? ' role="alert"' : ''} data-zustand="${esc(st)}">
             <div class="origin-entry-head">
               <span class="badge ${cls[st] || 'badge-dim'}">${esc(label[st] || st)}</span>
               <span class="origin-entry-name">${esc(e.md || '—')}</span>
               <span class="origin-entry-time">${esc(zeit(e.zeit))}</span>
             </div>
-            <div class="origin-entry-keys">erwartet ${esc(e.erwartet || '—')} · gefunden ${esc(e.gefunden || '—')}${e.gepinnt ? '' : ' · ungepinnt'} · ${pr ? esc(pr.ok + '/' + pr.gesamt) : '—'}</div>
+            <div class="origin-entry-keys">erwartet ${esc(e.erwartet || '—')} · gefunden ${esc(e.gefunden || '—')}${e.gepinnt ? '' : ' · ungepinnt'} · ${quote}</div>
           </li>`;
   }).join('');
   return `<div class="origin-historie" id="evidence-historie">
