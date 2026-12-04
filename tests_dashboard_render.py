@@ -2234,6 +2234,41 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertLess(view.index("f74bee3e"), view.index("abc12345"))
         self.assertNotIn("undefined", view)
 
+    def test_the_claim_card_reconciles_rows_and_runs(self):
+        """Zyklus 38: auch die Behauptungs-Karte nennt die Zeilen ohne Lauf."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "behauptung": {
+                "ok": True, "regeln_sind_setzung": True,
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 1118 von 1118 "
+                          "Zeilen; 48 echte Läufe + 1070 Smoke-Zeilen, kein "
+                          "200-Zeilen-Fenster)",
+                "laeufe": 48, "mit_behauptung": 27, "belegt": 0, "fraglich": 27,
+                "nicht_belegbar": 0, "ohne_behauptung": 21,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 27,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results vorhanden",
+                "behauptung_quellen": {"audit": 0, "task_results": 27},
+                "liste": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "abgleich": {"stimmig": True, "geprueft": 4, "gleichungen": [
+                    {"name": "Läufe + Smoke-Zeilen = gelesene Zeilen",
+                     "formel": "1118 = 1118", "ok": True}]},
+                "gelesen": 1118, "db_zeilen": 1118, "cap": 50000, "gekuerzt": False,
+                "hinweis": None,
+                "smoke": 1070, "echt": 48,
+                "smoke_gruende": {"provider:benchmark-provider": 949,
+                                  "testbeschreibung": 83},
+                "smoke_regel": "provider enthält stub/mock/benchmark/fake/dummy",
+                "bestand_von": "2026-11-30 04:22:24",
+                "bestand_bis": "2026-12-04 07:40:00",
+                "gemessen_um": "2026-12-04 08:10:00"},
+        })
+        self.assertIn("pruef-behauptung-smoke", view)
+        self.assertIn("1118 Zeilen gelesen = 48 echte L\u00e4ufe + 1070 Smoke-Zeilen", view)
+        self.assertIn("provider:benchmark-provider: 949", view)
+        self.assertIn("4 Gleichungen", view)
+        self.assertNotIn("undefined", view)
+
     def test_a_claim_check_error_is_spoken_out(self):
         view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
                           "behauptung": {"ok": False,
@@ -3073,6 +3108,41 @@ class TestBelegAbdeckung(unittest.TestCase):
             self.me.behauptung(limit=0)
         with self.assertRaises(ValueError):
             self.me.behauptung(limit=501)
+
+    def test_the_claim_answer_names_the_rows_it_did_not_count(self):
+        """Zyklus 38: `behauptung()` nennt die Smoke-Zeilen genauso wie der Bericht."""
+        db = self.data / "isaac.db"
+        if db.exists():
+            db.unlink()
+        con = sqlite3.connect(db)
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("echt-1", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("echt-2", "2026-12-01T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("cp_0001", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("stub-1", "2026-12-01T13:00:00", "Testlauf", "", 1.0, 1, "stub")])
+            con.commit()
+        finally:
+            con.close()
+        (self.data / "audit.jsonl").write_text("", encoding="utf-8")
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": [], "scan": 0})
+
+        res = self.me.behauptung()
+        self.assertEqual(res["gelesen"], 4)
+        self.assertEqual(res["laeufe"], 2)
+        self.assertEqual(res["smoke"], 2)
+        self.assertEqual(res["echt"], 2)
+        self.assertEqual(res["smoke_gruende"], {"provider:stub": 1, "test-id": 1})
+        self.assertIn("2 echte Läufe + 2 Smoke-Zeilen", res["quelle"])
+        letzte = res["abgleich"]["gleichungen"][-1]
+        self.assertEqual(letzte["name"], "Läufe + Smoke-Zeilen = gelesene Zeilen")
+        self.assertEqual(letzte["formel"], "4 = 4")
+        self.assertTrue(letzte["ok"])
+        self.assertEqual(res["abgleich"]["geprueft"], 4)
+        self.assertTrue(res["abgleich"]["stimmig"], res["abgleich"]["gleichungen"])
+        self.assertNotIn("smoke-1", [r["id"] for r in res["liste"]])
 
     def test_a_truncated_bestand_is_named_in_the_claim_check(self):
         self._bestand([(tid, f"2026-12-01T{i:02d}:00:00")

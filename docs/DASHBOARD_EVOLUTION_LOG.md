@@ -3849,3 +3849,89 @@ Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7b
 **Commit dieses Zyklus:** `e7866b1` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **47** im Artifact (9 neue datierte Fundstellen,
 2 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 38 · 04.12.2026 · Beide Antworten nennen jetzt denselben Nenner
+
+**Prüfung des Ist-Stands aus Zyklus 37 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `e7866b1` und `59f1bf7` im Verlauf, `HEAD = 59f1bf7` |
+| Remote-Verweis | `git ls-remote --heads origin …` → **`59f1bf7949bd…`**, identisch mit `HEAD` |
+| Kernel | lief (PID 26628), `GET /` **200**, `/healthz` **200** |
+| Bericht | `laeufe **48**`, `gelesen 1118`, `smoke **1070**` mit den drei Gründen, `widerspruch 27 / gezeigt 20 / gekuerzt true`, `belegt 0`, vierte Gleichung **`1118 = 1118`**, `abgleich {stimmig true, geprueft 4}`, `snapshot **c44bdab1**…`, `?run=7c2624d4` → `position 5 von 48`, `stimmig true` |
+| Abweichung zur Vorgabe | **keine** — alle Vorgabezahlen stimmen |
+
+**Der Befund, der den Punkt bestimmt hat:** derselbe Bestand wird von **zwei** Endpunkten beantwortet. `/api/evidence/report`
+war seit Zyklus 37 vollständig; `/api/evidence/behauptung` meldete `laeufe 48` neben `gelesen 1118` **ohne** `smoke`,
+ohne Gründe und mit **drei** statt vier Gleichungen — also genau der Mangel, der im Bericht schon geschlossen war,
+stand in der zweiten Antwort noch offen. Zwei Antworten über denselben Bestand, die verschiedene Nenner nennen, sind
+der klassische Widerspruch.
+
+**Recherche (neu seit Liste Rev 47, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| icommunix, *Building contact-centre reporting pipelines with explicit metric definitions* — https://icommunix.com/insights/contact-centre-data-pipelines | 01.11.2026 | „Capture source/mapping/metric versions, permitted coverage markers, accepted/exception populations and the measure's numerator and denominator" | Nenner und Ausnahmen gehören zum Vertrag jeder Antwort |
+| DataKitchen, *Why do two dashboards show different numbers?* — https://datakitchen.io/answers/why-do-two-dashboards-show-different-numbers/ | 20.10.2026 | beide können „funktionieren" und trotzdem abweichen; der Ausweg ist **eine** autoritative Definition, getestet | Zwei Endpunkte dürfen nicht zwei Definitionen haben |
+| ones.com, *Why Do Data Analysis Results Seem Inconsistent Across Reports?* — https://ones.com/blog/why-do-data-analysis-results-seem-inconsistent-across-reports | 22.10.2026 | „A percentage does not match the underlying count"; „One report includes … test records" | Genau die Smoke-Zeilen-Frage |
+| oneuptime, *Write Prometheus Ratio Alerts When Labels Differ* — https://oneuptime.com/blog/post/2026-11-21-prometheus-ratio-alert-label-matching/view | 21.11.2026 | Zähler und Nenner mit verschiedenen Labels ergeben „nichts" — die Populationen müssen zusammenpassen | Gleiche Population auf beiden Seiten |
+| oneuptime, *Span-Metric Counter Collisions* — https://oneuptime.com/blog/post/2026-11-28-alloy-spanmetrics-multiple-instance-collisions/view | 28.11.2026 | zwei Schreiber mit identischen Labels vermischen Werte (100, 40, 105, 43) | Herkunft der Zahl muss unterscheidbar bleiben |
+| credibledata, *One number for each metric* — https://www.credibledata.com/guides/conflicting-metric-definitions | 29.11.2026 | eine geschriebene Definition pro Metrik, die jeder Report liest | Eine Quelle, zwei Ansichten — nicht zwei Rechnungen |
+| diacto, *Single Source of Truth Data* — https://www.diacto.com/feeds/blog/single-source-of-truth-data | 25.11.2026 | „A direct answer starts by pulling the actual query or measure behind each dashboard and comparing them line by line" | Definitionen nebeneinanderlegen, nicht diskutieren |
+| dev.to (FluxH91), *EU SaaS Metrics Dashboard* — https://dev.to/fluxh91/eu-saas-metrics-dashboard-privacy-friendly-product-kpis-and-backend-counter-reconstruction-396d | 03.10.2026 | „Can it reproduce a historical answer, expose provenance …?" | Nachrechenbarkeit als Auswahlkriterium |
+| Databricks, *Advanced techniques for metric views* — https://docs.databricks.com/gcp/en/uc-semantics/metric-views/advanced-techniques | Stand 25.11.2026 | Maße referenzieren bestehende Maße statt Logik zu kopieren („composability") | Der zweite Endpunkt soll dieselbe Rechnung benutzen |
+
+Bewusst ausgelassen (kein belegbares Datum in der Quelle): keine Kandidaten in diesem Takt — alle neun Treffer
+waren datiert; undatierte Treffer wurden gar nicht erst aufgenommen.
+
+**Der geschlossene Punkt: die Behauptungs-Antwort nennt die Zeilen ohne Lauf genauso.**
+
+- `behauptung()` trägt jetzt `smoke` (**1070**), `echt` (**54**), `smoke_gruende`, `smoke_regel`, `smoke_bedeutung`.
+- `quelle` schreibt die Aufteilung aus: „… 1124 von 1124 Zeilen; **54 echte Läufe + 1070 Smoke-Zeilen**".
+- **Vierte Gleichung** auch hier: `Läufe + Smoke-Zeilen = gelesene Zeilen` (`1124 = 1124`); `abgleich.geprueft` **3 → 4**.
+- Prüfstand-Karte: `#pruef-behauptung-smoke` — „1124 Zeilen gelesen = 54 echte Läufe + 1070 Smoke-Zeilen
+  (provider:benchmark-provider: 949 · provider:mock-provider: 38 · testbeschreibung: 83) · Regel: …".
+- Keine neue Zählung: beide Endpunkte rufen dieselbe Bestandslesung (`alle_persisted_runs`) und dieselbe Regel.
+
+Die Punkte aus Liste 47 fielen weg: Browser-Optik (Preview „Sign-in required"), R/W/X und Provider (Nutzerentscheidung),
+Berichtssignatur mit zweitem Zeitanker, Alarm-Zustellweg, Aufbewahrungspolicy, OWASP-Export (Spec nicht belegbar),
+Trace je Lauf/„held"/`record_*` (kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen), `belegt 0`/R1.
+
+**Echt gemessen am laufenden Kernel (PID 27787, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `/api/evidence/report` | **200** · `54 / 1124` · `smoke 1070` · `widerspruch 27 / gezeigt 20 / gekuerzt true` · `belegt 0` · `snapshot d9370f5b…` · 4 Gleichungen, `stimmig true`, `geprueft 4` |
+| `/api/evidence/behauptung` | **200** · `laeufe 54` · `gelesen 1124` · `smoke 1070` · `echt 54` · `smoke_gruende {provider:benchmark-provider 949, provider:mock-provider 38, testbeschreibung 83}` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 27` · **4 Gleichungen**, `stimmig true`, letzte `1124 = 1124` |
+| `quelle` der Behauptungs-Antwort | „… (ganzer Bestand: 1124 von 1124 Zeilen; **54 echte Läufe + 1070 Smoke-Zeilen**, kein 200-Zeilen-Fenster)" |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, Regel **aus dem Text neu gebaut**, kein Berichts-Code) | 1 124 Zeilen → `echt 54`, `smoke 1070`, gleiche Gründe; **beide** Endpunkte stimmen in `laeufe`, `gelesen`, `smoke`, `smoke_gruende` und in der Gleichung überein |
+
+**Was sich gegenüber Zyklus 37 geändert hat — und warum.** Laufzahl **48 → 54**, Zeilen **1118 → 1124**,
+`ohne_behauptung` **21 → 27**: der Boot dieses Takts legte **sechs** echte Goal-Läufe an (zwei Dreier-Gruppen; Zyklus 37
+hatte keine), die `failed` enden und damit ohne Behauptung zählen. `smoke` bleibt **1070** (die neuen Zeilen sind keine
+Smoke-Zeilen), `widerspruch` bleibt **27 / 20 / true**, `belegt 0`, `snapshot c44bdab1… → **d9370f5b…**` (neue Zeilen
+ändern den Bestand). Der Endstart (PID 29776) legte **keine** weiteren Läufe an: 54/1124 stehen.
+
+**Prüfungen.** Block A **468 OK** (313,5 s; 466 + 2 neue Tests), Block B **114 OK** (76,2 s) = **582**, kein Verlust
+(466/114 → 468/114). Beide Blöcke mit **gestopptem** Kernel; `data/` danach **unverändert `ecad8c62…`** (33 Dateien).
+Kernel-Schreibvorgänge des Endstarts einzeln benannt: `audit.jsonl`, `background_state.json`, `decay_state.json`,
+`instincts.json` — `isaac.db` **unverändert** (keine Goal-Läufe). `sanity_check.py` → `Ergebnis: OK`;
+`node --check` → OK (1 Scriptblock, 214 834 Zeichen). Getrackter Baum (`ec99b9e4…`, 822 Dateien) unverändert bis auf
+`dashboard.html`, `monitor_evidence.py`, `tests_dashboard_render.py`.
+
+Neu: `test_the_claim_answer_names_the_rows_it_did_not_count` (2 echte + `cp_` + `stub` → `smoke 2`, Gründe
+`{provider:stub, test-id}`, vierte Gleichung `4 = 4`, `stimmig`, `geprueft 4`) und
+`test_the_claim_card_reconciles_rows_and_runs` (Karte: Aufteilung, Gründe, „4 Gleichungen").
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Fortschritt der kognitiven Kernel-Fähigkeit (A). Geändert: `monitor_evidence.py` (`behauptung`), `dashboard.html`
+(Karte), `tests_dashboard_render.py`; Kernel, Executor, Memory, Governance nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt; keine Signatur, kein zweiter Zeitanker; kein
+`belegt`/R1; Provider, R/W/X-Erteilung, Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster bleiben
+Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **48** im Artifact.

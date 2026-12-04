@@ -1334,6 +1334,12 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         {"name": "len(Liste) = min(Anzahl, Obergrenze)",
          "links": len(liste), "rechts": min(zahlen["laeufe"], limit),
          "nenner": "angezeigte Liste"},
+        # Zyklus 38: dieselbe Rechnung wie im Bericht — die Zeilen, die kein Lauf
+        # sind, sind auch hier benannt statt weggelassen.
+        {"name": "Läufe + Smoke-Zeilen = gelesene Zeilen",
+         "links": zahlen["laeufe"] + int(meta["smoke"] or 0),
+         "rechts": meta["gelesen"],
+         "nenner": "Smoke-Zeilen nach der Regel in `smoke_regel`"},
     ]
     for g in gleichungen:
         g["ok"] = g["links"] == g["rechts"]
@@ -1343,9 +1349,11 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     return {
         "ok": True,
         "quelle": (f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {zeilen} "
-                   f"Zeilen, Obergrenze {meta['cap']})" if meta["gekuerzt"] else
+                   f"Zeilen, Obergrenze {meta['cap']}; davon {meta['smoke']} Smoke-Zeilen "
+                   f"nicht als Läufe gezählt)" if meta["gekuerzt"] else
                    f"task_results + audit.jsonl (ganzer Bestand: {meta['gelesen']} von "
-                   f"{zeilen} Zeilen, kein 200-Zeilen-Fenster)"),
+                   f"{zeilen} Zeilen; {len(urteile)} echte Läufe + {meta['smoke']} "
+                   f"Smoke-Zeilen, kein 200-Zeilen-Fenster)"),
         "regeln": [dict(r) for r in BEHAUPTUNG_REGELN],
         "regeln_sind_setzung": True,
         "reihenfolge": list(BEHAUPTUNG_REIHENFOLGE),
@@ -1386,6 +1394,14 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         "cap": meta["cap"],
         "gekuerzt": meta["gekuerzt"],
         "hinweis": meta["hinweis"],
+        "smoke": meta["smoke"],
+        "echt": meta["echt"],
+        "smoke_gruende": dict(meta.get("smoke_gruende") or {}),
+        "smoke_regel": SMOKE_REGEL,
+        "smoke_bedeutung": ("Gelesene Zeilen, die kein echter Lauf sind: sie werden weder "
+                            "geurteilt noch gezählt, aber ausgewiesen — "
+                            "`laeufe + smoke = gelesen`; welcher Grund greift, steht in "
+                            "`smoke_gruende`, die Regel im Klartext in `smoke_regel`"),
         "bestand_von": _ts_text(min(zeiten)) if zeiten else None,
         "bestand_bis": _ts_text(max(zeiten)) if zeiten else None,
         "gemessen_um": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
