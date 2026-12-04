@@ -1954,12 +1954,20 @@ ZEILEN_REGEL = (
     "dieselbe Id trägt hier dieselben Werte wie in der Liste von "
     "`/api/evidence/behauptung`; `satz` ist der Text der Regel, keine neue Bewertung")
 
+# Zyklus 54 (Reparatur): Der Satz war nach Zyklus 53 stehen geblieben und sagte das
+# Gegenteil des ausgelieferten Vertrags — „er ändert sich nicht mit `limit` oder
+# `cursor`" während `etag` genau daraus gebildet wird. Zwei Aussagen in derselben
+# Antwort, von denen eine falsch war; jetzt nennt der Satz beide Tags und wer was
+# bekommt.
 SNAPSHOT_WIEDERHOLUNG = (
-    "Der Bericht ist wiederholbar: `etag` = W/\"<snapshot.id>\" benennt den Bestand, "
-    "nicht die Seite (er ändert sich nicht mit `limit` oder `cursor`). Ein Abruf mit "
-    "`If-None-Match: <etag>` bekommt bei unverändertem Bestand **304 ohne Body**, sonst "
-    "200 mit neuem Tag. Ein 304 belegt nur, dass der Tag beim Lesen passte — nicht, "
-    "dass der Bestand unverändert bleibt")
+    "Der Bericht ist wiederholbar: `etag` = W/\"<16 Hex>\" benennt die **ausgelieferte "
+    "Darstellung** (Endpunkt, Snapshot-Id, `limit`, Position, Filter, Fokus) und ändert "
+    "sich mit jeder dieser Angaben; `etag_bestand` = W/\"<snapshot.id>\" benennt den "
+    "Bestand und ist in beiden Antworten gleich. Ein Abruf mit "
+    "`If-None-Match: <etag>` bekommt für **genau diese Darstellung** 304 ohne Body, "
+    "sonst 200 mit neuem Tag — mit dem Bestands-Tag kommt 200, nicht 304. Ein 304 "
+    "belegt nur, dass der Tag beim Lesen passte — nicht, dass der Bestand unverändert "
+    "bleibt")
 
 
 def snapshot_id(urteile: list[dict]) -> str:
@@ -2177,15 +2185,18 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                                          zeilen[-1], snap, filter_wert)
                             if zeilen and ab + len(zeilen) < len(liste) else None)
     # Zyklus 48: was eine Zeile verspricht, wird in der Antwort selbst geprüft.
-    mit_regel = [e for e in zeilen if e.get("regel") is not None]
+    # Zyklus 54: eigener Name — vorher hieß diese Seitenliste `mit_regel` und
+    # überschrieb damit die Bestandszahl; die Antwort nannte bei `limit=5` fünf
+    # geregelte Läufe neben 108 gelesenen.
+    zeilen_mit_regel = [e for e in zeilen if e.get("regel") is not None]
     bestand_ids = {str(e.get("id") or "") for e in liste}
     zeilen_pruefungen = [
         {"name": "jede Zeile mit Regel trägt den Satz der Regel",
-         "links": sum(1 for e in mit_regel if str(e.get("satz") or "").strip()),
-         "rechts": len(mit_regel),
-         "ok": all(str(e.get("satz") or "").strip() for e in mit_regel),
-         "formel": (f"{sum(1 for e in mit_regel if str(e.get('satz') or '').strip())}"
-                    f" = {len(mit_regel)}")},
+         "links": sum(1 for e in zeilen_mit_regel if str(e.get("satz") or "").strip()),
+         "rechts": len(zeilen_mit_regel),
+         "ok": all(str(e.get("satz") or "").strip() for e in zeilen_mit_regel),
+         "formel": (f"{sum(1 for e in zeilen_mit_regel if str(e.get('satz') or '').strip())}"
+                    f" = {len(zeilen_mit_regel)}")},
         {"name": "Seitenfenster = min(limit, von − position)",
          "links": len(zeilen),
          "rechts": (1 if fokus is not None else min(limit, len(liste) - ab)),
@@ -2273,6 +2284,15 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
          "links": (zaehl["belegt"] + zaehl["fraglich"] + zaehl["nicht_belegbar"]
                    + zaehl["unbekannt"] + zaehl["ohne_behauptung"]),
          "rechts": len(urteile), "nenner": "gelesene echte Läufe"},
+        # Zyklus 54: `mit_regel` und `ohne_regel` sind Zahlen **des Bestands**, keine
+        # der Seite. Vorher überschrieb die Seitenschleife `mit_regel`, und die
+        # Antwort nannte bei `limit=5` fünf geregelte Läufe — neben 108 Läufen, 27
+        # Behauptungen und 0 Zeilen ohne Regel, die alle über den Bestand gelten.
+        # Die Gleichung hätte den Fehler gemeldet (50 + 0 ≠ 108).
+        {"name": "mit Regel + ohne Regel = Läufe",
+         "links": len(mit_regel) + len(ohne_regel),
+         "rechts": len(urteile),
+         "nenner": "gelesene echte Läufe, die eine Regel dieses Repos deckt oder nicht"},
         # Zyklus 37: die Zeilen, die kein Lauf sind, sind benannt statt weggelassen.
         {"name": "Läufe + Smoke-Zeilen = gelesene Zeilen",
          "links": len(urteile) + int(meta["smoke"] or 0),

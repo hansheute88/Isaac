@@ -5702,3 +5702,63 @@ Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff b
 Block A **512 OK** (507 + 4 neue + 1 Kartentest), Block B **114 OK**, `sanity_check.py` OK, `node --check` OK (178 962 Zeichen). Ein erster Block-A-Lauf war rot: drei Tests hielten die **alte** Zusage fest (Header = Bestands-Id; 304 auch bei anderer Seitengröße; Karten-Text). Sie sind auf den neuen Vertrag gezogen — inklusive der Gegenprobe, dass der alte Bestands-Tag jetzt 200 bekommt; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: 24 Kerndateien unberührt; geschrieben hat nur der Kernel (Ausschüttung 11:53:38, Hintergrund-Ticks 11:55:37 und 12:03:37). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
 
 **Commit dieses Zyklus:** `ba248fd` — „Give the evidence ETag the representation, not just the bestand“.
+
+## Zyklus 54 · 04.12.2026 · Eine Zahl, die die Seite zählte, und ein Satz, der das Gegenteil sagte
+
+**Ist-Stand 53 (16:21:55) exakt bestätigt:** `HEAD = REMOTE = dfa70a9`, Kernel PID 25741, `/` und `/healthz` 200; `report` 108 / 1178, smoke 1070, echt 108, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 81`, `27 = 27 · 0 = 0 · 108 = 108 · 1178 = 1178`, `snapshot 4ac287e7…`, Basis `108 / 1178 / 1178` · `2026-11-30 04:22:24 → 2026-12-04 12:08:50` · `108 = 108` · `1178 = 1178`, `etag W/"882a5bc028ff340a"` (Bericht) / `W/"2ba83ffb55e9f79d"` (Liste), Bestands-Tag in beiden gleich, Felder 56 / 71, Liste 50 gezeigt / 58 nicht, Zeilenvertrag 50 × 15, Widerspruchszeilen `20 = 20` zweifach, Reihenfolge `108 = 108` · `105 = 105` beidseitig `stimmig`, Seite = Liste 50/50.
+
+**Abweichung zur Vorzyklus-Zahl (105 / 1175) aus Rawdaten begründet:** zwischen dem Zyklus-53-Endstand (`bis 2026-12-04 11:53:38`) und dieser Messung (`bis 12:08:50`) kam **eine** Goal-Ausschüttung mit **3** Zeilen — `2f418b14`, `6560c335`, `b3cea61c`, alle `2026-12-04 12:08:50`, „Recovery nach Fail: Ersten Arbeitsplan", provider `none`. Damit `105 + 3 = 108`, `1175 + 3 = 1178`, `ohne_behauptung 78 + 3 = 81`, `liste_nicht_gezeigt 55 + 3 = 58`, Reihenfolge `102 + 3 = 105`; `smoke 1070` und `widerspruch 27` unverändert. Unabhängig nachgerechnet (eigene SQL, eigener `audit.jsonl`-Leser, kein Import von `monitor_evidence`): `1178 = 108 echt + 1070 smoke` (949 `benchmark-provider`, 38 `mock-provider`, 83 Testbeschreibung), Urteile `fraglich 5 · nicht_belegbar 22 · ohne_behauptung 81`, Status der echten Läufe `running 27 / failed 81`, Zeitraum `2026-11-30 04:22:24 → 2026-12-04 12:08:50` — deckungsgleich mit der Antwort.
+
+### Reparatur zuerst: ein Satz, der dem eigenen Vertrag widersprach
+
+`snapshot.wiederholung` sagte ausgeliefert: „`etag` = W/`<snapshot.id>` benennt den Bestand, nicht die Seite (er ändert sich nicht mit `limit` oder `cursor`)" — während `snapshot.etag` 16 Hex trug (`882a5bc028ff340a`) und `etag_regel` daneben das Gegenteil zusagte. Zwei Sätze in derselben Antwort, einer davon falsch; messbar war der Tag für `?limit=5` ein anderer (`bc70e0133dedd50f`). Das war ein Rest aus Zyklus 53, der dort nicht mitgezogen wurde. Der Satz nennt jetzt beide Tags und wer was bekommt (Darstellungs-Tag → 304 nur für genau diese Darstellung; Bestands-Tag → 200), Test `test_the_repeat_note_names_the_representation_tag` hält ihn gegen `etag`/`etag_id`.
+
+### Der Punkt: `mit_regel` zählte die Seite, nicht den Bestand
+
+Gemessen am laufenden Kernel vor der Änderung, echtes HTTP:
+
+| Abruf | `bestand.laeufe` | `mit_behauptung` | `ohne_regel` | **`mit_regel`** |
+|---|---|---|---|---|
+| `?limit=1` | 108 | 27 | 0 | **1** |
+| `?limit=5` | 108 | 27 | 0 | **5** |
+| `?limit=50` | 108 | 27 | 0 | **50** |
+
+Jede Nachbarzahl galt für den ganzen Bestand, diese eine für die ausgelieferte Seite — und daneben stand `seite.cursor_regel`: „die Zahlen des Berichts werden auf jeder Seite neu über den ganzen Bestand gerechnet". Die Sonde war die Arithmetik, die fehlte: `mit_regel + ohne_regel = 50 + 0 ≠ 108`. Ursache: die Seitenschleife band `mit_regel` neu an die Zeilen der Seite (Zyklus-48-Prüfung „jede Zeile mit Regel trägt den Satz") und überschrieb damit die Bestandszahl; `ohne_regel` blieb die des Bestands. Unabhängig aus Rawdaten: 108 echte Läufe, Status `running`/`failed` — alle in `bekannte_status`, also **108** geregelt, **0** ohne Regel.
+
+Geschlossen: die Seitenliste heißt jetzt `zeilen_mit_regel`, `mit_regel` bleibt die Bestandszahl (108, nach der Ausschüttung 111). Neu daneben die Gleichung **„mit Regel + ohne Regel = Läufe"** (`108 = 108`, nach der Ausschüttung `111 = 111`), die genau diesen Fehler gemeldet hätte; `abgleich.geprueft` wächst dadurch von 4 auf 5. Die Berichtskarte zeigt jetzt auch „mit Regel · ohne Regel" (`dashboard.html`), damit die Zahl nicht nur im JSON steht.
+
+| Prüfung (echtes HTTP, nach der Änderung) | Ergebnis |
+|---|---|
+| `?limit=1 / 5 / 50` | `mit_regel` **108 / 108 / 108** (vorher 1 / 5 / 50), `laeufe 108`, `ohne_regel 0` |
+| Gleichungen | `27 = 27` · `0 = 0` · `108 = 108` · **`108 = 108`** (neu) · `1178 = 1178`, `abgleich_stimmig true`, `geprueft 5` |
+| `wiederholung` | nennt Darstellungs- **und** Bestands-Tag; der alte Satz („er ändert sich nicht mit `limit`") ist nicht mehr enthalten |
+| ETag-Matrix unverändert | gleiche Darstellung → **304** ohne Body; Volltag auf `?limit=5` → **200** (5 Zeilen); Bestands-Tag → **200**; `behauptung` mit Berichts-Tag **200**, mit eigenem Tag **304**; `Vary: Accept` beidseitig |
+| Felder / Schema | 56 / 71 unverändert (die neue Gleichung liegt **in** `gleichungen`) |
+| Zeilen, Liste, Widerspruch | 50 × 15, Liste 50 / 58 (später 61), `widerspruch 27 / 20 / true`, Reihenfolge beidseitig `108 = 108` · `105 = 105` |
+
+Nach der Änderung neu gestartet (PID 1137, 16:29).
+
+### Endstand 16:45:45 und die zweite Lauf-Differenz
+
+**111 / 1181**, `bis 2026-12-04 16:34:16`, `snapshot 9880d4a2…`, Basis `111 / 1181 / 1181` · `04:22:24 → 16:34:16` · `111 = 111` · `1181 = 1181`, `etag W/"bb97d235b4a86739"` (Bericht) / `W/"bfe11207d75ed2ee"` (Liste), Bestands-Tag `W/"9880d4a2…"`, `mit_regel 111`, `ohne_regel 0`, Urteile `fraglich 5 · nicht_belegbar 22 · ohne_behauptung 84`, Liste 50 / 61, Reihenfolge `111 = 111` · `108 = 108` beidseitig, Felder 56 / 71. Die drei Zeilen kamen in **einer** Ausschüttung `16:34:16`: `201bca59`, `8082ea20`, `af2af91d`, „Recovery nach Fail: Ersten Arbeitsplan", provider `none`; damit `108 + 3 = 111`, `1178 + 3 = 1181`, `ohne_behauptung 81 + 3 = 84`, `liste_nicht 58 + 3 = 61`; `smoke 1070` und `widerspruch 27` unverändert.
+
+### Recherche (neu seit Revision 63)
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [ss-global-group.com — An API Responded: Does It Cover the Data You Need?](https://ss-global-group.com/materials/api-data-completeness/) | 19.10.2026 | „A row count is not automatically the population size"; Tabellenzeile „Page distribution · 50 page rows → Returned page view; **not a property total**" — genau der Fehler dieses Zyklus |
+| [mcpbackend.com — API Response Count vs Total Count](https://mcpbackend.com/learn/api/response-count-not-total/) | 29.10.2026 („Updated October 29, 2026") | „meta.count is the rows on this page, not the total"; „It is never larger than limit" — eine Zahl ohne Nenner ist keine Aussage über den Bestand |
+| [developerlabs.actiknow.com — API Pagination Bugs](https://developerlabs.actiknow.com/data-engineering/api-pagination-bugs-prevent-missing-records/) | 18.11.2026 | „A source-provided total count is helpful, but not always authoritative … Use it as one control, not a universal guarantee" |
+| [apisast.com — API Pagination Best Practices](https://apisast.com/blog/api-pagination-best-practices) | 19.09.2026 | „make the guarantee explicit"; „compare it with the live service in CI … exposes **drift** that a static scan cannot observe" — der Maßstab für den falschen `wiederholung`-Satz |
+
+Bewusst ausgelassen: glossary.cloud 15.10.2026 (Datum nur im Metadatum, im Quelltext nicht sichtbar), devtoolshub.net 05.10.2026, digitalapplied.com 13.10.2026 und vincentschmalbach.com 14.11.2026 (Datum im Quelltext nicht verifiziert, daher nicht übernommen).
+
+### Verworfen (mit Grund) — die übrigen offenen Kandidaten
+
+Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff belegbar. Cursor-/Berichtssignatur: braucht einen Schlüssel. Ein `unknown`-Status ohne live belegbaren Lauf (Bestand führt 0 `unknown`-Läufe). Die vier alten `running`-Läufe und der `data/`-Bestand: kernel-blockiert. `belegt 0`/R1: im echten Bestand nicht erreichbar (implicit-deny). Nutzerentscheidungen (Provider, R/W/X, zweiter Zeitanker, Backup-Medium, Keyset, EU-AI-Act-Fenster): bleiben offen.
+
+### Grenzen
+
+Block A **514 OK** (512 + 2 neue Tests), Block B **114 OK** (76,5 s), `sanity_check.py` OK, `node --check` OK (176 067 Zeichen, 1 Script-Block). Ein erster Block-A-Lauf war rot: `test_the_report_carries_schema_verdicts_and_an_unknown_queue` hielt die Zahl der Berichts-Gleichungen (4) fest — sie ist mit der neuen Gleichung 5, und der Test sagt jetzt, welche fünf; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: die 24 Kerndateien blieben unberührt; geschrieben hat nur der Kernel — 16:26 `decay_state.json` (Neustart), 16:34 die Ausschüttung (`isaac.db`, `owner_goals.json`, `task_tool_states.json`, `goal_digest_state.json`), 16:36 `background_state.json`, 16:44 `audit.jsonl` und `instincts.json` (Hintergrund-Tick). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
+
+**Commit dieses Zyklus:** `COMMIT54`

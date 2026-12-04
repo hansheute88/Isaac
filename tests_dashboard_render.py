@@ -3762,8 +3762,9 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIsNone(res["unknown"]["laeufe"][0]["regel"])
         self.assertFalse(res["unknown"]["liste_gekuerzt"])
         self.assertTrue(res["abgleich"]["stimmig"])
-        self.assertEqual(res["abgleich"]["geprueft"], 4,
-                         "drei Urteils-Gleichungen plus Läufe + Smoke = gelesen")
+        self.assertEqual(res["abgleich"]["geprueft"], 5,
+                         "drei Urteils-Gleichungen, mit Regel + ohne Regel = Läufe, "
+                         "Läufe + Smoke = gelesen")
         for g in res["gleichungen"]:
             self.assertTrue(g["ok"], g["name"])
             self.assertIn("nenner", g)
@@ -4073,6 +4074,37 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIsNone(res["quote_belegt"])
         self.assertEqual(res["quote_nenner"], "Läufe mit Behauptung — nicht alle Läufe")
         self.assertTrue(res["abgleich"]["stimmig"])
+
+    def test_mit_regel_counts_the_bestand_not_the_page(self):
+        """Zyklus 54: `mit_regel` war die Seitenschleife — bei `limit=1` stand dort 1.
+
+        Die Zahl stand neben `behauptung`, `ohne_regel` und `laeufe`, die alle über
+        den ganzen Bestand gelten; sie allein zählte die ausgelieferten Zeilen.
+        """
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        einer = self.me.report(limit=1)
+        viele = self.me.report(limit=50)
+        self.assertEqual(einer["seite"]["zeilen"], 1)
+        self.assertEqual(viele["seite"]["zeilen"], len(self.ids))
+        self.assertEqual(einer["mit_regel"], viele["mit_regel"],
+                         "die Zahl gilt für den Bestand, nicht für die Seite")
+        self.assertEqual(viele["mit_regel"], viele["bestand"]["laeufe"] - viele["ohne_regel"])
+        treffer = [g for g in viele["gleichungen"]
+                   if g["name"] == "mit Regel + ohne Regel = Läufe"]
+        self.assertEqual(len(treffer), 1, "die Gleichung, die den Fehler gemeldet hätte")
+        self.assertTrue(treffer[0]["ok"], treffer[0])
+        self.assertTrue(viele["abgleich"]["stimmig"], viele["gleichungen"])
+
+    def test_the_repeat_note_names_the_representation_tag(self):
+        """Zyklus 54 (Reparatur): `wiederholung` sagte noch das Gegenteil von `etag`."""
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        snap = self.me.report()["snapshot"]
+        text = snap["wiederholung"]
+        self.assertIn("etag_bestand", text, "der Satz nennt beide Tags")
+        self.assertIn("Darstellung", text)
+        self.assertNotIn("er ändert sich nicht mit `limit`", text,
+                         "der alte Satz widersprach `etag_regel`")
+        self.assertIn(snap["etag_id"], snap["etag"])
 
     def test_the_counting_works_reconciles_the_tiles(self):
         """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""
@@ -4422,7 +4454,7 @@ class TestReportHTTP(unittest.TestCase):
         self.assertEqual(letzte["name"], "Läufe + Smoke-Zeilen = gelesene Zeilen")
         self.assertEqual(letzte["formel"], "3 = 3")
         self.assertTrue(letzte["ok"])
-        self.assertEqual(body["abgleich"]["geprueft"], 4)
+        self.assertEqual(body["abgleich"]["geprueft"], 5)
         self.assertTrue(body["abgleich"]["stimmig"])
         # Die Smoke-Zeile wird nicht geurteilt: kein Urteil für sie in den Zeilen.
         self.assertNotIn("smoke-1", [z["id"] for z in body["zeilen"]])
@@ -4536,7 +4568,7 @@ class TestReportHTTP(unittest.TestCase):
         self.assertIsNone(body["unknown"]["laeufe"][0]["regel"])
         self.assertIsNone(body["unknown"]["laeufe"][0]["behauptung"])
         self.assertEqual(body["abgleich"]["stimmig"], True)
-        self.assertEqual(body["abgleich"]["geprueft"], 4)
+        self.assertEqual(body["abgleich"]["geprueft"], 5)
         for gleichung in body["gleichungen"]:
             self.assertTrue(gleichung["ok"], gleichung["name"])
         self.assertEqual(len(body["zeilen"]), 2)
@@ -5194,7 +5226,7 @@ class TestBerichtszeileTraegtDasUrteilMitSatz(unittest.TestCase):
         import monitor_evidence as me
         rpt = me.report(limit=10)
         self.assertTrue(rpt["zeilen_stimmig"])
-        self.assertEqual(len(rpt["gleichungen"]), 4, "die vier Zahlen-Gleichungen bleiben")
+        self.assertEqual(len(rpt["gleichungen"]), 5, "die fünf Zahlen-Gleichungen bleiben")
         for z in rpt["zeilen"]:
             self.assertIn("satz", z, "jede Zeile nennt den Satz der Regel")
             self.assertIn("provider", z)

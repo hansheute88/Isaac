@@ -3019,7 +3019,7 @@ function reportBlock() {
         <span class="badge ${unknownAnzahl ? 'badge-rose' : 'badge-emerald'}">${unknownAnzahl
           ? esc(unknownAnzahl) + ' in der unknown-Warteschlange'
           : 'keine unknown-Behauptung'}</span>
-        <span class="origin-satz">${esc(r.bestand && r.bestand.laeufe)} Läufe · Behauptungen ${esc(r.mit_behauptung)} · belegt ${esc(urt.belegt | 0)} · fraglich ${esc(urt.fraglich | 0)} · nicht belegbar ${esc(urt.nicht_belegbar | 0)} · unbekannt ${esc(urt.unbekannt | 0)} · ohne Behauptung ${esc(urt.ohne_behauptung | 0)}${r.quote_belegt === null || r.quote_belegt === undefined ? '' : ' · Quote ' + Math.round(r.quote_belegt * 100) + ' % (' + esc(r.quote_nenner || '') + ')'}</span>
+        <span class="origin-satz">${esc(r.bestand && r.bestand.laeufe)} Läufe · Behauptungen ${esc(r.mit_behauptung)} · mit Regel ${esc(r.mit_regel)} · ohne Regel ${esc(r.ohne_regel)} · belegt ${esc(urt.belegt | 0)} · fraglich ${esc(urt.fraglich | 0)} · nicht belegbar ${esc(urt.nicht_belegbar | 0)} · unbekannt ${esc(urt.unbekannt | 0)} · ohne Behauptung ${esc(urt.ohne_behauptung | 0)}${r.quote_belegt === null || r.quote_belegt === undefined ? '' : ' · Quote ' + Math.round(r.quote_belegt * 100) + ' % (' + esc(r.quote_nenner || '') + ')'}</span>
       </div>
       ${u.length
         ? `<table class="pruef-checks"><thead><tr><th>Unbekannt</th><th>Zeit</th><th>Status</th><th>Behauptung aus</th><th class="n">Prüf.</th></tr></thead><tbody>${unknownZeilen}</tbody></table>`
