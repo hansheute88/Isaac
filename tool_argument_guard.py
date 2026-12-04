@@ -35,6 +35,14 @@ startet den Prozess bereits beim Kernelstart, damit auch der erste Tool-Aufruf d
 Warmpfad trifft und nicht die ~320 ms Kaltstart zahlt. Der Kernel nimmt dafür
 ``warm_worker_async()``: der Start läuft in einem Daemon-Thread neben dem übrigen
 Boot, damit er den Kernelstart nicht um die Startkosten verlängert.
+
+Ein Schema, das sein Budget einmal gerissen hat, wird als unprüfbar vorgemerkt
+(``_UNCHECKABLE_CACHE_LIMIT``) und danach **sofort** blockiert. Ohne diese Vormerkung
+zahlt jeder weitere Aufruf desselben Schemas erneut das volle Budget plus einen
+Worker-Neustart — die Bremse würde zum Dauerzustand, obwohl ein Angreifer nur einmal
+treffen muss. Die Vormerkung gilt pro Schema und nicht pro Argumentwert: ein Muster,
+das einmal übergelaufen ist, bleibt übergelaufen, und ein Wert, der zufällig schnell
+durchläuft, darf die Blockade nicht wieder öffnen.
 """
 
 from __future__ import annotations
@@ -59,6 +67,8 @@ PATTERN_BUDGET_SECONDS = 1.5
 PATTERN_BUDGET_ENV = "ISAAC_TOOL_GUARD_PATTERN_BUDGET"
 #: Obergrenze für den Schema-Cache (ein Eintrag pro deklariertem Schema).
 _VALIDATOR_CACHE_LIMIT = 64
+#: Obergrenze für Schemata, die ihr Auswertungs-Budget bereits gerissen haben.
+_UNCHECKABLE_CACHE_LIMIT = 64
 #: Zeit für Start und Warm-up des Kindprozesses — nicht Teil des Aufruf-Budgets.
 _WORKER_STARTUP_SECONDS = 10.0
 
@@ -88,6 +98,9 @@ _worker: subprocess.Popen[bytes] | None = None
 
 _compiled: dict[str, tuple[Any, str | None]] = {}
 _compiled_lock = threading.Lock()
+
+_uncheckable: dict[str, str] = {}
+_uncheckable_lock = threading.Lock()
 
 
 def has_regex_keywords(schema: Any) -> bool:
@@ -146,6 +159,28 @@ def _compiled_validator(schema: dict[str, Any]) -> tuple[Any, str | None]:
             if len(_compiled) < _VALIDATOR_CACHE_LIMIT:
                 _compiled[key] = compiled
     return compiled
+
+
+def _uncheckable_failure(schema: Any) -> str | None:
+    """Blockmeldung, falls dieses Schema schon einmal sein Budget gerissen hat."""
+    with _uncheckable_lock:
+        if not _uncheckable:
+            return None
+        key = _cache_key(schema)
+        if not key:
+            return None
+        return _uncheckable.get(key)
+
+
+def _remember_uncheckable(schema: Any, failure: str) -> None:
+    """Schema als unprüfbar merken, damit der nächste Aufruf kein Budget mehr zahlt."""
+    key = _cache_key(schema)
+    if not key:
+        return
+    with _uncheckable_lock:
+        if key not in _uncheckable and len(_uncheckable) >= _UNCHECKABLE_CACHE_LIMIT:
+            _uncheckable.pop(next(iter(_uncheckable)), None)
+        _uncheckable[key] = failure
 
 
 def _validate(schema: Any, value: Any) -> list[str]:
@@ -268,8 +303,10 @@ def _validate_supervised(schema: Any, value: Any, budget: float) -> list[str]:
                 return [f"$: schema not checkable: {exc}"]
         verdict, problem = _exchange(_worker, request, budget)
         if problem == "timeout":
+            failure = f"$: schema not checkable: pattern check exceeded {budget:g}s budget"
+            _remember_uncheckable(schema, failure)
             _worker_stop()
-            return [f"$: schema not checkable: pattern check exceeded {budget:g}s budget"]
+            return [failure]
         if problem:
             _worker_stop()
             return [f"$: schema not checkable: {problem}"]
@@ -322,6 +359,9 @@ def validate_arguments(schema: Any, value: Any) -> list[str]:
     """Liste der Verstöße; leer heißt gültig."""
     if not isinstance(schema, dict):
         return []
+    blocked = _uncheckable_failure(schema)
+    if blocked is not None:
+        return [blocked]
     if has_regex_keywords(schema):
         return _validate_supervised(schema, value, _budget())
     return _validate(schema, value)
