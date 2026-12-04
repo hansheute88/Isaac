@@ -101,7 +101,35 @@ def _request_json(request):
 # Die zwei Handler stehen auf Modulebene statt als Closure im App-Builder: so
 # laufen sie im Betrieb **und** in einem Test über echtes HTTP, ohne dass ein
 # zweiter Prüfpfad entsteht. Rein lesend, kein Schreiben.
-class UnbekannterParameter(ValueError):
+class ParameterFehler(ValueError):
+    """Gemeinsamer Nenner der Parameter-Ablehnungen: Satz + Felder im 400-Body."""
+
+    def details(self) -> dict:            # pragma: no cover - von den Kindern gesetzt
+        raise NotImplementedError
+
+
+class DoppelterParameter(ParameterFehler):
+    """Derselbe Query-Parameter mehrfach in einer Anfrage (Zyklus 42).
+
+    `?limit=1&limit=50` antwortete mit **200** und *einer* Zeile: die erste
+    Angabe gewann, die zweite verschwand still. Dieselbe Anfrage hätte mit
+    demselben Recht auch 50 Zeilen bedeuten können — HTTP sagt dazu nichts,
+    also entscheidet der Endpunkt: eine Angabe oder keine.
+    """
+
+    def __init__(self, doppelt: list[str], erlaubt: tuple[str, ...]):
+        super().__init__(
+            "Parameter mehrfach angegeben: " + ", ".join(doppelt)
+            + f" — dieser Endpunkt liest jeden Parameter höchstens einmal ({', '.join(erlaubt)}); "
+            + "welche Angabe gelten soll, entscheidet nicht die Reihenfolge im Query-String")
+        self.doppelt = doppelt
+        self.erlaubt = list(erlaubt)
+
+    def details(self) -> dict:
+        return {"doppelt": self.doppelt, "erlaubt": self.erlaubt}
+
+
+class UnbekannterParameter(ParameterFehler):
     """Ein Query-Parameter, den dieser Endpunkt nicht liest (Zyklus 41).
 
     `?cap=1` sah bis Zyklus 40 wie ein gültiger Aufruf aus: **200** mit 50
@@ -127,6 +155,11 @@ def _parameter_pruefen(request, erlaubt: tuple[str, ...]) -> None:
     unbekannt = sorted(str(k) for k in request.query if k not in erlaubt)
     if unbekannt:
         raise UnbekannterParameter(unbekannt, erlaubt)
+    doppelt = sorted(
+        str(k) for k in set(str(x) for x in request.query)
+        if k in erlaubt and len(request.query.getall(k)) > 1)
+    if doppelt:
+        raise DoppelterParameter(doppelt, erlaubt)
 
 
 def _limit_aus_query(request) -> int | None:
@@ -146,7 +179,7 @@ async def evidence_behauptung_handler(request):
     try:
         _parameter_pruefen(request, ("limit",))
         limit = _limit_aus_query(request)
-    except UnbekannterParameter as e:
+    except ParameterFehler as e:
         return web.json_response({"ok": False, "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
@@ -231,7 +264,7 @@ async def evidence_report_handler(request):
     try:
         _parameter_pruefen(request, ("limit", "cursor", "run"))
         limit = _limit_aus_query(request)
-    except UnbekannterParameter as e:
+    except ParameterFehler as e:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:

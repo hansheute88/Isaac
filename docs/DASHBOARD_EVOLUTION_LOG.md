@@ -4236,3 +4236,123 @@ Gate-Zustand „held" sind kernel-blockiert.
 **Commit dieses Zyklus:** `0a7c2a4` — Code (`monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **51** im Artifact (9 neue datierte Fundstellen,
 1 verworfene ohne Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 42 · 04.12.2026 · Ein Parameter, zweimal angegeben, wird abgelehnt
+
+**Prüfung des Ist-Stands aus Zyklus 41 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `0a7c2a4` und `eb66c98` im Verlauf, `HEAD = eb66c98` |
+| Remote-Verweis | identisch mit `HEAD` (`eb66c98…`) |
+| Kernel | lief (PID 7985), `GET /` und `/healthz` je **200** |
+| `report` / `behauptung` | **63 / 1133**, `smoke 1070`, `widerspruch 27 / 20 / true`, `belegt 0`, letzte Gleichung `1133 = 1133`, `abgleich {geprueft 4, stimmig true}`, `snapshot **dd72ff98**…` in beiden Endpunkten, derselbe `ETag` |
+| `If-None-Match` | **304** ohne Body auf beiden Endpunkten |
+| Parameter-Prüfung aus Zyklus 41 | wirksam: `/report?cap=1` und `/behauptung?cap=1` → **400** mit `unbekannt`/`erlaubt` |
+| **Abweichung zur Vorgabe** | `ohne_behauptung` ist **36**, nicht 33. Die Vorgabe nennt 33 — das ist der Wert bei **60 / 1130**; die drei Goal-Läufe des Endstarts aus Zyklus 41 haben keine Behauptung, also 33 + 3 = **36**. Kein Defekt, nachgerechnet (siehe unten) |
+
+**Boot-Differenz 60 → 63 bzw. 1130 → 1133 an den Rohdaten vorgerechnet**
+
+In `isaac.db` stehen die Läufe mit Zeitstempel; ich habe die Goal-Zeilen des Tages nach Minute gruppiert. Ergebnis:
+pro Start **genau drei** Zeilen, gleiche Sekunde, provider `none`, Beschreibung `goal:<id>|…`:
+
+| Start (Sekunde) | Zeilen | Ids | Wirkung |
+|---|---|---|---|
+| `2026-12-04 08:08:36` | 3 | `20c6d4a8`, `3be71e2e`, `5019fb20` | 57 → **60** Läufe, 1127 → **1130** Zeilen |
+| `2026-12-04 08:12:40` | 3 | `1193c9e2`, `a006b832`, `fa6c3597` | 60 → **63** Läufe, 1130 → **1133** Zeilen |
+
+Beide Male drei Zeilen in derselben Sekunde, `smoke 1070` unverändert, `widerspruch 27` unverändert — die Differenz ist
+die dokumentierte Boot-Abweichung (drei echte Goal-Läufe je Start), kein Rauschen und kein Defekt. Der Tag hat 43
+Goal-Zeilen in 15 Startminuten; jede Dreier-Gruppe ist ein Start.
+
+**Kandidatenprüfung — in dieser Reihenfolge verworfen**
+
+1. **Browser-Optik** — Preview verlangt „Sign-in required".
+2. **Provider, R/W/X, Policy, Signatur + zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+3. **`belegt 0` / R1** — im echten Bestand nicht erreichbar.
+4. **Die vier alten `running`-Läufe** — unangetastet.
+5. **Trace je Lauf / „held" / `record_*`** — kernel-blockiert.
+6. **OWASP-Export** — Spec nicht belegbar.
+7. **`unknown`-Obergrenze** — 0 Einträge im echten Bestand.
+8. **Snapshot/ETag (39), Grund im Fokus-Fehler (40), unbekannte Parameter (41)** — geschlossen.
+
+**Gefunden und geschlossen: derselbe Parameter zweimal wird nicht still aufgelöst.**
+
+Am laufenden Kernel gemessen: `GET /api/evidence/report?limit=1&limit=50` antwortete **200** mit **einer** Zeile — die
+erste Angabe gewann, die zweite verschwand still. `?run=087b5aa2&run=gibtsnicht` antwortete ebenfalls **200**: eine
+Anfrage, die zwei verschiedene Dinge nennt (eine existierende und eine nicht existierende Id), wurde still zugunsten
+der Reihenfolge entschieden. HTTP definiert dazu nichts; also entscheidet der Endpunkt:
+
+- `DoppelterParameter(ParameterFehler)` trägt `doppelt` (die Namen) und `erlaubt`; jeder Parameter wird höchstens
+  einmal gelesen.
+- Beide Handler prüfen **vor** dem Lesen (gemeinsame Basis `ParameterFehler` mit `details()`), Antwort **400** mit Satz
+  und Feldern; ein Bericht entsteht unter einem abgelehnten Aufruf nicht.
+- Prüfstand-Karte `#pruef-report-doppelt`: „Parameter mehrfach angegeben: `limit` — jeder Parameter wird höchstens
+  einmal gelesen (limit, cursor, run). Welche Angabe gilt, entscheidet **nicht** die Reihenfolge im Query-String."
+
+**Am laufenden Kernel gemessen (PID 9000, `GET /` und `/healthz` je 200)**
+
+| Anfrage | Antwort |
+|---|---|
+| `/report?limit=1&limit=50` | **400** · `doppelt: ["limit"]` · `erlaubt: ["limit","cursor","run"]` |
+| `/report?run=087b5aa2&run=gibtsnicht` | **400** · `doppelt: ["run"]` |
+| `/behauptung?limit=1&limit=5` | **400** · `doppelt: ["limit"]` · `erlaubt: ["limit"]` |
+| `/report?limit=1` (eine Angabe) | **200** · 1 Zeile — die Ablehnung trifft nur die Dopplung |
+| `/report?cap=1` (Zyklus 41) | **400** · `unbekannt: ["cap"]` — unverändert wirksam |
+| `report` / `behauptung` unverändert | 200 / 200 · **63 / 1133** · `snapshot dd72ff98…` · gleicher `ETag` · beide **304** |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, eigenes SQL)**
+
+| Größe | Eigene Zählung | Bericht |
+|---|---|---|
+| Zeilen | **1133** | 1133 |
+| Smoke (provider-Token · `cp_` · drei Testbeschreibungen) | **1070** | 1070 |
+| echte Läufe | **63** | 63 |
+| `087b5aa2` in der DB | **ja** | — |
+| `gibtsnicht` in der DB | **nein** | — |
+
+Die letzte Zeile ist der Kern des Punktes: die abgelehnte Anfrage nannte **zwei verschiedene Dinge**, eines davon
+existiert nicht — welche Angabe gilt, darf nicht die Reihenfolge entscheiden.
+
+**Recherche (neu seit Liste Rev 51, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| safeguard.sh, *ASVS 5.0 V15.3.7: Defend Against HTTP Parameter Pollution* — https://safeguard.sh/resources/blog/asvs-5-v15-3-7-http-parameter-pollution-defense | 18.10.2026 | „reject requests that send the same parameter more than once when you expect one" |
+| nhimg.org, *HTTP Parameter Pollution and Parser Differential Guide* — https://nhimg.org/parser-differential-vulnerabilities-guide | aktualisiert 27.10.2026 | „Reject ambiguity at the edge"; RFC 8259/9110 lassen den Fall offen |
+| safeguard.sh, *CWE-231 Improper Handling of Extra Values* — https://safeguard.sh/resources/blog/cwe-231-improper-handling-of-extra-values | 18.10.2026 | „Reject requests with more than the allowed number instead of silently choosing one" |
+| safeguard.sh, *CWE-235 Extra Parameters* — https://safeguard.sh/resources/blog/cwe-235-improper-handling-of-extra-parameters | 18.10.2026 | Erste, letzte oder alle? Der Unterschied zwischen Komponenten ist die Lücke |
+| laplusda.com, *URLSearchParams Duplicate Keys* — https://laplusda.com/en/posts/urlsearchparams-duplicate-keys-object-fromentries | 08.10.2026 | `get()` nimmt die erste, `Object.fromEntries` die letzte Angabe — stiller Wechsel des Filters |
+| hackerdna.com, *Server-Side Parameter Pollution* — https://hackerdna.com/daily-hack/the-tracker-that-forwarded-too-much | 26.10.2026 | „Reject repeated parameters in internal APIs instead of silently keeping the first or last one" |
+| nohack.net, *Defending Against API Parameter Pollution* — https://nohack.net/defending-against-api-parameter-pollution-and-business-logic-flaws/ | 01.11.2026 | Gateway: doppelte Parameter mit 400 ablehnen, bevor Anwendungslogik sie sieht |
+| raylabs.app, *Read Repeated Query Parameters with getAll* — https://raylabs.app/articles/read-repeated-query-parameters-urlsearchparams-getall | 21.11.2026 | Entscheidungstabelle: „Silently drops all previous duplicate keys" als Fehlerbild |
+| safeguard.sh, *CWE-141 Parameter/Argument Delimiters* — https://safeguard.sh/resources/blog/cwe-141-parameter-argument-delimiters | 18.10.2026 | Parser unterscheiden sich, wer gewinnt; ein zusätzlicher Parameter kann einen gesetzten überschreiben |
+
+Bewusst ausgelassen: der Freedium-Spiegel des Medium-Artikels *$9,800 for Sending the Same Parameter Twice* — nur als
+Spiegel erreichbar, eine Original-URL mit eigenem Datum liegt nicht vor.
+
+**Prüfungen.** Block A **478 OK** (352,6 s; 476 + 2 neue Tests), Block B **114 OK** (73,2 s) = **592**, kein Verlust
+(476/114 → 478/114). Beide mit **gestopptem** Kernel; `data/` danach **unverändert `50feabc7…`** (33 Dateien).
+Der Endstart (PID 11091) schrieb **7 Dateien**: `audit.jsonl`, `isaac.db` (+3 Goal-Läufe → **66 / 1136**),
+`background_state.json`, `decay_state.json`, `goal_digest_state.json`, `owner_goals.json`, `task_tool_states.json`;
+`snapshot dd72ff98… → 8dcda072…`, `ohne_behauptung 36 → 39`, beide Endpunkte weiter identisch. `sanity_check.py` →
+`Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 216 966 Zeichen). Baum (`0fc52ea1…`, 822 Dateien) unverändert bis
+auf `dashboard.html`, `monitor_server.py`, `tests_dashboard_render.py`.
+
+Neu: `test_a_parameter_given_twice_is_refused_instead_of_resolved` (beide Endpunkte über echtes HTTP: 400 mit den
+doppelten Namen, eine Angabe weiter 200) und `test_the_error_card_names_a_parameter_given_twice` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_server.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel, Executor,
+Memory, Governance nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required"); kein Chat-Lauf; keine Signatur, kein
+zweiter Zeitanker; kein `belegt`/R1. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`)
+sind unangetastet.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **52** im Artifact.

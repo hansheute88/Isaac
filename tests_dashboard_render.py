@@ -2673,6 +2673,23 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("nicht</strong> still", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_error_card_names_a_parameter_given_twice(self):
+        """Zyklus 42: der Prüfstand nennt den doppelten Parameter."""
+        report = {
+            "schema": "isaac-evidence-report/1", "ok": False,
+            "fehler": "Parameter mehrfach angegeben: limit — dieser Endpunkt liest "
+                      "jeden Parameter höchstens einmal (limit, cursor, run); welche "
+                      "Angabe gelten soll, entscheidet nicht die Reihenfolge im Query-String",
+            "doppelt": ["limit"], "erlaubt": ["limit", "cursor", "run"],
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-doppelt", view)
+        self.assertIn("Parameter mehrfach angegeben: <code>limit</code>", view)
+        self.assertIn("höchstens einmal gelesen", view)
+        self.assertIn("nicht</strong> die Reihenfolge", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -4160,10 +4177,14 @@ class TestFokusGrund(unittest.TestCase):
                                     ("echt", "?run=lauf-echt"),
                                     # Zyklus 41: was der Endpunkt nicht liest.
                                     ("p_cap", "?cap=1"), ("p_limt", "?limt=5"),
-                                    ("p_limit", "?limit=1")):
+                                    ("p_limit", "?limit=1"),
+                                    # Zyklus 42: derselbe Parameter zweimal.
+                                    ("p_doppelt_limit", "?limit=1&limit=50"),
+                                    ("p_doppelt_run", "?run=lauf-echt&run=lauf-smoke")):
                     async with session.get(base + query) as res:
                         aus[name] = (res.status, res.headers.get("ETag"), await res.json())
-                for name, query in (("b_cap", "?cap=1"), ("b_limit", "?limit=1")):
+                for name, query in (("b_cap", "?cap=1"), ("b_limit", "?limit=1"),
+                                    ("b_doppelt", "?limit=1&limit=5")):
                     async with session.get(bh + query) as res:
                         aus[name] = (res.status, res.headers.get("ETag"), await res.json())
         finally:
@@ -4237,6 +4258,38 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["laeufe"], 1)
         self.assertIn("snapshot", body)
+
+    def test_a_parameter_given_twice_is_refused_instead_of_resolved(self):
+        """Zyklus 42: `?limit=1&limit=50` war 200 mit *einer* Zeile.
+
+        Die erste Angabe gewann still; dieselbe Anfrage hätte mit demselben
+        Recht 50 Zeilen bedeuten können. Jetzt: 400, mit den doppelten Namen.
+        """
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, _, body = aus["p_doppelt_limit"]
+        self.assertEqual(status, 400, "zwei Grenzen sind keine Grenze")
+        self.assertEqual(body["doppelt"], ["limit"])
+        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run"])
+        self.assertIn("Parameter mehrfach angegeben: limit", body["fehler"])
+        self.assertIn("nicht die Reihenfolge", body["fehler"])
+        self.assertNotIn("zeilen", body)
+
+        status, _, body = aus["p_doppelt_run"]
+        self.assertEqual(status, 400, "zwei Läufe sind kein Fokus")
+        self.assertEqual(body["doppelt"], ["run"])
+        self.assertNotIn("zeilen", body)
+
+        status, _, body = aus["b_doppelt"]
+        self.assertEqual(status, 400)
+        self.assertEqual(body["doppelt"], ["limit"])
+        self.assertEqual(body["erlaubt"], ["limit"])
+
+        # Eine Angabe bleibt gültig — die Ablehnung trifft nur die Dopplung.
+        self.assertEqual(aus["p_limit"][0], 200)
+        self.assertEqual(len(aus["p_limit"][2]["zeilen"]), 1)
 
     def test_the_claim_of_the_error_is_recountable_from_the_rows(self):
         """Unabhängig von der Antwort: Smoke-Grund und Fehlen aus den Rohdaten."""
