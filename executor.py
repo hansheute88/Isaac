@@ -901,9 +901,16 @@ class Executor:
             self._finalize_execute(task, t0)
 
     def _finalize_execute(self, task: Task, t0: float) -> None:
+        # Eine Stelle für den Abschlussstatus (Zyklus 30): jeder beendete Task
+        # schreibt sein Ergebnis nach `audit.jsonl` — auch `failed` und
+        # `cancelled`. Vorher schrieb nur der Erfolgs-Pfad von `_execute_ai`
+        # ein `done`; ein gescheiterter Lauf blieb in `audit.jsonl` für immer
+        # `running`, obwohl `task_results` schon seine Zeile hatte.
         if task.status == TaskStatus.CANCELLED:
+            self._audit_abschluss(task)
             return
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
+            self._audit_abschluss(task)
             # Bounded learning marker for procedure / score feedback (C4)
             try:
                 tools = [
@@ -957,6 +964,36 @@ class Executor:
         self._tool_state.set_status(task.id, task.status.value)
         task.tool_strategy = self._tool_state.get_or_create(task.id).to_dict()
         self._notify(task)
+
+    def _audit_abschluss(self, task: Task) -> None:
+        """Persistiert den Abschlussstatus genau einmal je Lauf.
+
+        Der Status kommt aus dem Task, nicht aus dem Antworttext: `done` nur bei
+        `TaskStatus.DONE`, sonst `failed`/`cancelled`. Ein nicht beendeter
+        (`RESUMABLE`) Lauf bekommt bewusst **keine** Zeile — er ist nicht fertig.
+        """
+        if task.status == TaskStatus.DONE:
+            status = "done"
+        elif task.status == TaskStatus.FAILED:
+            status = "failed"
+        elif task.status == TaskStatus.CANCELLED:
+            status = "cancelled"
+        else:
+            return
+        detail = (f"score={task.score.total:.1f} iter={task.iteration + 1}"
+                  if task.score else f"iter={task.iteration + 1}")
+        if status != "done" and task.fehler:
+            detail = f"{detail} fehler={task.fehler[:120]}"
+        try:
+            AuditLog.task(
+                task.id,
+                status,
+                detail,
+                score=task.score.total if task.score else 0.0,
+                iteration=task.iteration,
+            )
+        except Exception as exc:  # Audit darf den Lauf nicht kippen
+            log.warning("Audit-Abschlussstatus fehlgeschlagen (%s): %s", task.id, exc)
 
     def _should_try_tool(self, task: Task, prompt: str, iteration: int) -> bool:
         return self._evaluate_tool_eligibility(task, prompt, iteration).eligible
@@ -1509,13 +1546,8 @@ class Executor:
         task.antwort = antwort
         if task.status != TaskStatus.FAILED:
             task.status = TaskStatus.DONE
-        AuditLog.task(
-            task.id,
-            "done" if task.status == TaskStatus.DONE else "failed",
-            f"score={task.score.total:.1f} iter={task.iteration+1}" if task.score else f"iter={task.iteration+1}",
-            score=task.score.total if task.score else 0.0,
-            iteration=task.iteration
-        )
+        # Der Abschlussstatus wird in `_finalize_execute` geschrieben (eine
+        # Stelle für alle Task-Typen) — hier bewusst kein zweites Event.
 
     # ── Search-Task ───────────────────────────────────────────────────────────
     async def _execute_search(self, task: Task):

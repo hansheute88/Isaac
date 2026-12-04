@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from audit import AuditLog
 from decision_trace import TracePhase
 from executor import Executor, Task, TaskStatus, TaskType
 from goal_store import GoalStore, IsaacSubgoal, OwnerGoal
@@ -305,6 +306,68 @@ class TestIsolationBinding(unittest.TestCase):
         self.assertEqual(befunde, [],
                          "Testmodul ohne Bindung an die Isolation: "
                          + "; ".join(f"{b['datei']} — {b['grund']}" for b in befunde))
+
+
+class TestTerminalStatusIsPersisted(unittest.TestCase):
+    """Zyklus 30: der Abschluss eines Laufs landet in `audit.jsonl`.
+
+    Vorher schrieb nur der Erfolgs-Pfad von `_execute_ai` ein `done`. Ein
+    gescheiterter Lauf blieb in `audit.jsonl` für immer `running`, obwohl
+    `task_results` schon seine Zeile hatte — der Bericht wies ihn dann als
+    Widerspruch aus. Geprüft wird die eine Schreibstelle (`_finalize_execute`),
+    nicht ein zweiter Pfad daneben.
+    """
+
+    def _executor(self):
+        ex = Executor.__new__(Executor)
+        ex._checkpoint = lambda *a, **k: None
+        ex._persist_task = lambda *a, **k: None
+        ex._notify = lambda *a, **k: None
+        ex._tool_state = SimpleNamespace(
+            set_status=lambda *a, **k: None,
+            get_or_create=lambda *a, **k: SimpleNamespace(to_dict=lambda: {}),
+        )
+        return ex
+
+    def _task(self, status, fehler: str = ""):
+        task = Task(id=f"zyklus30-{status.value}", typ=TaskType.CHAT,
+                    prompt="p", beschreibung="b")
+        task.status = status
+        task.fehler = fehler
+        task.iteration = 2
+        return task
+
+    def _events(self, task_id: str) -> list[dict]:
+        return [e for e in AuditLog.recent(200, typ="task")
+                if e.get("task_id") == task_id]
+
+    def test_a_failed_run_persists_failed_and_its_reason(self):
+        task = self._task(TaskStatus.FAILED, fehler="[RELAY] Alle Provider fehlgeschlagen.")
+        self._executor()._finalize_execute(task, 0.0)
+        events = self._events(task.id)
+        self.assertEqual([e["status"] for e in events], ["failed"],
+                         "Ein gescheiterter Lauf muss genau einen Abschluss schreiben")
+        self.assertIn("fehler=[RELAY]", events[0]["detail"])
+        self.assertIn("iter=3", events[0]["detail"])
+
+    def test_a_done_run_persists_done_exactly_once(self):
+        task = self._task(TaskStatus.DONE)
+        self._executor()._finalize_execute(task, 0.0)
+        events = self._events(task.id)
+        self.assertEqual([e["status"] for e in events], ["done"])
+        self.assertEqual(events[0]["iteration"], 2)
+
+    def test_a_cancelled_run_is_terminal_too(self):
+        task = self._task(TaskStatus.CANCELLED)
+        self._executor()._finalize_execute(task, 0.0)
+        self.assertEqual([e["status"] for e in self._events(task.id)], ["cancelled"])
+
+    def test_a_resumable_run_writes_no_terminal_status(self):
+        task = self._task(TaskStatus.RESUMABLE)
+        self._executor()._finalize_execute(task, 0.0)
+        self.assertEqual(self._events(task.id), [],
+                         "Ein nicht beendeter Lauf ist nicht fertig und darf kein "
+                         "Abschluss-Event bekommen")
 
 
 if __name__ == "__main__":

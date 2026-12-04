@@ -3105,3 +3105,99 @@ zusätzlichen Zeilen stammen aus dem Boot des Kernels in diesem Takt, nicht aus 
 Node-Harness und echte HTTP-Antworten. Der Bericht ist **nicht signiert**: Signatur, Zeitanker und Kette gelten je
 Belegblatt/Manifest, nicht für diese Abfrage. `limit` ist auf 500 begrenzt; wer mehr braucht, liest `bestand` und
 fragt seitenweise — dafür gibt es keinen Cursor, das ist offen benannt und nicht gebaut.
+
+### Zyklus 30 · 04.12.2026 · Der Abschluss eines Laufs wird jetzt geschrieben — und R1 bleibt zu
+
+**Recherche (neu seit Liste Rev 39; Datum = Veröffentlichung im Index, „kein Datum im Index“ ist wörtlich)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Marmot, *OpenLineage* — https://marmotdata.io/docs/open-lineage/ | 30.11.2026 | „A run that sent COMPLETE succeeded, and a run that sent FAIL or ABORT failed. A failure stands even when the producer sends COMPLETE after it … A run that has sent only START, RUNNING or OTHER is still running.“ | Genau der Isaac-Defekt: `running` ist kein Abschluss, und ein Abschluss muss **geschrieben** werden |
+| GitHub Agentic Workflows, *Unified Agent Session Specification* v2.17.0 (Draft) — https://github.github.com/gh-aw/specs/unified-agent-session-specification/ | 29.11.2026 | „progress and task notifications do not imply a tool completion“; Accounting trägt „observed terminal status“ | Fortschritt ≠ Abschluss; der Abschluss ist ein eigenes Feld |
+| GitHub gh-aw, *OpenTelemetry Observability Specification* v0.10.0 — https://github.com/github/gh-aw/blob/main/specs/otel-observability-spec.md | 28.11.2026 | `cicd.pipeline.task.run.result` — „RECOMMENDED when known“, am Job-Span beim Abschluss | Ergebnis am Ende des Laufs, nicht am Anfang |
+| CRAN, *openlineage* 0.2.0 — https://cran.r-project.org/web/packages/openlineage/openlineage.pdf | 19.11.2026 | `RunState` ∈ START/RUNNING/COMPLETE/ABORT/FAIL/OTHER, `event_time` RFC 3339 | Abschluss als eigener Zustand mit eigener Zeit |
+| OpenLineage, *The Run Cycle* — https://openlineage.io/docs/spec/run-cycle | **kein Datum im Index** | COMPLETE/ABORT/FAIL sind terminal; danach kommt kein weiteres Event | Terminal ist eine Zusage, kein Zustand neben anderen |
+| bitol-io, *open-observability-results-standard / run-lifecycle.md* — https://github.com/bitol-io/open-observability-results-standard/blob/main/docs/run-lifecycle.md | **kein Datum im Index** | `run.state`: `running` = Zwischenstand, `completed`/`aborted` = terminal; fehlendes `run`-Objekt = terminal | Ein Lauf ohne terminales Dokument ist nicht fertig |
+| paperclipai/paperclip, *run-log-events.md* — https://github.com/paperclipai/paperclip/blob/master/doc/run-log-events.md | **kein Datum im Index** | `task.run.measured` mit „persisted terminal run status“ | Der Abschluss wird persistiert, nicht nur angezeigt |
+| AWF CLI, *Audit Trail Schema* — https://awf-project.ai/cli/docs/reference/audit-trail-schema | **kein Datum im Index** | `workflow.completed` trägt `status` + `exit_code`; bei `failure` ein `error`, bei `success` **kein** leeres Feld | Fehlgrund mitschreiben, Erfolg nicht mit leerem Feld |
+| constellation-works/orbit, *audit-trail runbook* — https://github.com/constellation-works/orbit/blob/agent-main/docs/runbooks/audit-trail.md | **kein Datum im Index** | jede CLI-/MCP-Invocation bekommt eine Zeile, auch bei Crash (RAII-Guard); `audit list --status failure` | Auch der Absturz braucht eine Zeile |
+| jpolec/herdr-plugin-odysseus, *AUDIT.md* — https://github.com/jpolec/herdr-plugin-odysseus/blob/main/docs/AUDIT.md | **kein Datum im Index** | `run_completed` / `run_failed` / `run_blocked` / `run_needs_human` / `run_cancelled` als eigene Ereignisse | Abbruch ist ein eigener Abschluss, nicht „läuft noch“ |
+
+**Der Befund, am echten Kernel reproduziert (vor der Korrektur).** Ein echter Chat-Lauf über den WebSocket des
+laufenden Kernels (`{"typ":"chat","text":"Erkläre mir Photosynthese in einem Satz"}`, PID 13334, Port 3004) ergab
+den Task `7c2624d4`. Der Kernel meldete dem Dashboard `queued → running → failed`, die Antwort war
+`[RELAY] Alle Provider fehlgeschlagen.`, `task_results` hatte die Zeile — `audit.jsonl` aber nur
+`created` (04:51:35) und `running` (04:51:35). **Kein Abschluss-Event.** Derselbe Befund bei den drei
+Goal-Recovery-Läufen, die der Kernel beim Start selbst anlegt (`cd421536`, `7bd3ebcd`, `f65e4920`, 04:49:04/14):
+`created` + `running`, danach nichts.
+
+**Welche Schreibstelle fehlte (Datei/Zeile).** `executor._finalize_execute` (`executor.py:903`) ist die eine Stelle,
+die **jeder** beendete Task durchläuft: sie setzt Checkpoints, exportiert den Trace und ruft `_persist_task`
+(`executor.py:2134`, schreibt die `task_results`-Zeile) — sie schrieb aber **kein** `AuditLog.task`. Der einzige
+terminale Schreiber lag im Erfolgs-Schwanz von `_execute_ai` (`executor.py:1512`, früher), also: nur `done`, nur im
+KI-Pfad, nur bei Erfolg. `failed`, `cancelled` und alle anderen Task-Typen (SEARCH/FILE/CODE/RESEARCH/MULTI_KI)
+hatten damit **nie** einen Abschlussstatus, und ein Lauf, der vor dem Schwanz abbrach, blieb für immer `running`.
+
+**Die Korrektur (eine Stelle, ein Schreiber).** Neu `_audit_abschluss` (`executor.py:968`), aufgerufen aus
+`_finalize_execute` für `DONE`/`FAILED` und — vor dem frühen `return` — für `CANCELLED`; `RESUMABLE` bekommt
+bewusst **keine** Zeile (nicht fertig). Der Status kommt aus `task.status`, nicht aus dem Antworttext: `done` nur bei
+`TaskStatus.DONE`. Das Detail trägt `iter=`/`score=`, bei Misserfolg zusätzlich `fehler=<Grund>`. Ein Audit-Fehler
+loggt und kippt den Lauf nicht. Das zweite `AuditLog.task` in `_execute_ai` ist **entfernt** — sonst gäbe es zwei
+Schreiber und doppelte `done`-Events.
+
+**Nach der Korrektur, echter Lauf, echter Abschluss.** Neustart (PID 14216, `/` und `/healthz` je 200), dann derselbe
+echte Weg mit anderem Prompt („Fasse in einem Satz zusammen, was ein Audit-Trail ist“): Task `e742e250`,
+`audit.jsonl` = `created` (04:52:10) → `running` (04:52:10) → **`failed`** (04:52:11) mit
+`iter=1 fehler=[RELAY] Alle Provider fehlgeschlagen.` — geschrieben vom laufenden Kernel, nicht von Hand.
+
+**Echt gemessen (`GET /api/evidence/report`, HTTP 200, Schema `isaac-evidence-report/1`)**
+
+| Größe | Zyklus 29 | Zyklus 30 | Grund |
+|---|---|---|---|
+| `bestand.laeufe` | 23 | **28** | +3 Goal-Recovery-Läufe des Boots (04:49), +`7c2624d4` (vor der Korrektur), +`e742e250` (nach der Korrektur) |
+| `bestand.gelesen` / `db_zeilen` | 1093 / 1093 | **1098 / 1098** | dieselben fünf Läufe, je eine `task_results`-Zeile |
+| `urteile` | fraglich 5, nicht_belegbar 18 | **fraglich 5, nicht_belegbar 22, ohne_behauptung 1** | `e742e250` ist mit `failed` abgeschlossen: kein Erfolg → keine Behauptung |
+| `mit_behauptung` | 23 | **27** | 28 Läufe minus den einen abgeschlossenen Fehlschlag |
+| `widerspruch_anzahl` | 23 | **27** | von 28 Läufen tragen 27 keinen Abschlussstatus — der eine neue ist es los, die vier neuen nicht |
+| `quote_belegt` | 0.0 | **0.0** | `belegt` weiter **0** |
+| `unknown.anzahl` | 0 | **0** | kein Status außerhalb des Vokabulars |
+| Gleichungen | 23=23 · 0=0 · 23=23 | **27=27 · 0=0 · 28=28**, `stimmig true` | selbst nachgerechnet im Bericht |
+| unabhängige Nachrechnung (eigener Prozess, `isaac.db` + `audit.jsonl`) | GLEICH | **GLEICH** (1098 / 28 / `{nicht_belegbar 22, fraglich 5, ohne_behauptung 1}` / 27 Behauptungen / 0 ohne Regel / 27 Widersprüche) | Statusverteilung echt: `running` 27, `failed` 1 |
+
+**R1 ist im echten Bestand nicht erreicht — und warum (Datei/Zeile).** `belegt` verlangt einen Lauf mit
+abschließendem `done` **und** einer erlaubten Gate-Entscheidung. Die Erlaubnis kann heute nicht entstehen:
+`RWXRegistry.get_policy` (`isaac_capabilities.py:213`) liefert für jedes nicht gesetzte Recht
+`RWXPolicy(resource, source="implicit-deny")` (Zeile 216, alle Rechte `False`); die Registry lädt ihren Bestand aus
+`policy_state_path()` (`isaac_capabilities.py:100`) = `data/rwx_policies.json` — **diese Datei existiert nicht**
+(`ls` → „No such file or directory“). Geschrieben würde sie nur von `set_policy`
+(`isaac_capabilities.py:184`), also durch eine ausdrückliche Erteilung. Die drei Gate-Aufrufe im Lauf
+(`executor.py:670`, `738`, `778`/`790`) laufen alle gegen diese Registry. Im ganzen `audit.jsonl` stehen 67
+Entscheidungen mit `allowed: true` — sie gehören ausschließlich Test-Task-IDs (`audit-test`, `rwx-test`,
+`tool-rwx-allow`, `e2e-1`, …) und **keine** davon hat eine Zeile in `task_results`: kein echter Lauf hat je eine
+erlaubte Entscheidung erzeugt. Eine Policy zu setzen wäre eine Privilegien-Erweiterung — **das ist eine
+Nutzerentscheidung**, keine Agentenentscheidung. Deshalb bleibt `belegt 0`, und der eine abgeschlossene Lauf steht
+als `ohne_behauptung` (Fehlschlag), nicht als Beleg.
+
+**Was offen bleibt und ehrlich benannt ist.** `7c2624d4` und die drei Boot-Läufe bleiben dauerhaft `running` — die
+Korrektur wirkt nur vorwärts; historische Zeilen werden **nicht** nachträglich erfunden. Ohne konfigurierten Provider
+(Ollama und LM Studio sind offline, `[RELAY] Alle Provider fehlgeschlagen.`) kann kein Lauf `done` erreichen; das ist
+der zweite Grund, warum R1 im echten Bestand nicht erreichbar ist. Der Bericht ist weiterhin nicht signiert.
+
+**Prüfungen.** Block A **442 OK** (245,1 s), Block B **114 OK** (73,0 s, +4 neue Tests) = **556**, kein Verlust.
+`sanity_check.py` → `Ergebnis: OK`. `node --check` der Inline-Skripte → OK (163 089 Zeichen). `data/` mit
+**gestopptem** Kernel als Basis `ba357e9b…` (33 Dateien) → nach Block A **und** nach Block B unverändert, Exit 0.
+Boot-Schreibvorgänge des Kernels separat: `data/` war zu Zyklus-29-Ende `072fefa9…` und ist jetzt `ba357e9b…`;
+geändert haben sich in den beiden Kernel-Läufen `audit.jsonl`, `isaac.db` (+5 Läufe), `background_state.json`,
+`decay_state.json`, `empathie_modell.json`, `goal_digest_state.json`, `instincts.json`, `learning_events.jsonl`,
+`meaning.json`, `memory_usage.jsonl`, `neural_weights.json`, `owner_goals.json`, `self_model.json`,
+`task_tool_states.json`, `values.json` (15 Dateien). Getrackter Baum: nur `executor.py` und
+`tests_isaac_runtime_audit.py` geändert.
+
+Neu: `TestTerminalStatusIsPersisted` mit `test_a_failed_run_persists_failed_and_its_reason`,
+`test_a_done_run_persists_done_exactly_once`, `test_a_cancelled_run_is_terminal_too`,
+`test_a_resumable_run_writes_no_terminal_status`.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; ein realer Lauf mit `done` und erlaubter Entscheidung (kein Provider, keine
+Policy — beides Nutzerentscheidung); Signatur des Berichts; das Verhalten unter `ISAAC_RWX_ENFORCE=1` in einem echten
+Lauf (nur im Test bestanden).
