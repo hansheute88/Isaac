@@ -1,0 +1,1844 @@
+"""Dashboard-Render-Contract (Kategorie E — Demo/Simulation, keine Kernel-Logik).
+
+Prüft die Single-File-UI ohne Browser:
+
+1. HTML-Struktur (Tag-Balance) und keine externen Font-Requests
+2. Keine Mock-/Zufallsdaten-Marker im UI
+3. State-Key-Kontrakt gegen ``MonitorServer._build_state``
+4. Inline-JS-Syntax via ``node --check`` (übersprungen ohne node)
+5. Alle Ansichten rendern gegen echte State-Shapes (Node-Harness, übersprungen ohne node)
+
+Die Node-Teile überspringen sich selbst, wenn ``node`` fehlt; die Python-Teile
+laufen immer. Kein Netzwerkzugriff.
+"""
+from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+os.environ.setdefault("ISAAC_DISABLE_VECTOR_MEMORY", "1")
+
+DASHBOARD = Path(__file__).parent / "dashboard.html"
+
+VOID_TAGS = {
+    "meta", "link", "br", "hr", "img", "input", "source", "area", "base",
+    "col", "embed", "param", "track", "wbr",
+    "circle", "line", "path", "rect", "stop", "use", "polygon", "polyline",
+}
+
+# Keys, die _build_state() tatsächlich liefert.
+STATE_KEYS = {
+    "ts", "paused", "memory", "executor", "logic", "audit", "providers", "tools",
+    "browser_catalog", "provider_configs", "settings", "gate", "running",
+    "directives", "open_questions", "regelwerk", "empathie", "watchdog",
+    "blacklist", "neural", "governance", "now", "goals", "missions",
+    "remote_smoke", "background",
+}
+
+NAVS = [
+    "cockpit", "tasks", "topology", "structure", "playground",
+    "providers", "tools", "neural", "governance", "signals", "settings",
+]
+
+
+def _html() -> str:
+    return DASHBOARD.read_text(encoding="utf-8")
+
+
+def _inline_script(html: str) -> str:
+    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
+    if len(blocks) != 1:
+        raise AssertionError(f"erwarte genau 1 inline <script>, gefunden {len(blocks)}")
+    return blocks[0]
+
+
+def _node() -> str | None:
+    return shutil.which("node")
+
+
+class _Balance(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.stack: list[tuple[str, tuple[int, int]]] = []
+        self.errors: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID_TAGS:
+            return
+        self.stack.append((tag, self.getpos()))
+
+    def handle_endtag(self, tag):
+        if tag in VOID_TAGS:
+            return
+        if not self.stack:
+            self.errors.append(f"zusaetzliches </{tag}> bei {self.getpos()}")
+            return
+        open_tag, pos = self.stack.pop()
+        if open_tag != tag:
+            self.errors.append(f"</{tag}> schliesst <{open_tag}> von {pos} bei {self.getpos()}")
+
+
+def _empty_state() -> dict:
+    return {
+        "ts": "00:00:00", "paused": False, "memory": {}, "executor": {}, "logic": {},
+        "audit": {}, "providers": [], "tools": [], "browser_catalog": [],
+        "provider_configs": [], "settings": {}, "gate": {}, "running": [],
+        "directives": [], "open_questions": [], "regelwerk": {}, "empathie": {},
+        "watchdog": {}, "blacklist": [], "neural": {}, "governance": {},
+        "goals": {}, "missions": {}, "remote_smoke": {}, "background": {},
+        "now": {
+            "headline": "Isaac wartet auf Steffen", "subline": "Bereit",
+            "pipeline_phase": "idle",
+            "phases": {p: {"status": "idle"} for p in (
+                "input", "classification", "retrieval", "strategy",
+                "task", "execution", "evaluation", "memory",
+            )},
+            "strategy": {}, "intent": "", "interaction_class": "",
+            "active_task_id": None, "provider": "ollama",
+            "goals_count": 0, "missions_count": 0, "last_tool": None,
+            "constitution": {"blocked": False}, "background": {},
+        },
+    }
+
+
+def _full_state() -> dict:
+    state = _empty_state()
+    state["now"] = {
+        "headline": "Task t_abc: Baue ein Dashboard",
+        "subline": "CODE · running · tools=on",
+        "pipeline_phase": "execution",
+        "phases": {
+            "input": {"status": "done"}, "classification": {"status": "done"},
+            "retrieval": {"status": "done"}, "strategy": {"status": "done"},
+            "task": {"status": "done"}, "execution": {"status": "active"},
+            "evaluation": {"status": "idle"}, "memory": {"status": "idle"},
+        },
+        "strategy": {"allow_tools": True, "allow_followup": True, "allow_provider_switch": False},
+        "intent": "CODE", "interaction_class": "technical",
+        "active_task_id": "t_abc123", "active_task_status": "running",
+        "active_task_type": "CODE", "provider": "groq",
+        "goals_count": 1, "missions_count": 1,
+        "last_tool": {"name": "repo_map", "ok": True, "ms": 42},
+        "goal_id": "g_1", "mission_id": "m_1",
+        "constitution": {"blocked": False},
+        "background": {"zyklen": 12, "remote_smoke": {"wake_count": 3}},
+    }
+    state["goals"] = {
+        "count": 1,
+        "active": [{"id": "g_1", "title": "Isaac 2.0", "priority": 9, "status": "active"}],
+        "next_motivation": {
+            "goal_id": "g_1", "goal_title": "Isaac 2.0",
+            "subgoal_title": "Dashboard", "score": 0.812,
+        },
+    }
+    state["missions"] = {
+        "count": 1,
+        "active": [{"id": "m_1", "title": "Dashboard fertigstellen", "kind": "coding",
+                    "status": "active", "steps_done": 3}],
+    }
+    state["tools"] = [
+        {"tool_id": "t1", "name": "search", "kind": "http", "active": True, "trust": 8},
+        {"tool_id": "t2", "name": "browser", "kind": "browser", "active": False, "trust": 5},
+    ]
+    state["provider_configs"] = [{"id": "groq", "enabled": True, "model": "llama-3.3-70b"}]
+    state["providers"] = [{"provider": "groq", "status": "available"}]
+    state["neural"] = {"activation": 0.72, "regions": {"cortex": 0.9, "memory": 0.4}}
+    state["governance"] = {"constitution_version": "1.4", "self_model_phase": "E2",
+                           "procedures_total": 12, "development_recent": 3}
+    state["directives"] = [{"id": "d1", "text": "Lokal bleiben", "priority": 10}]
+    state["open_questions"] = [{"id": "q1", "frage": "Welche Prioritaet?"}]
+    state["regelwerk"] = {"open_count": 1}
+    state["settings"] = {"owner_name": "Steffen", "browser_automation": False,
+                         "dashboard_port": 3004, "monitor_push_interval": 0.5,
+                         "ui_theme": "studio-dark"}
+    # Anomalie- und Latenzquellen
+    state["watchdog"] = {"running": 2, "restarts": 1, "hung_tasks": 1}
+    # Echte ProviderStats.to_dict()-Form (Zyklus 3 gegen die laufende Instanz verifiziert)
+    state["blacklist"] = [
+        {"name": "gemini", "erfolge": 10, "fehler": 3, "timeouts": 1, "fehlerquote": 0.25,
+         "blacklisted": False, "avg_latenz": 1.42, "score": 6.5, "verfuegbar": True,
+         "guardrail_quarantined": False, "guardrail_reason": "", "guardrail_quarantined_since": ""},
+        {"name": "ollama", "erfolge": 4, "fehler": 0, "timeouts": 0, "fehlerquote": 0.0,
+         "blacklisted": False, "avg_latenz": 0.31, "score": 10.0, "verfuegbar": True,
+         "guardrail_quarantined": False, "guardrail_reason": "", "guardrail_quarantined_since": ""},
+    ]
+    state["logic"] = {"total_evaluated": 5, "followups_generated": 2, "switches": 1,
+                      "decompositions": 0, "cfg": {"min_score": 0.6}}
+    state["audit"] = {"total_buffer": 12, "by_type": {"chat": 8, "tool": 4}}
+    return state
+
+
+def _tasks_fixture() -> dict:
+    return {
+        "t_abc123": {
+            "id": "t_abc123", "status": "running", "typ": "CODE",
+            "beschreibung": "Baue Dashboard", "erstellt": "2026-11-30T10:00:00",
+            "antwort_kurz": "laeuft", "dauer": 18.75, "provider": "groq",
+            "decision_trace": [
+                {"phase": "classification", "event": "ok", "data": {}},
+                {"phase": "retrieval", "event": "hits=3", "data": {
+                    "latency_ms": 12, "facts": 5, "procedures": 2,
+                    "open_questions": 1, "code_map_files": 0}},
+                {"phase": "selection", "event": "selected_candidate", "data": {
+                    "identifier": "repo_map", "name": "repo_map", "kind": "local"}},
+                {"phase": "execution", "event": "execution_started", "data": {
+                    "identifier": "repo_map", "name": "repo_map"}},
+                {"phase": "governance", "event": "tool_execution_capability", "data": {
+                    "allowed": True, "tool_identifier": "repo_map"}},
+                {"phase": "execution", "event": "execution_succeeded", "data": {
+                    "identifier": "repo_map", "name": "repo_map"}},
+                # Zyklus 6: vom Gate verweigert und ohne status_code beendet.
+                {"phase": "selection", "event": "selected_candidate", "data": {
+                    "identifier": "bridge_jules", "name": "jules", "kind": "bridge"}},
+                {"phase": "governance", "event": "tool_execution_capability", "data": {
+                    "allowed": False, "policy_source": "implicit-deny", "tool_identifier": "bridge_jules",
+                    "mode": "advisory", "declared": False, "reason": "capability denied by policy"}},
+                {"phase": "execution", "event": "execution_failed", "data": {
+                    "identifier": "bridge_jules", "name": "jules", "status_code": None,
+                    "error": "Jules disabled or JULES_API_KEY missing"}},
+                {"phase": "execution", "event": "model_call", "data": {
+                    "latency_ms": 830, "input_tokens": 120, "output_tokens": 240,
+                    "provider": "groq", "ok": True}},
+            ],
+        },
+        "t_def456": {
+            "id": "t_def456", "status": "failed", "typ": "chat",
+            "beschreibung": "Was ist 2+2?", "erstellt": "2026-11-30T10:05:00",
+            "fehler": "[RELAY] Alle Provider fehlgeschlagen.", "dauer": 0.03, "provider": "none",
+            "decision_trace": [
+                {"phase": "classification", "event": "classified", "data": {}},
+                {"phase": "retrieval", "event": "retrieved", "data": {
+                    "facts": 5, "procedures": 0, "open_questions": 0, "code_map_files": 0}},
+                {"phase": "strategy", "event": "strategy_selected", "data": {}},
+                {"phase": "execution", "event": "model_call_failed", "data": {
+                    "latency_ms": 1.75, "input_tokens": 1373, "output_tokens": 9,
+                    "provider": "none", "ok": False}},
+                {"phase": "learning", "event": "turn_complete", "data": {}},
+            ],
+        },
+        # Zyklus 9: aus task_results hydratisiert, Trace aus audit.jsonl
+        # rekonstruiert. Bewusst ohne `typ`, `mode` und `declared` — genau die
+        # Felder, die die Persistenz nicht führt (Lücke, keine 0).
+        "8ad93051": {
+            "id": "8ad93051", "status": "done", "beschreibung": "Suche: audit.jsonl",
+            "erstellt": "2026-12-01T16:07:59", "herkunft": "task_results",
+            "trace_vorhanden": True, "trace_quelle": "audit.jsonl",
+            "decision_trace": [
+                {"event": "tool_execution_capability", "ts": "2026-12-01T16:07:59", "data": {
+                    "allowed": False, "policy_source": "implicit-deny",
+                    "resource": "tool:catalog_public_stackoverflow_search",
+                    "reason": "capability denied by policy", "herkunft": "audit.jsonl"}},
+            ],
+        },
+    }
+
+
+HARNESS_JS = r"""
+const fs = require('fs');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const payload = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+
+function el() {
+  return {
+    textContent: '', innerHTML: '', value: '', hidden: false, className: '', dataset: {}, style: {},
+    scrollTop: 0, scrollHeight: 0, clientHeight: 0, readyState: 0,
+    classList: { toggle() {}, contains() { return false; }, add() {}, remove() {} },
+    addEventListener() {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, focus() {},
+  };
+}
+const els = {};
+globalThis.document = {
+  getElementById: (id) => (els[id] = els[id] || el()),
+  querySelectorAll: () => [], createElement: () => el(), addEventListener() {},
+  documentElement: el(),
+  body: { classList: { toggle() {}, contains() { return false; }, add() {}, remove() {} } },
+};
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.location = { protocol: 'http:', host: '127.0.0.1:3004', hostname: '127.0.0.1' };
+globalThis.fetch = async () => ({ ok: false, status: 0, json: async () => ({}) });
+globalThis.WebSocket = function () { this.readyState = 0; };
+globalThis.window = {};
+globalThis.setInterval = () => 0;
+globalThis.AudioContext = function () {};
+globalThis.SpeechSynthesisUtterance = function () {};
+globalThis.requestAnimationFrame = () => 0;
+
+const block = html.match(/<script>([\s\S]*?)<\/script>/);
+if (!block) { console.error('kein inline script'); process.exit(2); }
+const code = block[1] + '\nmodule.exports = { STATE, renderStage, handleWSMessage };';
+const mod = { exports: {} };
+new Function('module', 'exports', code)(mod, mod.exports);
+const api = mod.exports;
+
+const result = { views: {}, errors: [] };
+api.STATE.systemState = payload.state;
+api.STATE.tasks = payload.tasks;
+api.STATE.paused = !!payload.state.paused;
+api.STATE.lastStateAt = Date.now();
+api.STATE.liveLogs = [{ type: 'audit', text: 'task t_abc123 running', ts: '10:00:01' }];
+
+try {
+  api.handleWSMessage({ typ: 'state', state: payload.state });
+} catch (e) {
+  result.errors.push('handleWSMessage(state): ' + e.message);
+}
+
+for (const nav of payload.navs) {
+  api.STATE.nav = nav;
+  try {
+    api.renderStage();
+    result.views[nav] = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+  } catch (e) {
+    result.errors.push(nav + ': ' + e.message);
+    result.views[nav] = '';
+  }
+}
+
+// Regression: eintreffende Tasks müssen auch Cockpit/Signale neu rendern.
+api.STATE.nav = 'signals';
+api.STATE.tasks = {};
+try {
+  api.handleWSMessage({ typ: 'tasks', tasks: Object.values(payload.tasks) });
+  result.afterTasks = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+} catch (e) {
+  result.errors.push('tasks: ' + e.message);
+}
+
+for (const msg of [
+  { typ: 'task_update', task: { id: 't_x', status: 'done' } },
+  { typ: 'audit_event', entry: { text: 'x' } },
+  { typ: 'system', event: 'paused' },
+  { typ: 'ok', msg: 'gespeichert' },
+  { typ: 'fehler', msg: 'kaputt' },
+  { typ: 'chat_response', text: 'Hallo' },
+]) {
+  try { api.handleWSMessage(msg); } catch (e) { result.errors.push(msg.typ + ': ' + e.message); }
+}
+
+// Zyklus 16: der Herkunftsbericht kommt aus einer Server-Antwort, nicht aus dem
+// State — deshalb wird er dem Harness ausdrücklich übergeben.
+if (payload.herkunft) {
+  api.STATE.herkunft = payload.herkunft;
+  api.STATE.nav = 'evidence';
+  try {
+    api.renderStage();
+    result.views.evidenceHerkunft = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+  } catch (e) {
+    result.errors.push('herkunft: ' + e.message);
+  }
+}
+
+process.stdout.write(JSON.stringify(result));
+"""
+
+
+class TestDashboardStructure(unittest.TestCase):
+    def test_tag_balance(self):
+        parser = _Balance()
+        parser.feed(_html())
+        self.assertEqual(parser.errors, [])
+        self.assertEqual(parser.stack, [], f"nicht geschlossen: {parser.stack[:3]}")
+
+    def test_no_external_font_requests(self):
+        html = _html()
+        self.assertNotIn("fonts.googleapis.com", html)
+        self.assertNotIn("fonts.gstatic.com", html)
+        self.assertNotIn("cdnjs.cloudflare.com", html)
+        self.assertIn("@font-face", html)
+        # lokale Dateien müssen auch existieren
+        for match in re.findall(r"url\((assets/fonts/[^)]+)\)", html):
+            self.assertTrue((Path(__file__).parent / match).is_file(), f"fehlt: {match}")
+
+    def test_no_mock_data_markers(self):
+        script = _inline_script(_html())
+        for marker in ("Math.random", "THREE", "Dynamic tool registered", "main-662"):
+            self.assertNotIn(marker, script, f"Mock-Marker im UI: {marker}")
+
+    def test_state_key_contract(self):
+        used = set(re.findall(r"STATE\.systemState\.([a-z_]+)", _html()))
+        self.assertTrue(used, "keine State-Zugriffe gefunden")
+        self.assertEqual(sorted(used - STATE_KEYS), [], "UI liest Keys, die _build_state nicht liefert")
+
+
+CSS_THEME_RE = re.compile(r'(?::root,\s*)?html\[data-theme="([a-z0-9-]+)"\]\s*\{(.*?)\}', re.S)
+
+# WCAG-2.1-Kontrakt des Farbsystems. Wird für JEDES Theme gerechnet, nicht behauptet.
+CONTRAST_CONTRACT = [
+    ("--text-main", "--bg-app", 7.0),
+    ("--text-main", "--bg-panel", 7.0),
+    ("--text-main", "--bg-card", 7.0),
+    ("--text-muted", "--bg-panel", 4.5),
+    ("--text-muted", "--bg-card", 4.5),
+    ("--text-dim", "--bg-panel", 3.0),
+    ("--text-dim", "--bg-card", 3.0),
+    ("--accent-cyan", "--bg-card", 4.5),
+    ("--accent-amber", "--bg-card", 4.5),
+    ("--accent-emerald", "--bg-card", 4.5),
+    ("--accent-rose", "--bg-card", 4.5),
+]
+
+
+def _theme_tokens() -> dict:
+    themes: dict[str, dict[str, str]] = {}
+    for name, body in CSS_THEME_RE.findall(_html()):
+        themes[name] = {"--" + token: value
+                        for token, value in re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", body)}
+    return themes
+
+
+def _luminance(hex_value: str) -> float:
+    raw = hex_value.lstrip("#")
+    channels = [int(raw[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _ratio(fg: str, bg: str) -> float:
+    a, b = _luminance(fg), _luminance(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+class TestThemeContrast(unittest.TestCase):
+    """Jedes Theme muss den WCAG-Kontrakt rechnerisch erfüllen."""
+
+    def test_all_themes_meet_wcag_contract(self):
+        themes = _theme_tokens()
+        self.assertGreaterEqual(len(themes), 4, f"erwarte >= 4 Themes, gefunden {sorted(themes)}")
+        self.assertIn("studio-light", themes, "Light-Theme fehlt")
+
+        problems = []
+        for name, tokens in sorted(themes.items()):
+            for fg, bg, minimum in CONTRAST_CONTRACT:
+                if fg not in tokens or bg not in tokens:
+                    problems.append(f"{name}: Token {fg}/{bg} fehlt")
+                    continue
+                ratio = _ratio(tokens[fg], tokens[bg])
+                if ratio < minimum:
+                    problems.append(f"{name}: {fg} auf {bg} = {ratio:.2f}:1 < {minimum}:1")
+        self.assertEqual(problems, [], "WCAG-Kontrakt verletzt:\n" + "\n".join(problems))
+
+    def test_light_theme_selectable(self):
+        self.assertIn('<option value="studio-light">', _html(), "Light-Theme nicht auswählbar")
+        self.assertIn('html[data-theme="studio-light"]', _html(), "Light-Theme-CSS fehlt")
+
+    def test_contrast_math_matches_reference(self):
+        # Referenzwerte aus WCAG 2.1 (Schwarz/Weiß = 21:1, gleiche Farbe = 1:1)
+        self.assertAlmostEqual(_ratio("#000000", "#ffffff"), 21.0, places=2)
+        self.assertAlmostEqual(_ratio("#ffffff", "#ffffff"), 1.0, places=2)
+
+
+class TestDashboardRender(unittest.TestCase):
+    def test_inline_js_syntax(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+        with tempfile.TemporaryDirectory() as tmp:
+            js = Path(tmp) / "dashboard.js"
+            js.write_text(_inline_script(_html()), encoding="utf-8")
+            proc = subprocess.run([node, "--check", str(js)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_all_views_render_without_placeholders(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(HARNESS_JS, encoding="utf-8")
+            banned = ("undefined", "NaN", "[object Object]")
+            ran = 0
+            for label, state in (("empty", _empty_state()), ("full", _full_state())):
+                payload = Path(tmp) / f"payload_{label}.json"
+                payload.write_text(json.dumps({
+                    "state": state, "tasks": _tasks_fixture(), "navs": NAVS,
+                }), encoding="utf-8")
+                proc = subprocess.run(
+                    [node, str(harness), str(DASHBOARD), str(payload)],
+                    capture_output=True, text=True, timeout=120,
+                )
+                self.assertEqual(proc.returncode, 0, f"harness {label}: {proc.stderr[:800]}")
+                data = json.loads(proc.stdout)
+                self.assertEqual(data["errors"], [], f"Render-Fehler ({label})")
+                for nav in NAVS:
+                    html = data["views"].get(nav, "")
+                    self.assertTrue(html.strip(), f"Ansicht {nav} rendert leer ({label})")
+                    for bad in banned:
+                        self.assertNotIn(bad, html, f"{nav}/{label} enthaelt {bad}")
+                ran += 1
+
+            self.assertEqual(ran, 2)
+
+            # Latenz muss aus echten Trace-Feldern (latency_ms) kommen
+            payload = Path(tmp) / "payload_signals.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["signals"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            signals_data = json.loads(proc.stdout)
+            signals = signals_data["views"]["signals"]
+            self.assertIn("fehlgeschlagen", signals_data.get("afterTasks", ""),
+                          "Tasks-Nachricht rendert die Signale-Ansicht nicht neu")
+            self.assertIn("p50 / p95", signals, "Latenz-Panel nutzt latency_ms nicht")
+            self.assertIn("· n=2", signals, "Stichprobengröße fehlt")
+            self.assertIn("830", signals, "Latenz-Wert aus dem Trace fehlt")
+            # Anomalie aus watchdog.hung_tasks muss sichtbar sein (echter Signaltext).
+            self.assertIn("ohne Fortschritt", signals, "Anomalie aus hung_tasks nicht sichtbar")
+            self.assertIn("Neustart(s)", signals, "Restart-Anomalie nicht sichtbar")
+            self.assertIn("gemini", signals, "Provider-Anomalie nicht sichtbar")
+            self.assertIn("Fehler", signals, "Provider-Fehlertext fehlt")
+            self.assertIn("fehlgeschlagen", signals, "Fehlgeschlagene Tasks nicht als Signal sichtbar")
+            # Zyklus 3: Provider-Latenz und Recall-Herkunft aus echten Feldern
+            self.assertIn("1.42s", signals, "Provider-avg_latenz nicht angezeigt")
+            self.assertIn("Retrieval-Herkunft", signals, "Recall-Herkunft fehlt")
+            self.assertIn("Fakten", signals, "Recall-Zähler fehlt")
+            # Zyklus 6: Policy-Verweigerungen als eigenes Signal
+            self.assertIn("Policy-Gate", signals, "Policy-Karte fehlt")
+            self.assertIn("implicit-deny", signals, "Policy-Quelle aus dem Trace fehlt")
+            self.assertIn("Verweigerungsquote", signals, "Verweigerungsquote fehlt")
+            self.assertIn("verweigert", signals, "Verweigerungs-Zähler fehlt")
+            # Zyklus 7: Verweigerungs-Verlauf als Sparkline je Lauf
+            self.assertIn("Verweigerungs-Verlauf", signals, "Verweigerungs-Verlauf fehlt")
+            self.assertIn("Läufe mit Gate", signals, "Lauf-Zähler des Verlaufs fehlt")
+            self.assertIn("spark-bar", signals, "Sparkline-Balken fehlen")
+            self.assertIn("Spitze", signals, "Spitzenwert des Verlaufs fehlt")
+            # Kopfzeile mit zwei Badges muss umbrechen dürfen (bei 390 px sonst Überlauf).
+            self.assertIn('<h3 class="wrap">Verweigerungs-Verlauf', signals, "Kopfzeile ohne Umbruch-Klasse")
+
+            # Trace-Vergleich zweier echter Tasks (Tasks-Ansicht)
+            payload = Path(tmp) / "payload_diff.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["tasks"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            tasks_view = json.loads(proc.stdout)["views"]["tasks"]
+            self.assertIn("Trace-Vergleich", tasks_view, "Trace-Vergleich fehlt")
+            self.assertIn("retrieval", tasks_view, "Phasen-Vergleich fehlt")
+            self.assertIn("Δ", tasks_view, "Delta-Spalte fehlt")
+            # Zyklus 5: Tool-Kette je Task im Vergleich
+            self.assertIn("Tool-Kette A", tasks_view, "Tool-Kette fehlt")
+            self.assertIn("repo_map", tasks_view, "Tool-Name aus dem Trace fehlt")
+            self.assertIn("nur in A", tasks_view, "Werkzeug-Differenz fehlt")
+            # Zyklus 6: Prüfsumme je Task, unklarer Ausgang im Detail
+            self.assertIn("Trace-Prüfsumme", tasks_view, "Trace-Prüfsumme fehlt")
+            self.assertIn("unklar → Mensch", tasks_view, "Unklarer Ausgang nicht markiert")
+            self.assertIn("ohne status_code", tasks_view, "Fehlender status_code nicht benannt")
+            self.assertIn("Prüfsumme A", tasks_view, "Prüfsummen-Vergleich im Diff fehlt")
+            # Zyklus 7: Prüfsumme als Kette mit benanntem Divergenzpunkt
+            self.assertIn("Prüfsumme als Kette", tasks_view, "Ketten-Prüfsumme fehlt")
+            self.assertIn("Glieder", tasks_view, "Glieder-Zähler fehlt")
+            self.assertIn("Kette A", tasks_view, "Ketten-Vergleich im Diff fehlt")
+            self.assertIn("gemeinsames Präfix", tasks_view, "Präfix-Vergleich fehlt")
+            self.assertIn("trennt sich bei Schritt 1", tasks_view, "Divergenzpunkt nicht benannt")
+            self.assertIn("chain-link", tasks_view, "Kettenglieder nicht gerendert")
+
+            # Zyklus 4: Latenz je Lauf aus echten Trace-Feldern + Task-Dauer
+            self.assertIn("Latenz je Lauf", signals, "Latenz-Verlauf fehlt")
+            self.assertIn("Modellaufrufe", signals, "Modellaufruf-Zähler fehlt")
+            self.assertIn("p50 ", signals, "p50 aus latency_ms fehlt")
+            self.assertIn("830", signals, "Modellaufruf-Dauer aus dem Trace fehlt")
+            self.assertIn("Task-Dauer je Lauf", signals, "Task-Dauer-Verlauf fehlt")
+
+            # Zyklus 4: Kontrast-Panel rendert (im Harness ohne Layout als Hinweis)
+            payload = Path(tmp) / "payload_settings.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["settings"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            settings_view = json.loads(proc.stdout)["views"]["settings"]
+            self.assertIn("Kontrast (WCAG 2.1)", settings_view, "Kontrast-Panel fehlt")
+            self.assertIn("WCAG", settings_view, "WCAG-Hinweis fehlt")
+
+            # Zyklus 8: druckbares Belegblatt, ausschließlich aus geladenen Feldern
+            payload = Path(tmp) / "payload_evidence.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["evidence"],
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [node, str(harness), str(DASHBOARD), str(payload)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            evidence = json.loads(proc.stdout)["views"]["evidence"]
+            self.assertIn("Belegblatt", evidence, "Belegblatt-View fehlt")
+            self.assertIn("Zählwerk", evidence, "Zählwerk-Tabelle fehlt")
+            self.assertIn("Policy-Gate nach Quelle", evidence, "Quellen-Tabelle fehlt")
+            self.assertIn("Verlauf je Tag", evidence, "Tages-Tabelle fehlt")
+            self.assertIn("Läufe mit Gate-Event", evidence, "Lauf-Tabelle fehlt")
+            # Das Blatt muss seine Grenzen selbst benennen, nicht nur Zahlen zeigen.
+            self.assertIn("Nicht in diesem Blatt", evidence, "Grenzen-Abschnitt fehlt")
+            self.assertIn("Gezählt, nicht geschätzt", evidence, "Herkunftshinweis fehlt")
+            self.assertIn("Drucken / PDF", evidence, "Druck-Aktion fehlt")
+            self.assertIn("tool_execution_capability", evidence, "Quellenangabe im Blatt fehlt")
+            # Zyklus 9: Herkunft und Lücken stehen im Blatt, nicht nur Zahlen.
+            self.assertIn("aus der Datenbank", evidence, "Herkunft task_results fehlt")
+            self.assertIn("ohne gespeicherten Trace", evidence, "Trace-Lücke nicht benannt")
+            self.assertIn("Als Datei exportieren", evidence, "Export-Aktion fehlt")
+            self.assertIn("audit.jsonl", evidence, "Trace-Quelle fehlt im Blatt")
+            self.assertIn("8ad93051", evidence, "persistierter Lauf fehlt in den Läufen")
+            # Zyklus 13: Herkunft als eigener, gestalteter Block — im Harness ohne
+            # fetch ehrlich im Leerzustand, nicht als Tabellen-Attrappe.
+            self.assertIn("evidence-herkunft", evidence, "Herkunftsbereich fehlt")
+            self.assertIn("origin-card", evidence, "Herkunftsbereich nicht gestaltet")
+            self.assertIn("Noch kein Beleg geprüft", evidence, "Leerzustand der Herkunft fehlt")
+
+
+class TestPersistedEvidence(unittest.TestCase):
+    """Zyklus 9: Persistenz und Export (Kategorie E, rein lesend geprüft).
+
+    Baut einen echten Minibestand (`isaac.db` + `audit.jsonl`) im Tempordner
+    und prüft, dass ausschließlich gespeicherte Felder gezählt werden.
+    """
+
+    def setUp(self):
+        import monitor_evidence as me
+        self.me = me
+        self.tmp = tempfile.mkdtemp(prefix="isaac_evidence_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self._saved = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR", "ISAAC_EVIDENCE_DIR")}
+        os.environ["ISAAC_DATA_DIR"] = self.tmp
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(Path(self.tmp) / "evidenz")
+        self.addCleanup(self._restore_env)
+        me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _restore_env(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _write_fixture(self, with_audit=True):
+        con = sqlite3.connect(Path(self.tmp) / "isaac.db")
+        con.execute(
+            "CREATE TABLE task_results (id TEXT PRIMARY KEY, ts TEXT NOT NULL,"
+            " description TEXT NOT NULL, result TEXT NOT NULL, score REAL DEFAULT 0.0,"
+            " iterations INTEGER DEFAULT 1, provider TEXT DEFAULT '', tags TEXT DEFAULT '[]')"
+        )
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [
+                ("8ad93051", "2026-12-01 16:07:59", "Suche: audit", "ok", 7.5, 1, "groq", "[]"),
+                ("5b5d3fed", "2026-12-01 16:06:26", "Suche: politik", "ok", 6.0, 1, "groq", "[]"),
+                ("3662b7f2", "2026-12-01 16:05:00", "Suche: gate", "ok", 5.0, 1, "groq", "[]"),
+            ],
+        )
+        con.commit()
+        con.close()
+        if not with_audit:
+            return
+        events = [
+            {"typ": "task", "task_id": "8ad93051", "status": "created", "ts": "2026-12-01T16:07:59"},
+            {"typ": "task", "task_id": "8ad93051", "status": "done", "ts": "2026-12-01T16:08:04"},
+            {"typ": "task", "task_id": "5b5d3fed", "status": "failed", "ts": "2026-12-01T16:06:30"},
+            # Nur created/running: kein Abschluss-Event, also kein Status.
+            {"typ": "task", "task_id": "3662b7f2", "status": "created", "ts": "2026-12-01T16:05:00"},
+            {"typ": "task", "task_id": "3662b7f2", "status": "running", "ts": "2026-12-01T16:05:01"},
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:catalog_public_stackoverflow_search",
+             "reason": "capability denied by policy", "ts": "2026-12-01T16:08:00"},
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:bridge_jules",
+             "reason": "capability denied by policy", "ts": "2026-12-01T16:08:01"},
+        ]
+        (Path(self.tmp) / "audit.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+    def test_runs_status_and_trace_come_from_stored_events(self):
+        self._write_fixture()
+        runs = {r["id"]: r for r in self.me.persisted_runs()}
+        self.assertEqual(set(runs), {"8ad93051", "5b5d3fed", "3662b7f2"})
+        first = runs["8ad93051"]
+        self.assertEqual(first["status"], "done", "letzter task-Status gilt")
+        self.assertEqual(first["herkunft"], "task_results")
+        self.assertTrue(first["trace_vorhanden"])
+        self.assertEqual(len(first["decision_trace"]), 2)
+        entry = first["decision_trace"][0]
+        self.assertEqual(entry["event"], "tool_execution_capability")
+        self.assertFalse(entry["data"]["allowed"])
+        self.assertEqual(entry["data"]["policy_source"], "implicit-deny")
+        self.assertNotIn("mode", entry["data"], "mode ist nicht gespeichert — nicht erfunden")
+        self.assertNotIn("declared", entry["data"], "declared ist nicht gespeichert")
+        second = runs["5b5d3fed"]
+        self.assertEqual(second["status"], "failed")
+        self.assertFalse(second["trace_vorhanden"])
+        self.assertEqual(second["decision_trace"], [], "ohne Events kein erfundener Trace")
+        third = runs["3662b7f2"]
+        self.assertIsNone(third["status"], "running ist kein Abschluss — nicht als Status ausgeben")
+        self.assertEqual(third["status_letzter"], "running")
+        self.assertFalse(third["status_final"])
+
+    def test_live_runs_win_and_gaps_are_counted(self):
+        self._write_fixture()
+        live = [{"id": "8ad93051", "erstellt": "2026-12-01T16:07:59", "decision_trace": []}]
+        merged, meta = self.me.merge_runs(live)
+        ids = [t["id"] for t in merged]
+        self.assertEqual(ids.count("8ad93051"), 1, "kein Duplikat aus der DB")
+        self.assertEqual(meta["live"], 1)
+        self.assertEqual(meta["persistiert"], 2)
+        self.assertEqual(meta["persistiert_mit_trace"], 0)
+        self.assertEqual(meta["persistiert_ohne_trace"], 2)
+
+    def test_missing_audit_leaves_status_unknown(self):
+        self._write_fixture(with_audit=False)
+        runs = self.me.persisted_runs()
+        self.assertEqual(len(runs), 3)
+        self.assertTrue(all(r["status"] is None for r in runs), "kein Status erfunden")
+        self.assertTrue(all(not r["trace_vorhanden"] for r in runs))
+
+    def test_export_writes_file_with_matching_checksum(self):
+        self._write_fixture()
+        markdown = "# Isaac · Belegblatt\n\n| Kennzahl | Wert |\n|---|---:|\n| Test | 1 |\n"
+        result = self.me.write_evidence(markdown, {"kennzahlen": [{"k": "Test", "v": 1}]})
+        md_path = Path(result["md"])
+        json_path = Path(result["json"])
+        self.assertTrue(md_path.exists() and json_path.exists())
+        text = md_path.read_text(encoding="utf-8")
+        # Seit Zyklus 15 hängt der Server den Herkunftsabschnitt an; der Text des
+        # Blattes bleibt unverändert davor.
+        self.assertTrue(text.startswith(markdown))
+        self.assertIn("## Herkunft der Belege", text)
+        self.assertEqual(result["md_bytes"], len(text.encode("utf-8")))
+        self.assertEqual(result["sha256"], hashlib.sha256(text.encode("utf-8")).hexdigest())
+        self.assertEqual(json.loads(json_path.read_text(encoding="utf-8"))["kennzahlen"][0]["v"], 1)
+
+    def test_export_rejects_empty_markdown(self):
+        with self.assertRaises(ValueError):
+            self.me.write_evidence("   ", {})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestEvidenceManifest(unittest.TestCase):
+    """Zyklus 10: Manifest, Kettenkopf und Offline-Prüfung.
+
+    Der Prüfpfad muss ohne Dashboard, ohne Server und ohne Datenbank
+    funktionieren — deshalb prüfen die Tests nur Blatt und Manifest.
+    """
+
+    def setUp(self):
+        import evidence_signing as es
+        import monitor_evidence as me
+        self.me = me
+        self.es = es
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_manifest_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.saved_dir = os.environ.get("ISAAC_EVIDENCE_DIR")
+        self.saved_key_dir = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.tmp / "evidenz")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "keys")
+        self.keys = es.ensure_keypair()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        if self.saved_dir is None:
+            os.environ.pop("ISAAC_EVIDENCE_DIR", None)
+        else:
+            os.environ["ISAAC_EVIDENCE_DIR"] = self.saved_dir
+        if self.saved_key_dir is None:
+            os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+        else:
+            os.environ["ISAAC_EVIDENCE_KEY_DIR"] = self.saved_key_dir
+
+    def _markdown(self, laeufe=3, pruefungen=9, verweigert=7, erlaubt=2):
+        return (
+            "# Isaac · Belegblatt\n\n"
+            "Erzeugt 2026-12-01 17:00:00 · Telemetrie jetzt\n\n"
+            "## Zählwerk\n\n"
+            "| Kennzahl | Wert | Quelle im Datensatz |\n"
+            "|---|---|---|\n"
+            "| Task-Läufe sichtbar | 90 | tasks[] |\n"
+            "| Läufe mit Gate-Event | %d | decision_trace |\n"
+            "| Gate-Prüfungen | %d | Summe |\n"
+            "| davon verweigert | %d | allowed !== true |\n"
+            "| davon erlaubt | %d | allowed === true |\n\n"
+            "## Läufe mit Gate-Event\n\n"
+            "| Lauf | Status | Zeit | Verweigert | Quote |\n"
+            "|---|---|---|---|---|\n"
+        ) % (laeufe, pruefungen, verweigert, erlaubt)
+
+    def _pair(self, runs=None):
+        runs = runs or [
+            {"id": "8ad93051", "ts": "2026-12-01 16:07:59", "checks": 3, "denied": 3, "quelle": "task_results"},
+            {"id": "3662b7f2", "ts": "2026-11-30 04:22:57", "checks": 3, "denied": 2, "quelle": "task_results"},
+            {"id": "087b5aa2", "ts": "2026-12-01 16:30:28", "checks": 3, "denied": 2, "quelle": "live"},
+        ]
+        rows, head = self.me.chain_rows(runs)
+        checks = sum(r["checks"] for r in rows)
+        denied = sum(r["denied"] for r in rows)
+        markdown = self._markdown(len(rows), checks, denied, checks - denied)
+        raw = markdown.encode("utf-8")
+        manifest = {
+            "schema": self.me.MANIFEST_SCHEMA,
+            "datei": "beleg-test.md",
+            "bytes": len(raw),
+            "md_sha256": hashlib.sha256(raw).hexdigest(),
+            "kennzahlen": {
+                "task_laeufe": 90, "laeufe_mit_gate": len(rows), "pruefungen": checks,
+                "verweigert": denied, "erlaubt": checks - denied,
+            },
+            "chain_format": self.me.CHAIN_FORMAT,
+            "chain_head": head,
+            "laeufe": rows,
+        }
+        # Signatur und echter RFC-3161-Token von einer lokalen Test-TSA —
+        # dieselbe Prüfkette wie im Betrieb, nur ohne Netz.
+        manifest = self.es.sign_manifest(manifest, *self.keys)
+        manifest["zeitanker"] = _local_tsa_anchor(self.tmp / ("tsa_" + head[:8]), head)
+        return markdown, manifest
+
+    def test_chain_link_is_pinned_to_one_canonical_string(self):
+        # Festgenagelt, damit Browser (crypto.subtle) und Python (hashlib)
+        # nicht unbemerkt auseinanderlaufen.
+        expect = hashlib.sha256(b"abc|2026-12-01 16:07:59|3|3|0|task_results|").hexdigest()
+        self.assertEqual(self.me.chain_link("abc", "2026-12-01 16:07:59", 3, 3, "task_results", ""), expect)
+        self.assertEqual(self.me.CHAIN_FORMAT,
+                         "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''")
+
+    def test_good_pair_verifies_and_reports_the_same_numbers(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest, expected_persisted=2)
+        self.assertTrue(result["ok"], [c for c in result["checks"] if not c["ok"]])
+        self.assertEqual(result["numbers"]["laeufe_mit_gate"], 3)
+        self.assertEqual(result["numbers"]["pruefungen"], 9)
+        self.assertEqual(result["chain_head"], manifest["chain_head"])
+        self.assertEqual(result["rows"], 3)
+
+    def test_changed_byte_in_the_sheet_fails(self):
+        markdown, manifest = self._pair()
+        tampered = markdown.replace("| Gate-Prüfungen | 9 |", "| Gate-Prüfungen | 8 |")
+        result = self.me.verify_pair(tampered, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("md_sha256", failed, "geänderte Bytes müssen am Hash auffallen")
+        self.assertIn("zahlen_blatt_manifest", failed, "und an der Zahl")
+
+    def test_changed_manifest_number_fails(self):
+        markdown, manifest = self._pair()
+        manifest["kennzahlen"]["verweigert"] = 6
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        checks = {c["check"]: c for c in result["checks"]}
+        self.assertFalse(checks["zahlen_blatt_manifest"]["ok"])
+        self.assertIn("verweigert", checks["zahlen_blatt_manifest"]["detail"])
+
+    def test_reordered_chain_fails(self):
+        markdown, manifest = self._pair()
+        manifest["laeufe"] = list(reversed(manifest["laeufe"]))
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        checks = {c["check"]: c for c in result["checks"]}
+        self.assertFalse(checks["kette"]["ok"])
+        self.assertIn("prev_hash", checks["kette"]["detail"])
+
+    def test_cli_passes_on_intact_files_and_fails_on_a_tampered_copy(self):
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-test.md"
+        manifest_path = self.tmp / "beleg-test.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self.assertEqual(verify_evidence.main([str(md_path)]), 0, "unveränderte Datei muss durchgehen")
+
+        tampered = self.tmp / "kopie.md"
+        tampered.write_text(markdown.replace("| 90 |", "| 91 |"), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(tampered), "--manifest", str(manifest_path)]), 1,
+                         "manipulierte Kopie muss durchfallen")
+        self.assertEqual(verify_evidence.main([str(self.tmp / "fehlt.md")]), 2)
+
+    def test_write_evidence_stores_manifest_with_verification(self):
+        markdown, manifest = self._pair()
+        result = self.me.write_evidence(markdown, {}, manifest=manifest)
+        self.assertIn("manifest", result)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(stored["verification"]["ok"])
+        self.assertEqual(stored["chain_head"], manifest["chain_head"])
+        self.assertEqual(Path(result["manifest"]).name,
+                         Path(result["md"]).with_suffix(".manifest.json").name)
+        # Seit Zyklus 15 hängt der Server den Herkunftsabschnitt an und rechnet
+        # die Prüfsumme neu; maßgeblich ist die geschriebene Datei.
+        self.assertEqual(result["sha256"], stored["md_sha256"])
+        self.assertEqual(stored["bytes"], len(result["markdown"].encode("utf-8")))
+
+
+def _openssl(*args, cwd):
+    """openssl-CLI im Test — dieselbe Prüfkette wie im Betrieb, ohne Netz."""
+    exe = shutil.which("openssl")
+    if not exe:
+        raise unittest.SkipTest("openssl fehlt")
+    proc = subprocess.run([exe, *args], cwd=str(cwd), capture_output=True, timeout=90)
+    if proc.returncode != 0:
+        raise AssertionError("openssl %s: %s" % (" ".join(args),
+                                                 proc.stderr.decode("utf-8", "replace")[-400:]))
+    return proc
+
+
+def _local_tsa_anchor(work: Path, chain_head: str):
+    """Echter RFC-3161-Token einer lokalen Test-TSA (selbstsigniert, kein Netz).
+
+    Geprüft wird damit die Mechanik: Query → Antwort → Token → `openssl ts
+    -verify`. Dass die Test-TSA kein unabhängiger Zeitzeuge ist, steht als
+    `tsa_ca_quelle: "test"` im Anker — im Betrieb kommt derselbe Block von
+    einer öffentlichen TSA mit deren CA.
+    """
+    import evidence_signing as es
+
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "serial").write_text("01\n", encoding="utf-8")
+    (work / "tsa.cnf").write_text(
+        "[ tsa ]\ndefault_tsa = tsa_config1\n"
+        "[ tsa_config1 ]\nserial = ./serial\ncrypto_device = builtin\n"
+        "signer_cert = ./tsa.crt\ncerts = ./tsa.crt\nsigner_key = ./tsa.key\n"
+        "signer_digest = sha256\ndefault_policy = 1.2.3.4.1\ndigests = sha256\n"
+        "accuracy = secs:1\nordering = yes\ntsa_name = yes\ness_cert_id_alg = sha256\n"
+        "other_policies = 1.2.3.4.1\n",
+        encoding="utf-8",
+    )
+    _openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "tsa.key",
+             "-out", "tsa.crt", "-subj", "/CN=Isaac Test TSA/O=Isaac Evidence",
+             "-days", "2", "-addext", "extendedKeyUsage=critical,timeStamping",
+             "-addext", "keyUsage=critical,digitalSignature",
+             "-addext", "basicConstraints=critical,CA:FALSE", cwd=work)
+    (work / "head.txt").write_text(chain_head, encoding="utf-8")
+    _openssl("ts", "-query", "-data", "head.txt", "-sha256", "-cert",
+             "-out", "req.tsq", cwd=work)
+    _openssl("ts", "-reply", "-config", "tsa.cnf", "-queryfile", "req.tsq",
+             "-out", "resp.tsr", cwd=work)
+    return es.anchor_from_reply(
+        chain_head, (work / "req.tsq").read_bytes(), (work / "resp.tsr").read_bytes(),
+        "Isaac Test-TSA", (work / "tsa.crt").read_text(encoding="utf-8"), "test")
+
+
+class TestEvidenceOrigin(unittest.TestCase):
+    """Zyklus 11: Herkunft — Ed25519-Signatur und RFC-3161-Zeitanker.
+
+    Die Tests prüfen beide Richtungen: ein gutes Paar geht durch, ein Manifest
+    ohne Signatur, mit geänderter Zahl oder mit fremdem Kettenkopf fällt durch.
+    """
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self._pair_builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self._pair_builder.setUp()
+        self.me = self._pair_builder.me
+        self.es = self._pair_builder.es
+        self.tmp = self._pair_builder.tmp
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+
+    def tearDown(self):
+        self._pair_builder._restore()
+
+    def _pair(self):
+        return self._pair_builder._pair()
+
+    def test_signed_and_anchored_pair_is_ok(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertTrue(result["ok"], [c for c in result["checks"] if not c["ok"]])
+        self.assertTrue(result["herkunft"]["signatur"]["ok"])
+        self.assertTrue(result["herkunft"]["zeitanker"]["ok"])
+        self.assertEqual(result["herkunft"]["zeitanker"]["gen_time"],
+                         manifest["zeitanker"]["gen_time"])
+
+    def test_unsigned_manifest_is_not_ok(self):
+        markdown, manifest = self._pair()
+        unsigned = {k: v for k, v in manifest.items() if k != "signatur"}
+        result = self.me.verify_pair(markdown, unsigned)
+        self.assertFalse(result["ok"], "Integrität ohne Herkunft darf nicht 'ok' sein")
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("signatur", failed)
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["signatur"]
+        self.assertIn("keine Signatur", detail)
+
+    def test_changed_field_breaks_the_signature(self):
+        markdown, manifest = self._pair()
+        manifest["fenster"] = "letzte 3 Läufe"   # nicht Teil der Kette, nur signiert
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertEqual(failed, {"signatur"}, "nur die Signatur darf brechen")
+
+    def test_timestamp_is_bound_to_the_chain_head(self):
+        markdown, manifest = self._pair()
+        manifest["zeitanker"] = dict(manifest["zeitanker"])
+        manifest["zeitanker"]["imprint"] = "sha256:" + ("0" * 64)
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertIn("zeitanker", failed)
+
+    def test_pinned_key_id_rejects_a_foreign_key(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest, pinned_key_id="0000000000000000")
+        self.assertFalse(result["ok"])
+        failed = {c["check"] for c in result["checks"] if not c["ok"]}
+        self.assertEqual(failed, {"signatur", "identitaet"},
+                         "ein fremder Schlüssel ist ein eigener Identitätsbefund")
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["identitaet"]
+        self.assertIn("erwartet 0000000000000000", detail)
+        self.assertIn(str(manifest["signatur"]["key_id"]), detail)
+        self.assertTrue(result["herkunft"]["identitaet"]["wechsel"])
+
+    def test_pin_file_is_the_default_expectation(self):
+        markdown, manifest = self._pair()
+        result = self.me.verify_pair(markdown, manifest)
+        ident = result["herkunft"]["identitaet"]
+        self.assertTrue(ident["gepinnt"], "der beim Signieren gesetzte Pin muss gelten")
+        self.assertEqual(ident["erwartet"], manifest["signatur"]["key_id"])
+        self.assertEqual(ident["gefunden"], manifest["signatur"]["key_id"])
+        self.assertFalse(ident["wechsel"])
+
+    def test_manifest_key_id_must_match_the_public_key(self):
+        markdown, manifest = self._pair()
+        kid = str(manifest["signatur"]["key_id"])
+        manifest["signatur"] = dict(manifest["signatur"])
+        manifest["signatur"]["key_id"] = "deadbeefdeadbeef"
+        result = self.me.verify_pair(markdown, manifest)
+        self.assertFalse(result["ok"])
+        detail = {c["check"]: c["detail"] for c in result["checks"]}["signatur"]
+        self.assertIn("deadbeefdeadbeef", detail)
+        self.assertIn(kid, detail, "die Meldung muss den echten Schlüssel nennen")
+
+    def test_cli_names_expected_and_found_key_ids(self):
+        import contextlib
+        import io
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-ident.md"
+        manifest_path = self.tmp / "beleg-ident.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md_path), "--key-id", "0123456789abcdef"])
+        out = buf.getvalue()
+        self.assertEqual(code, 1, "fremde Identität darf nicht durchgehen")
+        self.assertIn("IDENTITÄT ABWEICHEND", out)
+        self.assertIn("erwartet 0123456789abcdef", out)
+        self.assertIn(str(manifest["signatur"]["key_id"]), out)
+        self.assertIn("identitaet", out.split("ERGEBNIS")[-1])
+
+    def test_cli_without_pin_says_identity_is_not_proven(self):
+        import contextlib
+        import io
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-unpin.md"
+        md_path.write_text(markdown, encoding="utf-8")
+        (self.tmp / "beleg-unpin.manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md_path), "--no-pin"])
+        out = buf.getvalue()
+        self.assertEqual(code, 0, "ohne Pin ist der Beleg unversehrt — das ist ehrlich, nicht grün")
+        self.assertIn("ungepinnt", out)
+        self.assertIn("Urheberschaft", out)
+
+    def test_cli_requires_origin_but_legacy_allows_old_sheets(self):
+        import verify_evidence
+        markdown, manifest = self._pair()
+        md_path = self.tmp / "beleg-origin.md"
+        manifest_path = self.tmp / "beleg-origin.manifest.json"
+        md_path.write_text(markdown, encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(md_path)]), 0)
+
+        stripped = {k: v for k, v in manifest.items() if k not in ("signatur", "zeitanker")}
+        manifest_path.write_text(json.dumps(stripped, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(verify_evidence.main([str(md_path)]), 1,
+                         "ohne Signatur/Anker muss der Prüfer durchfallen")
+        self.assertEqual(verify_evidence.main([str(md_path), "--legacy"]), 0,
+                         "--legacy prüft nur die Integrität alter Belege")
+
+    def test_write_evidence_keeps_signature_and_anchor(self):
+        markdown, manifest = self._pair()
+        result = self.me.write_evidence(markdown, {}, manifest=manifest)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertTrue(stored["verification"]["ok"])
+        self.assertEqual(stored["signatur"]["key_id"], manifest["signatur"]["key_id"])
+        self.assertEqual(stored["zeitanker"]["imprint"], manifest["zeitanker"]["imprint"])
+        self.assertEqual(stored["herkunft"]["signatur"]["alg"], "Ed25519")
+        # Das geschriebene Manifest muss sich erneut prüfen lassen.
+        again = self.me.verify_pair(result["markdown"], stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+
+class TestKeyBackupAndIdentity(unittest.TestCase):
+    """Zyklus 12: zwei Ablagen, byte-gleicher Restore, laute Identitätsprüfung."""
+
+    def setUp(self):
+        import evidence_signing as es
+        self.es = es
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_keybackup_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.work = self.tmp / "work"
+        self.backup = self.tmp / "backup"
+        self.pin = self.tmp / "pin" / "evidence_key_id.pin"
+        self._saved = {k: os.environ.get(k) for k in
+                       ("ISAAC_EVIDENCE_KEY_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_PIN")}
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.work)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.backup)
+        os.environ["ISAAC_EVIDENCE_PIN"] = str(self.pin)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        for key, value in self._saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _keypair(self):
+        priv, pub = self.es.ensure_keypair()
+        return priv, pub, self.es.key_identity(priv, pub)["key_id"]
+
+    def test_backup_and_restore_reproduce_the_same_key(self):
+        priv, pub, kid = self._keypair()
+        priv_bytes, pub_bytes = priv.read_bytes(), pub.read_bytes()
+        info = self.es.backup_key()
+        self.assertEqual(info["key_id"], kid)
+        priv.unlink()
+        pub.unlink()
+        restored = self.es.restore_key()
+        self.assertEqual(restored["key_id"], kid, "Restore muss dieselbe Identität liefern")
+        self.assertTrue(restored["byte_gleich"])
+        self.assertFalse(restored["wechsel"])
+        self.assertEqual(priv.read_bytes(), priv_bytes)
+        self.assertEqual(pub.read_bytes(), pub_bytes)
+        self.assertEqual(priv.stat().st_mode & 0o777, 0o600)
+
+    def test_restore_detects_a_corrupted_backup(self):
+        priv, _, _ = self._keypair()
+        self.es.backup_key()
+        target = self.backup / priv.name
+        data = bytearray(target.read_bytes())
+        data[-1] ^= 0xFF
+        target.write_bytes(bytes(data))
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key()
+        self.assertIn("beschädigt", str(ctx.exception))
+
+    def test_restore_without_a_backup_fails_loudly(self):
+        self._keypair()
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key()
+        self.assertIn("Kein Backup-Manifest", str(ctx.exception))
+
+    def test_restore_rejects_an_unexpected_identity(self):
+        self._keypair()
+        self.es.backup_key()
+        with self.assertRaises(Exception) as ctx:
+            self.es.restore_key(erwartet="0000000000000000")
+        self.assertIn("0000000000000000", str(ctx.exception))
+
+    def test_backup_into_the_key_directory_is_refused(self):
+        self._keypair()
+        with self.assertRaises(Exception) as ctx:
+            self.es.backup_key(self.work)
+        self.assertIn("keine zweite Ablage", str(ctx.exception))
+
+    def test_signing_sets_the_pin_once_and_never_overwrites_it(self):
+        priv, pub, kid = self._keypair()
+        self.es.sign_manifest({"probe": 1})
+        self.assertEqual(self.es.read_pin(), kid)
+        self.es.write_pin("0123456789abcdef")
+        self.es.sign_manifest({"probe": 2})
+        self.assertEqual(self.es.read_pin(), "0123456789abcdef",
+                         "ein Signieren darf den Pin nicht still zurücksetzen")
+
+
+class TestHerkunftReport(unittest.TestCase):
+    """Zyklus 13: der Herkunftsbereich liest dieselbe Prüfung wie der CLI-Prüfer."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        (self.dir / "beleg-probe.md").write_text(markdown, encoding="utf-8")
+        (self.dir / "beleg-probe.manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        self.kid = str(manifest["signatur"]["key_id"])
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_report_is_ok_with_pin_and_valid_backup(self):
+        self.es.backup_key()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "ok")
+        self.assertTrue(rep["identitaet"]["gepinnt"])
+        self.assertEqual(rep["identitaet"]["erwartet"], self.kid)
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+        self.assertTrue(rep["backup"]["ok"])
+        self.assertEqual(rep["backup"]["dateien"], 2)
+        self.assertEqual(rep["backup"]["key_id"], self.kid)
+        self.assertEqual(rep["beleg"]["md"], "beleg-probe.md")
+        self.assertEqual(rep["pruefungen"]["ok"], rep["pruefungen"]["gesamt"])
+        self.assertIn("verify_pair", rep["quelle"])
+
+    def test_foreign_key_against_pin_is_a_warning(self):
+        self.es.write_pin("0123456789abcdef")
+        self.es.backup_key()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "warn")
+        self.assertEqual(rep["identitaet"]["erwartet"], "0123456789abcdef")
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+        self.assertTrue(rep["identitaet"]["wechsel"])
+        self.assertIn("identitaet", rep["pruefungen"]["fehlend"])
+
+    def test_without_pin_it_says_unpinned(self):
+        self.es.pin_path().unlink()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "unpin")
+        self.assertFalse(rep["identitaet"]["gepinnt"])
+        self.assertEqual(rep["identitaet"]["gefunden"], self.kid)
+
+    def test_missing_backup_is_reported_as_missing(self):
+        rep = self.me.herkunft_report()
+        self.assertFalse(rep["backup"]["ok"])
+        self.assertIn("Kein Backup-Manifest", rep["backup"]["fehler"])
+
+    def test_without_a_sheet_it_stays_empty(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        rep = self.me.herkunft_report()
+        self.assertEqual(rep["zustand"], "leer")
+        self.assertIsNone(rep["beleg"])
+
+
+class TestHerkunftHistory(unittest.TestCase):
+    """Zyklus 14: die Historie ist eine Reihe von `herkunft_report()`-Ergebnissen."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_KEY_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        self.kid = str(manifest["signatur"]["key_id"])
+        self._schreibe("beleg-20261201-210000", markdown, manifest)
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _schreibe(self, stamm: str, markdown: str, manifest: dict) -> tuple:
+        md = self.dir / (stamm + ".md")
+        man = self.dir / (stamm + ".manifest.json")
+        md.write_text(markdown, encoding="utf-8")
+        man.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return md, man
+
+    def _fremd_signiert(self) -> dict:
+        """Dasselbe Manifest, aber mit einem zweiten Schlüssel signiert."""
+        eigentlich = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "altkeys")
+        try:
+            return self.es.sign_manifest(dict(self.manifest))
+        finally:
+            if eigentlich is None:
+                os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+            else:
+                os.environ["ISAAC_EVIDENCE_KEY_DIR"] = eigentlich
+
+    def test_history_lists_the_newest_pairs_first(self):
+        self._schreibe("beleg-20261201-210500", self.markdown, self.manifest)
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["anzahl"], 2)
+        self.assertEqual(hist["zustand"], "ok")
+        self.assertEqual([e["md"] for e in hist["eintraege"]],
+                         ["beleg-20261201-210500.md", "beleg-20261201-210000.md"])
+        self.assertEqual(hist["eintraege"][0]["zeit"], "2026-12-01 21:05:00")
+        for e in hist["eintraege"]:
+            self.assertEqual(e["erwartet"], self.kid)
+            self.assertEqual(e["gefunden"], self.kid)
+            self.assertTrue(e["gepinnt"])
+            self.assertEqual(e["pruefungen"]["ok"], e["pruefungen"]["gesamt"])
+
+    def test_limit_keeps_the_history_short(self):
+        for stunde in ("210100", "210200", "210300"):
+            self._schreibe("beleg-20261201-" + stunde, self.markdown, self.manifest)
+        hist = self.me.herkunft_history(2)
+        self.assertEqual(hist["anzahl"], 2)
+        self.assertEqual(hist["limit"], 2)
+
+    def test_a_foreign_key_entry_is_a_warning_and_agrees_with_the_cli(self):
+        md, man = self._schreibe("beleg-20261201-211000", self.markdown,
+                                 self._fremd_signiert())
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["zustand"], "warn", "ein fremder Schlüssel darf den Gesamtstand warnen")
+        warn = hist["eintraege"][0]
+        self.assertEqual(warn["zustand"], "warn")
+        self.assertEqual(warn["erwartet"], self.kid)
+        self.assertNotEqual(warn["gefunden"], self.kid)
+        self.assertIn("identitaet", warn["pruefungen"]["fehlend"])
+
+        # Dieselbe Aussage über den CLI-Prüfer: gleiche erwarteten/gefundenen Werte.
+        import contextlib
+        import io
+        import verify_evidence
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = verify_evidence.main([str(md), "--manifest", str(man)])
+        out = buf.getvalue()
+        self.assertEqual(code, 1)
+        self.assertIn(str(warn["erwartet"]), out)
+        self.assertIn(str(warn["gefunden"]), out)
+
+    def test_without_pin_every_entry_says_unpinned(self):
+        self._schreibe("beleg-20261201-210500", self.markdown, self.manifest)
+        self.es.pin_path().unlink()
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["zustand"], "unpin")
+        for e in hist["eintraege"]:
+            self.assertFalse(e["gepinnt"])
+            self.assertEqual(e["gefunden"], self.kid)
+
+    def test_no_pairs_means_an_empty_history(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        hist = self.me.herkunft_history(5)
+        self.assertEqual(hist["anzahl"], 0)
+        self.assertEqual(hist["zustand"], "leer")
+        self.assertEqual(hist["eintraege"], [])
+
+
+class TestSmokeArtefacts(unittest.TestCase):
+    """Zyklus 11: Smoke-/Test-Zeilen werden markiert, nicht als Lauf gezählt."""
+
+    def setUp(self):
+        import monitor_evidence as me
+        self.me = me
+        self.tmp = Path(tempfile.mkdtemp(prefix="isaac_smoke_"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.saved = os.environ.get("ISAAC_DATA_DIR")
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore)
+        me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _restore(self):
+        if self.saved is None:
+            os.environ.pop("ISAAC_DATA_DIR", None)
+        else:
+            os.environ["ISAAC_DATA_DIR"] = self.saved
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": []})
+
+    def _fixture(self):
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        con.execute(
+            "CREATE TABLE task_results (id TEXT PRIMARY KEY, ts TEXT NOT NULL,"
+            " description TEXT NOT NULL, result TEXT NOT NULL, score REAL DEFAULT 0.0,"
+            " iterations INTEGER DEFAULT 1, provider TEXT DEFAULT '', tags TEXT DEFAULT '[]')"
+        )
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [
+                # echter Lauf
+                ("8ad93051", "2026-12-01 16:07:59", "Suche: Isaac Belegblatt", "[RELAY] ok", 7.5, 1, "groq", "[]"),
+                # Smoke: Code/Suche mit stub
+                ("45254e1e", "2026-12-01 16:56:41", "code: sortiere eine Liste", "stub", 0.0, 1, "stub", "[]"),
+                ("bce7fb2a", "2026-12-01 16:56:41", "Suche: Wetter Berlin", "stub", 0.0, 1, "stub", "[]"),
+                # Smoke: unterbrochener Test-CHAT
+                ("cp_chat_full_123", "2026-12-01 16:56:41", "unterbrochener CHAT",
+                 "Isaac ist ein lokaler kognitiver Kernel.", 8.5, 1, "mock-provider", "[]"),
+            ],
+        )
+        con.commit()
+        con.close()
+        events = [
+            {"typ": "capability", "task_id": "8ad93051", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:search", "reason": "deny",
+             "ts": "2026-12-01T16:08:00"},
+            # Auch ein Smoke-Lauf kann ein Gate-Event haben — es zählt trotzdem nicht.
+            {"typ": "capability", "task_id": "bce7fb2a", "allowed": False,
+             "policy_source": "implicit-deny", "resource": "tool:search", "reason": "deny",
+             "ts": "2026-12-01T16:56:42"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+    def test_smoke_rows_carry_a_reason(self):
+        self._fixture()
+        runs = {r["id"]: r for r in self.me.persisted_runs()}
+        self.assertFalse(runs["8ad93051"]["smoke"])
+        self.assertEqual(runs["45254e1e"]["smoke_grund"], "provider:stub")
+        self.assertEqual(runs["bce7fb2a"]["smoke_grund"], "provider:stub")
+        self.assertEqual(runs["cp_chat_full_123"]["smoke_grund"], "provider:mock-provider")
+        self.assertTrue(all(r["smoke"] for k, r in runs.items() if k != "8ad93051"))
+
+    def test_smoke_rows_do_not_enter_the_gate_summary(self):
+        self._fixture()
+        summary = self.me.persisted_gate_summary()
+        self.assertEqual(summary["ids"], ["8ad93051"], "nur echte Läufe zählen")
+        self.assertEqual(summary["pruefungen"], 1)
+        self.assertEqual(summary["verweigert"], 1)
+
+    def test_merge_reports_smoke_count_without_listing_them(self):
+        self._fixture()
+        merged, meta = self.me.merge_runs([])
+        self.assertEqual(meta["smoke"], 3, "markiert")
+        self.assertEqual(meta["gescannt"], 4)
+        self.assertEqual([t["id"] for t in merged], ["8ad93051"],
+                         "nur echte Läufe werden als Läufe gelistet")
+        self.assertIn("provider", meta["smoke_regel"])
+
+    def test_benchmark_rows_are_marked_too(self):
+        self._fixture()
+        # Nach einem Testlauf schreibt das Eval-Harness hunderte Zeilen mit
+        # provider="benchmark-provider" in dieselbe Datenbank.
+        self.assertEqual(self.me.smoke_reason("x1", "Hallo Isaac", "benchmark-provider"),
+                         "provider:benchmark-provider")
+        self.assertIsNone(self.me.smoke_reason("8ad93051", "Suche: Isaac", "groq"))
+
+    def test_smoke_rows_do_not_push_real_runs_out_of_the_window(self):
+        self._fixture()
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        con.executemany(
+            "INSERT INTO task_results VALUES (?,?,?,?,?,?,?,?)",
+            [("bench%03d" % i, "2026-12-01 21:%02d:%02d" % (i // 60, i % 60),
+              "Hallo Isaac", "ok", 1.0, 1, "benchmark-provider", "[]") for i in range(260)],
+        )
+        con.commit()
+        con.close()
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": [], "scan": 0})
+        runs = self.me.persisted_runs(200)
+        self.assertIn("8ad93051", [r["id"] for r in runs],
+                      "echte Läufe bleiben trotz 260 Benchmark-Zeilen im Fenster")
+        merged, meta = self.me.merge_runs([])
+        self.assertEqual(meta["smoke"], 263)
+        self.assertEqual([t["id"] for t in merged], ["8ad93051"])
+
+    def test_browser_uses_the_same_rule(self):
+        html = DASHBOARD.read_text(encoding="utf-8")
+        self.assertIn("function smokeReason(t)", html)
+        self.assertIn("prov.indexOf(token)", html)
+        self.assertIn("'benchmark'", html)
+        self.assertIn("'mock'", html)
+        self.assertIn("cp_", html)
+        self.assertIn("Smoke-/Test-Artefakte", html)
+        self.assertIn("isaac-evidence-manifest/2", html)
+
+
+class TestExportCarriesOrigin(unittest.TestCase):
+    """Zyklus 15: die exportierte Datei trägt ihre Herkunft mit."""
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.es = self.builder.es
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_KEY_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        self.kid = str(manifest["signatur"]["key_id"])
+        self._schreibe("beleg-20261201-210000", markdown, manifest)
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _schreibe(self, stamm: str, markdown: str, manifest: dict) -> tuple:
+        md = self.dir / (stamm + ".md")
+        man = self.dir / (stamm + ".manifest.json")
+        md.write_text(markdown, encoding="utf-8")
+        man.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return md, man
+
+    def _fremd_signiert(self) -> dict:
+        eigentlich = os.environ.get("ISAAC_EVIDENCE_KEY_DIR")
+        os.environ["ISAAC_EVIDENCE_KEY_DIR"] = str(self.tmp / "altkeys")
+        try:
+            return self.es.sign_manifest(dict(self.manifest))
+        finally:
+            if eigentlich is None:
+                os.environ.pop("ISAAC_EVIDENCE_KEY_DIR", None)
+            else:
+                os.environ["ISAAC_EVIDENCE_KEY_DIR"] = eigentlich
+
+    def _export(self) -> dict:
+        return self.me.write_evidence(self.markdown,
+                                      {"kennzahlen": [{"k": "Test", "v": 1}]},
+                                      manifest=self.manifest)
+
+    def test_markdown_section_matches_the_report_and_the_digest(self):
+        result = self._export()
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertEqual(text, result["markdown"], "die Antwort muss die geschriebene Fassung liefern")
+        self.assertIn("## Herkunft der Belege", text)
+        self.assertIn("beleg-20261201-210000", text)
+        self.assertIn(self.kid, text)
+        self.assertIn("· ok ·", text)
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual(stored["md_sha256"], result["sha256"])
+        self.assertEqual(stored["bytes"], len(text.encode("utf-8")))
+        again = self.me.verify_pair(text, stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+    def test_json_payload_carries_the_server_field_names(self):
+        result = self._export()
+        data = json.loads(Path(result["json"]).read_text(encoding="utf-8"))
+        hist = data["herkunft"]["historie"]
+        self.assertEqual(hist["limit"], 5)
+        entry = hist["eintraege"][0]
+        for feld in ("md", "zustand", "erwartet", "gefunden", "zeit", "gepinnt"):
+            self.assertIn(feld, entry)
+        self.assertEqual(entry["gefunden"], self.kid)
+
+    def test_foreign_key_is_warned_in_the_export(self):
+        fremd = self._fremd_signiert()
+        self._schreibe("beleg-20261201-220000", self.markdown, fremd)
+        result = self._export()
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertIn("**Warnung:** 1 von 2", text)
+        self.assertIn(self.kid, text)
+        self.assertIn(str(fremd["signatur"]["key_id"]), text)
+        self.assertIn("· warn ·", text)
+        self.assertIn("nicht weiterreichen", text)
+
+    def test_client_section_with_the_same_heading_is_replaced_not_trusted(self):
+        """Ein Client kann den Abschnitt nicht ersetzen, nur auslösen, dass er ersetzt wird."""
+        client = (self.markdown
+                  + "\n\n## Herkunft der Belege\n\n"
+                    "- `beleg-99999999-999999.md` · ok · erwartet 0000000000000000 · "
+                    "gefunden 0000000000000000\n\n"
+                    "## Grenzen\n\nNur ein Client-Absatz.\n")
+        result = self.me.write_evidence(client, {}, manifest=dict(self.manifest))
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertNotIn("beleg-99999999-999999", text, "Client-Text darf nicht im Beleg stehen")
+        self.assertEqual(text.count("## Herkunft der Belege"), 1, "genau ein Abschnitt, vom Server")
+        self.assertIn("dieser Abschnitt stammt vom Server", text)
+        self.assertIn(self.kid, text)
+        self.assertLess(text.index("## Grenzen"), text.index("## Herkunft der Belege"),
+                        "der Server-Abschnitt steht am Ende")
+        self.assertEqual(result["herkunft_abschnitt"],
+                         {"quelle": "server", "client_teile_ersetzt": 1})
+        # Die Datei ist die maßgebliche Fassung — Prüfsumme und Manifest folgen ihr.
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        self.assertEqual(stored["md_sha256"], result["sha256"])
+        self.assertEqual(stored["bytes"], len(text.encode("utf-8")))
+        again = self.me.verify_pair(text, stored)
+        self.assertTrue(again["ok"], [c for c in again["checks"] if not c["ok"]])
+
+    def test_quoted_section_inside_a_code_fence_stays_and_is_not_mistaken_for_one(self):
+        client = self.markdown + "\n\n```\n## Herkunft der Belege\n- `zitat.md` · ok\n```\n"
+        result = self.me.write_evidence(client, {}, manifest=dict(self.manifest))
+        text = Path(result["md"]).read_text(encoding="utf-8")
+        self.assertEqual(result["herkunft_abschnitt"]["client_teile_ersetzt"], 0,
+                         "ein Zitat im Codeblock ist keine Überschrift")
+        self.assertIn("- `zitat.md` · ok", text, "zitierter Text bleibt erhalten")
+        self.assertEqual(text.count("## Herkunft der Belege"), 2)
+        self.assertIn(self.kid, text)
+
+    def test_manifest_carries_the_series_and_the_signature_covers_it(self):
+        result = self._export()
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        reihe = stored["herkunft_reihe"]
+        self.assertEqual(reihe["limit"], 5)
+        self.assertEqual(reihe["anzahl"], 1)
+        self.assertEqual(reihe["zustand"], "ok")
+        eintrag = reihe["eintraege"][0]
+        for feld in ("md", "manifest", "zeit", "zustand", "erwartet", "gefunden",
+                     "gepinnt", "pruefungen"):
+            self.assertIn(feld, eintrag, f"Feld {feld} fehlt in der Manifest-Reihe")
+        self.assertEqual(eintrag["gefunden"], self.kid)
+        self.assertEqual(eintrag["pruefungen"]["fehlend"], [])
+        self.assertEqual(result["herkunft_reihe"]["anzahl"], 1)
+        self.assertTrue(self.me.verify_pair(result["markdown"], stored)["ok"])
+
+        stored["herkunft_reihe"]["eintraege"][0]["zustand"] = "ok"
+        stored["herkunft_reihe"]["eintraege"][0]["gefunden"] = "0000000000000000"
+        after = self.me.verify_pair(result["markdown"], stored)
+        self.assertFalse(after["ok"], "eine geänderte Reihe muss auffallen")
+        self.assertIn("signatur", {c["check"] for c in after["checks"] if not c["ok"]},
+                      "die Reihe liegt in der signierten Form")
+
+    def test_changed_series_is_reported_as_its_own_check(self):
+        result = self._export()
+        stored = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        baseline = {c["check"]: c for c in
+                    self.me.verify_pair(result["markdown"], stored)["checks"]}
+        self.assertIn("herkunft_reihe", baseline, "die Reihe wird geprüft")
+        self.assertTrue(baseline["herkunft_reihe"]["ok"],
+                        baseline["herkunft_reihe"]["detail"])
+
+        # Gültig signiert, aber die Reihe widerspricht sich selbst: die Zählung
+        # passt nicht zur Liste. Das muss ohne Signaturbruch auffallen.
+        stored["herkunft_reihe"]["anzahl"] = 9
+        neu = self.es.sign_manifest(stored)
+        again = {c["check"]: c for c in self.me.verify_pair(result["markdown"], neu)["checks"]}
+        self.assertFalse(again["herkunft_reihe"]["ok"])
+        self.assertIn("anzahl", again["herkunft_reihe"]["detail"])
+        self.assertEqual({c["check"] for c in self.me.verify_pair(result["markdown"], neu)["checks"]
+                          if not c["ok"]}, {"herkunft_reihe"},
+                         "nur dieser Befund darf anschlagen")
+
+        # Und die Bedeutung von „ok" wird geprüft, nicht nur die Form: ein
+        # Eintrag mit „ok" ohne Pin ist ein Widerspruch in sich.
+        flip = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
+        flip["herkunft_reihe"]["eintraege"][0]["zustand"] = "ok"
+        flip["herkunft_reihe"]["eintraege"][0]["gepinnt"] = False
+        flip["herkunft_reihe"]["zustand"] = "unpin"
+        again = {c["check"]: c for c in
+                 self.me.verify_pair(result["markdown"],
+                                     self.es.sign_manifest(flip))["checks"]}
+        self.assertFalse(again["herkunft_reihe"]["ok"])
+        self.assertIn("Pin", again["herkunft_reihe"]["detail"])
+
+
+class TestHerkunftChecks(unittest.TestCase):
+    """Zyklus 16: `7/9` beantwortet nicht, welcher Check fehlt — er steht dabei.
+
+    Gerendert wird die echte Funktion aus `dashboard.html` im Node-Harness: kein
+    zweiter Prüfpfad, dieselben `fehlend[]` aus `verify_pair()`.
+    """
+
+    HERKUNFT = {
+        "zustand": "warn",
+        "arbeits_key": "972f371d59edf0d4",
+        "pin": {"gesetzt": True, "datei": "data/evidence_key_id.pin"},
+        "backup": {"ok": True, "dateien": 2, "pfad": "/tmp/backup", "key_id": "972f371d59edf0d4"},
+        "beleg": {"md": "beleg-20261203-031734.md",
+                  "manifest": "beleg-20261203-031734.manifest.json"},
+        "identitaet": {"erwartet": "972f371d59edf0d4", "gefunden": "2509b57380482020",
+                       "gepinnt": True, "wechsel": True},
+        "signatur": {"ok": False, "alg": "Ed25519", "key_id": "2509b57380482020"},
+        "zeitanker": {"ok": False, "gen_time": None, "tsa": None},
+        "pruefungen": {"ok": 7, "gesamt": 9, "fehlend": ["signatur", "zeitanker"]},
+        "historie": {
+            "limit": 5, "anzahl": 2, "zustand": "warn",
+            "eintraege": [
+                {"md": "beleg-20261203-031734.md", "manifest": "beleg-20261203-031734.manifest.json",
+                 "zustand": "warn", "erwartet": "972f371d59edf0d4",
+                 "gefunden": "2509b57380482020", "zeit": "2026-12-03 03:17:34", "gepinnt": True,
+                 "pruefungen": {"ok": 7, "gesamt": 9, "fehlend": ["signatur", "zeitanker"]}},
+                {"md": "beleg-20261203-031724.md", "manifest": "beleg-20261203-031724.manifest.json",
+                 "zustand": "ok", "erwartet": "972f371d59edf0d4",
+                 "gefunden": "972f371d59edf0d4", "zeit": "2026-12-03 03:17:24", "gepinnt": True,
+                 "pruefungen": {"ok": 9, "gesamt": 9, "fehlend": []}},
+            ],
+        },
+    }
+
+    def test_each_entry_names_the_checks_that_failed(self):
+        node = _node()
+        if not node:
+            self.skipTest("node nicht verfuegbar")
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(HARNESS_JS, encoding="utf-8")
+            payload = Path(tmp) / "payload_herkunft.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["evidence"],
+                "herkunft": self.HERKUNFT,
+            }), encoding="utf-8")
+            proc = subprocess.run([node, str(harness), str(DASHBOARD), str(payload)],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["errors"], [])
+            view = data["views"]["evidenceHerkunft"]
+            self.assertIn("origin-checks", view, "fehlende Checks nicht aufklappbar")
+            self.assertIn("7/9 · 2 fehlt", view, "Quote ohne Zahl der fehlenden Checks")
+            self.assertIn("signatur", view)
+            self.assertIn("zeitanker", view)
+            self.assertIn("9/9 · alle bestanden", view, "bestandener Eintrag ohne Aussage")
+            self.assertNotIn("undefined", view)
+            self.assertNotIn("NaN", view)
+
+
+class TestDataIsolation(unittest.TestCase):
+    """Zyklus 17: die Suite läuft nie gegen den echten Bestand unter `data/`.
+
+    Der Beweis läuft extern über `scripts/data_fingerprint.py` (vor/nach der
+    Suite). Dieser Test hält den Zustand fest, auf dem er beruht: die Laufzeit
+    schreibt in ein prozess-eigenes Temp-Verzeichnis, nicht ins Repo.
+    """
+
+    def test_runtime_writes_outside_the_repository(self):
+        import config
+        import tests_isolation
+
+        repo_data = (Path(__file__).parent / "data").resolve()
+        env = (os.environ.get("ISAAC_DATA_DIR") or "").strip()
+        self.assertTrue(env, "ISAAC_DATA_DIR fehlt — die Suite würde gegen data/ laufen")
+        lauf = Path(config.DATA_DIR).resolve()
+        self.assertTrue(lauf.is_dir(), f"Laufzeitverzeichnis fehlt: {lauf}")
+        self.assertNotEqual(lauf, repo_data, "Laufzeit zeigt auf den echten Bestand")
+        self.assertNotIn(str(repo_data), str(lauf), "Laufzeit liegt unter data/")
+        self.assertEqual(str(Path(tests_isolation.aktueller_pfad()).resolve()), str(lauf))
+
+        probe = lauf / "isolation-probe.txt"
+        probe.write_text("probe", encoding="utf-8")
+        self.assertTrue(probe.is_file())
+        self.assertFalse((repo_data / "isolation-probe.txt").exists(),
+                         "Schreibprobe ist im echten Bestand gelandet")
+
+    def test_every_test_module_binds_the_isolation_before_the_first_project_import(self):
+        import tests_isolation
+
+        befunde = tests_isolation.ungebundene_module()
+        self.assertEqual(befunde, [],
+                         "Testmodul ohne Bindung an die Isolation: "
+                         + "; ".join(f"{b['datei']} — {b['grund']}" for b in befunde))
+
+    def test_the_guard_itself_recognises_a_missing_or_late_binding(self):
+        # Ein Wächter, der nie anschlägt, schützt nichts — deshalb hier der
+        # Gegenbeweis an drei erfundenen Kopfzeilen in einem Temp-Verzeichnis.
+        import tests_isolation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ordner = Path(tmp)
+            (ordner / "config.py").write_text("DATA_DIR = 'data'\n", encoding="utf-8")
+            (ordner / "tests_ohne.py").write_text(
+                '"""x"""\nimport config\n', encoding="utf-8")
+            (ordner / "tests_spaet.py").write_text(
+                '"""x"""\nimport config\nimport tests_isolation  # noqa: F401\n',
+                encoding="utf-8")
+            (ordner / "tests_richtig.py").write_text(
+                '"""x"""\nfrom __future__ import annotations\n'
+                'import tests_isolation  # noqa: F401\nimport config\n', encoding="utf-8")
+            befunde = {b["datei"]: b["grund"]
+                       for b in tests_isolation.ungebundene_module(ordner)}
+        self.assertEqual(sorted(befunde), ["tests_ohne.py", "tests_spaet.py"])
+        self.assertIn("kein", befunde["tests_ohne.py"])
+        self.assertIn("Projekt-Import", befunde["tests_spaet.py"])
+
+
+class TestTrackedTreeOutsideData(unittest.TestCase):
+    """Zyklus 19: kein Testlauf verändert eine getrackte Datei außerhalb `data/`.
+
+    Der Beweis für den ganzen Lauf steht außerhalb der Suite (`tracked_tree.py`
+    vor und nach beiden Blöcken). Hier steht, dass der Wächter selbst anschlägt:
+    ein Testfall fasst eine getrackte Datei an — und genau diese Datei wird als
+    Befund benannt, statt als stiller Seiteneffekt durchzugehen.
+    """
+
+    def _repo(self, ordner: Path) -> Path:
+        ordner.mkdir(parents=True, exist_ok=True)
+        (ordner / "snapshot.json").write_text('{"stand": 1}\n', encoding="utf-8")
+        (ordner / "beleg.md").write_text("# Beleg\n", encoding="utf-8")
+        for args in (("init", "-q"),
+                     ("add", "snapshot.json", "beleg.md"),
+                     ("-c", "user.email=t@example.invalid", "-c", "user.name=Test",
+                      "commit", "-q", "-m", "init")):
+            subprocess.run(["git", *args], cwd=ordner, check=True,
+                           capture_output=True, text=True, timeout=60)
+        return ordner
+
+    def test_guard_names_the_tracked_file_a_test_touched(self):
+        import tracked_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(Path(tmp))
+            basis = tracked_tree.fingerprint(repo)
+            self.assertEqual(tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo)), [],
+                             "ein unberührter Baum darf keinen Befund erzeugen")
+
+            # Der „Testfall“: eine getrackte Datei wird angefasst.
+            (repo / "snapshot.json").write_text('{"stand": 2}\n', encoding="utf-8")
+            befunde = tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo))
+        self.assertEqual([(b["art"], b["pfad"]) for b in befunde],
+                         [("geaendert", "snapshot.json")],
+                         "der Befund muss die Datei benennen, nicht nur 'etwas ist anders'")
+        self.assertIn("→", befunde[0]["detail"])
+
+    def test_new_and_removed_tracked_files_are_named_too(self):
+        import tracked_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(Path(tmp))
+            basis = tracked_tree.fingerprint(repo)
+            (repo / "beleg.md").unlink()
+            subprocess.run(["git", "rm", "-q", "--cached", "beleg.md"], cwd=repo,
+                           check=True, capture_output=True, text=True, timeout=60)
+            (repo / "neu.py").write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "neu.py"], cwd=repo,
+                           check=True, capture_output=True, text=True, timeout=60)
+            befunde = tracked_tree.vergleiche(basis, tracked_tree.fingerprint(repo))
+        arten = {b["art"]: b["pfad"] for b in befunde}
+        self.assertEqual(arten.get("entfernt"), "beleg.md")
+        self.assertEqual(arten.get("neu"), "neu.py")
+
+    def test_real_tree_comes_from_git_and_excludes_data(self):
+        import tracked_tree
+
+        pfade = tracked_tree.getrackte_dateien()
+        self.assertTrue(pfade, "git ls-files liefert nichts")
+        self.assertEqual([p for p in pfade if p.startswith("data/")], [],
+                         "data/ gehört nicht in diesen Vergleich")
+        self.assertIn("evals/kernel_benchmark.py", pfade)
+        stand = tracked_tree.fingerprint()
+        self.assertEqual(len(stand["baum_sha256"]), 64)
+        self.assertEqual(stand["dateien"], len(stand["eintraege"]))

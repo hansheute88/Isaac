@@ -17,15 +17,94 @@ Zwei Aufgaben:
 from __future__ import annotations
 
 import asyncio
+import os
+import threading
+import uuid
 import time
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
-from config import get_config
+from config import DATA_DIR, get_config, allows_missing_api_key
 from audit  import AuditLog
+from state_io import atomic_write_json, load_json_or_recover
 
 log = logging.getLogger("Isaac.Watchdog")
+
+# Eine Safety-Quarantäne darf nicht allein durch einen Prozess-Neustart verschwinden.
+# Sie wird deshalb unter data/ persistiert und beim Start wiederhergestellt.
+# Freigabe bleibt ausschließlich Sache von verify_quarantine().
+QUARANTINE_STATE_PATH = DATA_DIR / "guardrail_quarantine.json"
+QUARANTINE_STATE_VERSION = 1
+
+
+def _env_flag(name: str, default: str = "0") -> bool:
+    return str(os.getenv(name, default) or default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _runtime_provider_config(provider: str):
+    """Exact provider entry from the active runtime config (no prefix guessing)."""
+    try:
+        providers = getattr(get_config(), "providers", {}) or {}
+    except Exception:
+        return None
+    raw = (provider or "").strip()
+    if not raw:
+        return None
+    if raw in providers:
+        return providers[raw]
+    base = raw.split(":", 1)[0].strip().lower()
+    for name, cfg in providers.items():
+        if str(name).strip().lower() == base:
+            return cfg
+    return None
+
+
+def _provider_probe_request(cfg) -> Optional[tuple[str, dict[str, str]]]:
+    """Build endpoint + auth from the provider's own configuration."""
+    base = (getattr(cfg, "base_url", "") or "").strip().rstrip("/")
+    if not base:
+        return None
+    ptype = (getattr(cfg, "provider_type", "") or "").strip().lower()
+    api_key = (getattr(cfg, "api_key", "") or "").strip()
+    if ptype in {"ollama", "local_ollama"}:
+        return base + "/api/tags", {}
+    if not api_key:
+        if ptype in {"openai_compat", "openai-compatible"} and allows_missing_api_key(cfg):
+            return base + "/models", {}
+        return None
+    if ptype == "anthropic":
+        return base + "/v1/models", {
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        }
+    if ptype == "gemini":
+        return base + "/v1beta/models", {"x-goog-api-key": api_key}
+    return base + "/models", {"Authorization": f"Bearer {api_key}"}
+
+
+def _default_probe_resolver(provider: str):
+    """Synchronous reachability probe for one provider (no LLM call, no credits).
+
+    Probes the provider's own configured endpoint and credential. If the runtime
+    configuration cannot be resolved, returns None so the quarantine stays
+    intact instead of being released on unrelated evidence.
+    """
+    cfg = _runtime_provider_config(provider)
+    if cfg is None:
+        return None
+    request = _provider_probe_request(cfg)
+    if request is None:
+        return None
+    url, headers = request
+
+    def _probe():
+        from key_health import probe_url
+
+        return probe_url(url, headers, timeout=5.0).get("status") == "ok"
+
+    return _probe
 
 
 # ── Provider-Statistik ────────────────────────────────────────────────────────
@@ -43,6 +122,9 @@ class ProviderStats:
     guardrail_quarantined: bool = False
     guardrail_reason: str = ""
     guardrail_event_id: str = ""
+    guardrail_generation: str = ""
+    guardrail_quarantined_at: float = 0.0    # time.monotonic() für Recovery-Cooldown
+    guardrail_quarantined_since: str = ""   # Wall-Clock für Telemetrie
 
     @property
     def fehlerquote(self) -> float:
@@ -95,6 +177,7 @@ class ProviderStats:
             "verfuegbar":  self.verfuegbar,
             "guardrail_quarantined": self.guardrail_quarantined,
             "guardrail_reason": self.guardrail_reason,
+            "guardrail_quarantined_since": self.guardrail_quarantined_since,
         }
 
 
@@ -112,9 +195,21 @@ class ProviderBlacklist:
     BLACKLIST_MAX    = 3600.0 # Maximal 1 Stunde
     FEHLER_COOLDOWN  = 300.0  # 5 Min ohne Fehler → Rate sinkt
 
-    def __init__(self):
+    def __init__(self, *, quarantine_path=None):
+        # quarantine_path ist nur für Tests/isolierte Instanzen gedacht.
         self._stats: dict[str, ProviderStats] = {}
+        self._quarantine_path = Path(quarantine_path) if quarantine_path else QUARANTINE_STATE_PATH
+        self._state_lock = threading.RLock()
         self._init_providers()
+        self._load_quarantine_state()
+
+    def _state_guard(self) -> "threading.RLock":
+        """Lock for field updates + persistence; also works for object.__new__ fixtures."""
+        lock = getattr(self, "_state_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._state_lock = lock
+        return lock
 
     def _init_providers(self):
         for name in get_config().providers:
@@ -158,27 +253,134 @@ class ProviderBlacklist:
 
     def quarantine(self, provider: str, *, reason: str = "", source_event_id: str = ""):
         """Safety quarantine using the existing ProviderBlacklist authority."""
-        s = self._get(provider)
-        s.guardrail_quarantined = True
-        s.guardrail_reason = (reason or "guardrail_quarantine")[:250]
-        s.guardrail_event_id = source_event_id or ""
-        s.blacklisted = True
-        s.blacklist_bis = max(s.blacklist_bis, time.monotonic() + self.BLACKLIST_MAX)
-        AuditLog.action("Watchdog", "provider_quarantine", provider, erfolg=False)
+        with self._state_guard():
+            s = self._get(provider)
+            s.guardrail_quarantined = True
+            s.guardrail_reason = (reason or "guardrail_quarantine")[:250]
+            s.guardrail_event_id = source_event_id or ""
+            s.guardrail_generation = uuid.uuid4().hex
+            s.guardrail_quarantined_at = time.monotonic()
+            s.guardrail_quarantined_since = time.strftime("%Y-%m-%dT%H:%M:%S")
+            s.blacklisted = True
+            s.blacklist_bis = max(s.blacklist_bis, time.monotonic() + self.BLACKLIST_MAX)
+            self._save_quarantine_state()
+            AuditLog.action("Watchdog", "provider_quarantine", provider, erfolg=False)
 
-    def verify_quarantine(self, provider: str) -> bool:
-        """Release safety quarantine only after explicit verification."""
-        s = self._get(provider)
-        s.guardrail_quarantined = False
-        s.guardrail_reason = ""
-        s.guardrail_event_id = ""
-        s.blacklisted = False
-        s.blacklist_bis = 0.0
-        AuditLog.action("Watchdog", "provider_quarantine_released", provider, erfolg=True)
-        return True
+    def quarantine_generation(self, provider: str) -> str:
+        """Snapshot the current quarantine identity before a recovery probe."""
+        with self._state_guard():
+            s = self._get(provider)
+            return s.guardrail_generation if s.guardrail_quarantined else ""
+
+    def verify_quarantine(self, provider: str, *, expected_generation: Optional[str] = None) -> bool:
+        """Release only the quarantine that was checked by the recovery probe.
+
+        The optional argument preserves the existing explicit/manual release API.
+        Recovery always supplies a snapshot; the comparison and release are atomic.
+        """
+        with self._state_guard():
+            s = self._get(provider)
+            current_generation = s.guardrail_generation if s.guardrail_quarantined else ""
+            if expected_generation is not None and current_generation != expected_generation:
+                AuditLog.action(
+                    "Watchdog", "provider_quarantine_release_rejected", provider, erfolg=False
+                )
+                return False
+            s.guardrail_quarantined = False
+            s.guardrail_reason = ""
+            s.guardrail_event_id = ""
+            s.guardrail_generation = ""
+            s.guardrail_quarantined_at = 0.0
+            s.guardrail_quarantined_since = ""
+            s.blacklisted = False
+            s.blacklist_bis = 0.0
+            self._save_quarantine_state()
+            AuditLog.action("Watchdog", "provider_quarantine_released", provider, erfolg=True)
+            return True
+
+    # ── Quarantäne-Persistenz (überlebt Neustart) ─────────────────────────────
+    def _state_path(self) -> Path:
+        return getattr(self, "_quarantine_path", None) or QUARANTINE_STATE_PATH
+
+    def _save_quarantine_state(self) -> None:
+        """Persist the active safety quarantines (fail-safe, explicit warning on error)."""
+        # Snapshot und Write unter demselben Lock: ein paralleles quarantine()
+        # darf nicht von einem älteren Snapshot überschrieben werden.
+        with self._state_guard():
+            providers = {
+                name: {
+                    "reason": s.guardrail_reason,
+                    "event_id": s.guardrail_event_id,
+                    "generation": s.guardrail_generation,
+                    "quarantined_since": s.guardrail_quarantined_since,
+                }
+                for name, s in self._stats.items()
+                if s.guardrail_quarantined
+            }
+            payload = {
+                "version": QUARANTINE_STATE_VERSION,
+                "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "providers": providers,
+            }
+            try:
+                atomic_write_json(self._state_path(), payload)
+            except OSError as exc:
+                # Die Quarantäne bleibt im Prozess in Kraft; der Persistenz-Fehler wird
+                # nicht verschluckt, sondern als expliziter Warnzustand gemeldet.
+                log.warning(
+                    "Guardrail-Quarantäne konnte nicht gespeichert werden (%s): %s",
+                    self._state_path(), exc,
+                )
+
+    def _load_quarantine_state(self) -> None:
+        """Restore safety quarantines from disk. Never drops a quarantine on error."""
+        payload = load_json_or_recover(
+            self._state_path(),
+            fallback_factory=dict,
+            context="Guardrail-Quarantäne",
+        )
+        if not isinstance(payload, dict):
+            log.warning("Guardrail-Quarantäne ignoriert: unerwartetes Format")
+            return
+        providers = payload.get("providers")
+        if not isinstance(providers, dict):
+            return
+        restored: list[str] = []
+        for name, entry in providers.items():
+            if not isinstance(name, str) or not name.strip() or not isinstance(entry, dict):
+                continue
+            s = self._get(name.strip())
+            s.guardrail_quarantined = True
+            s.guardrail_reason = str(entry.get("reason") or "guardrail_quarantine")[:250]
+            s.guardrail_event_id = str(entry.get("event_id") or "")[:120]
+            generation = entry.get("generation")
+            s.guardrail_generation = (
+                generation if isinstance(generation, str) and generation else uuid.uuid4().hex
+            )
+            s.guardrail_quarantined_since = str(entry.get("quarantined_since") or "")[:40]
+            # time.monotonic() ist prozesslokal: der gespeicherte Wert wäre nach dem
+            # Neustart bedeutungslos und könnte dauerhaft sperren. Als frisch setzen,
+            # damit der Recovery-Cooldown erneut greift statt nie zu enden.
+            s.guardrail_quarantined_at = time.monotonic()
+            s.blacklisted = True
+            s.blacklist_bis = time.monotonic() + self.BLACKLIST_MAX
+            restored.append(s.name)
+        if restored:
+            log.warning(
+                "Guardrail-Quarantäne nach Neustart wiederhergestellt: %s",
+                ", ".join(restored),
+            )
+            for provider in restored:
+                AuditLog.action(
+                    "Watchdog", "provider_quarantine_restored", provider, erfolg=False
+                )
 
     def is_quarantined(self, provider: str) -> bool:
         return self._get(provider).guardrail_quarantined
+
+    def quarantined_providers(self) -> list[str]:
+        """Provider unter Guardrail-Quarantäne (für explizite Recovery-Prüfungen)."""
+        return [name for name, stats in self._stats.items() if stats.guardrail_quarantined]
 
     def ranked_providers(self, preferred: Optional[str] = None) -> list[str]:
         """
@@ -226,11 +428,13 @@ class TaskWatchdog:
     HANG_TIMEOUT    = 300.0   # Sekunden ohne Progress → Task hängt (Ollama auf Mobile braucht länger)
     CHECK_INTERVAL  = 15.0    # Wie oft prüfen
     MAX_RESTARTS    = 2       # Maximale Neustart-Versuche
+    GUARDRAIL_RECOVERY_COOLDOWN = 300.0  # Sekunden zwischen Recovery-Versuchen
 
     def __init__(self):
         self._executor    = None   # Wird später gesetzt (circular import vermeiden)
         self._restarts:   dict[str, int] = {}   # task_id → Anzahl Neustarts
         self._last_progress: dict[str, float] = {}  # task_id → time.monotonic()
+        self._guardrail_recoveries: dict[str, float] = {}
         self._running     = False
         self._task:       Optional[asyncio.Task] = None
         log.info("Watchdog initialisiert")
@@ -300,6 +504,58 @@ class TaskWatchdog:
             inaktiv = now - letzte_aktivitaet
             if inaktiv > self.HANG_TIMEOUT:
                 await self._handle_hang(task_obj, inaktiv)
+
+        await self._maybe_recover_quarantined_providers()
+
+    async def _maybe_recover_quarantined_providers(
+        self, *, blacklist=None, controller=None, probe_resolver=None,
+    ) -> dict[str, str]:
+        """D4: Quarantäne ist kein Endzustand — Recovery endet in VERIFIED oder FAILED.
+
+        Standardmäßig deaktiviert: eine automatische Freigabe würde eine bestehende
+        Safety-Quarantäne lockern. Aktivierung über ISAAC_GUARDRAIL_AUTO_RECOVERY=1.
+        Die Probe prüft Key-/Endpoint-Erreichbarkeit, nicht die Modell-Qualität.
+        """
+        if not _env_flag("ISAAC_GUARDRAIL_AUTO_RECOVERY", "0"):
+            return {}
+        from isaac_guardrails import get_guardrail_controller
+
+        blacklist = blacklist or get_blacklist()
+        controller = controller or get_guardrail_controller()
+        resolve = probe_resolver or _default_probe_resolver
+        now = time.monotonic()
+        outcomes: dict[str, str] = {}
+
+        for provider in blacklist.quarantined_providers():
+            stats = blacklist._get(provider)
+            quarantined_at = float(getattr(stats, "guardrail_quarantined_at", 0.0) or 0.0)
+            last_attempt = self._guardrail_recoveries.get(provider, 0.0)
+            if quarantined_at and now - quarantined_at < self.GUARDRAIL_RECOVERY_COOLDOWN:
+                continue
+            if last_attempt and now - last_attempt < self.GUARDRAIL_RECOVERY_COOLDOWN:
+                continue
+            probe = resolve(provider)
+            if probe is None:
+                log.debug("Guardrail-Recovery: keine Probe für %s", provider)
+                continue
+            self._guardrail_recoveries[provider] = now
+            try:
+                decision = await asyncio.to_thread(
+                    controller.recover_and_verify_provider,
+                    provider=provider,
+                    source_event_id=getattr(stats, "guardrail_event_id", "") or "",
+                    reason="watchdog_auto_recovery",
+                    recovery_action=lambda: None,
+                    verification_probe=probe,
+                    task_id="watchdog",
+                )
+            except Exception as exc:
+                log.warning("Guardrail-Recovery %s fehlgeschlagen: %s", provider, exc)
+                outcomes[provider] = "failed"
+                continue
+            outcomes[provider] = decision.state.value
+            log.info("Guardrail-Recovery %s → %s", provider, decision.state.value)
+        return outcomes
 
     async def _handle_hang(self, task, inaktiv: float):
         from executor import TaskStatus

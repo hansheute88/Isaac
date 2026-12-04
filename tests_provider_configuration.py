@@ -1,4 +1,6 @@
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 import json
 import os
 
@@ -10,6 +12,56 @@ from pathlib import Path
 from unittest.mock import patch
 
 import config as config_module
+
+
+class TestRuntimeThemePreference(unittest.TestCase):
+    """Zyklus 5: serverseitige Theme-Präferenz — additiv, validiert, persistiert."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "runtime_settings.json"
+        self.old_runtime_path = config_module.RUNTIME_SETTINGS_PATH
+        config_module.RUNTIME_SETTINGS_PATH = self.path
+
+    def tearDown(self):
+        config_module.RUNTIME_SETTINGS_PATH = self.old_runtime_path
+        self.tmp.cleanup()
+
+    def _config_without_init(self):
+        cfg = config_module.IsaacConfig.__new__(config_module.IsaacConfig)
+        cfg.filesystem_full_access = False
+        cfg.filesystem_access_tier = "workspace"
+        cfg.browser_automation = False
+        cfg.browser_external_sites = False
+        cfg.auto_provision_providers = False
+        cfg.auto_provision_all_providers = False
+        cfg.computer_use_enabled = False
+        cfg.computer_use_live = False
+        cfg.free_only_providers = False
+        cfg.multi_tool_mode = False
+        cfg.style_mode = "professional"
+        return cfg
+
+    def test_ui_theme_roundtrip_is_persisted(self):
+        cfg = self._config_without_init()
+        self.assertEqual(cfg.runtime_settings()["ui_theme"], "studio-dark")
+        result = cfg.update_runtime_settings({"ui_theme": "studio-light"})
+        self.assertIn("ui_theme", result["changed"])
+        self.assertEqual(result["settings"]["ui_theme"], "studio-light")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["settings"]["ui_theme"], "studio-light")
+
+    def test_unknown_theme_is_rejected(self):
+        cfg = self._config_without_init()
+        cfg.update_runtime_settings({"ui_theme": "neon-pink"})
+        self.assertEqual(cfg.runtime_settings()["ui_theme"], "studio-dark")
+
+    def test_theme_update_keeps_existing_settings_working(self):
+        cfg = self._config_without_init()
+        cfg.update_runtime_settings({"ui_theme": "tactile-amber", "browser_automation": True})
+        settings = cfg.runtime_settings()
+        self.assertEqual(settings["ui_theme"], "tactile-amber")
+        self.assertTrue(settings["browser_automation"])
 
 
 class TestProviderConfiguration(unittest.TestCase):

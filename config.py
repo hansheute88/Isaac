@@ -16,6 +16,17 @@ try:
 except Exception:
     pass
 
+# Zusaetzliche Key-Dateien (.env, .env.local, data/*.env,
+# data/cli_auth_backup/*.env, ISAAC_SECRET_FILES) laden, BEVOR Provider und
+# Feature-Flags gelesen werden. Vorhandene Prozess-Env gewinnt, Werte werden
+# nie geloggt.
+try:
+    from secrets_bootstrap import load_secret_files_into_environ
+
+    load_secret_files_into_environ()
+except Exception:
+    pass
+
 BASE_DIR = Path(__file__).parent
 
 # Vercel's deployment filesystem is read-only. Keep local behavior unchanged
@@ -27,7 +38,14 @@ if os.getenv("VERCEL"):
     WORKSPACE = RUNTIME_DIR / "workspace"
 else:
     RUNTIME_DIR = BASE_DIR
-    DATA_DIR = BASE_DIR / "data"
+    # Opt-in override für isolierte Läufe (Eval-Harness, Tests):
+    # ISAAC_DATA_DIR=/tmp/isaac-eval hält Laufzeit-State aus dem Repo.
+    _data_dir_override = (os.getenv("ISAAC_DATA_DIR") or "").strip()
+    DATA_DIR = (
+        Path(_data_dir_override).expanduser()
+        if _data_dir_override
+        else BASE_DIR / "data"
+    )
     LOG_DIR = BASE_DIR / "logs"
     WORKSPACE = BASE_DIR / "workspace"
 DB_PATH = DATA_DIR / "isaac.db"
@@ -304,6 +322,63 @@ def _provider_defaults_from_env() -> dict[str, ProviderConfig]:
             tpm=20_000,
             timeout=90,
         ),
+        # ── Additional OpenAI-compatible providers (key-gated) ───────────
+        "cerebras": ProviderConfig(
+            provider_id="cerebras",
+            display_name="Cerebras",
+            provider_type="openai_compat",
+            api_key=os.getenv("CEREBRAS_API_KEY", ""),
+            base_url=os.getenv(
+                "CEREBRAS_BASE_URL",
+                "https://api.cerebras.ai/v1/chat/completions",
+            ),
+            model=os.getenv("CEREBRAS_MODEL", "llama3.1-8b"),
+            rpm=30,
+            tpm=60_000,
+            timeout=60,
+        ),
+        "deepseek": ProviderConfig(
+            provider_id="deepseek",
+            display_name="DeepSeek",
+            provider_type="openai_compat",
+            api_key=os.getenv("DEEPSEEK_API_KEY", ""),
+            base_url=os.getenv(
+                "DEEPSEEK_BASE_URL",
+                "https://api.deepseek.com/v1/chat/completions",
+            ),
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
+            rpm=30,
+            tpm=100_000,
+            timeout=90,
+        ),
+        "xai": ProviderConfig(
+            provider_id="xai",
+            display_name="xAI (Grok)",
+            provider_type="openai_compat",
+            api_key=os.getenv("XAI_API_KEY", ""),
+            base_url=os.getenv(
+                "XAI_BASE_URL",
+                "https://api.x.ai/v1/chat/completions",
+            ),
+            model=os.getenv("XAI_MODEL", "grok-3-mini"),
+            rpm=30,
+            tpm=60_000,
+            timeout=90,
+        ),
+        "nvidia": ProviderConfig(
+            provider_id="nvidia",
+            display_name="NVIDIA NIM",
+            provider_type="openai_compat",
+            api_key=os.getenv("NVIDIA_API_KEY", ""),
+            base_url=os.getenv(
+                "NVIDIA_BASE_URL",
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+            ),
+            model=os.getenv("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct"),
+            rpm=20,
+            tpm=40_000,
+            timeout=90,
+        ),
     }
 
 
@@ -524,6 +599,8 @@ class IsaacConfig:
             "together",
             "perplexity",
             "mistral",
+            "cerebras",  # free tier with daily quota
+            "nvidia",  # NIM free credits
         }
         return [p.provider_id for p in self.providers.values() if p.provider_id in free and p.available]
 
@@ -550,11 +627,23 @@ class IsaacConfig:
             "free_only_providers": bool(self.free_only_providers),
             "multi_tool_mode": bool(self.multi_tool_mode),
             "style_mode": self.style_mode,
+            # Additiv (Zyklus 5): serverseitige Theme-Präferenz der Dashboard-UI.
+            "ui_theme": str(getattr(self, "ui_theme", "studio-dark")),
         }
 
     def update_runtime_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
         changed: list[str] = []
         for key, value in (patch or {}).items():
+            if key == "ui_theme":
+                # Nur bekannte Themes; alles andere wird still verworfen wie bei
+                # style_mode/filesystem_access_tier (kein Verhaltenswechsel).
+                theme = str(value or "").strip().lower()
+                if theme not in {"studio-dark", "tactile-amber", "cyber-emerald", "studio-light"}:
+                    continue
+                if getattr(self, "ui_theme", "studio-dark") != theme:
+                    self.ui_theme = theme
+                    changed.append(key)
+                continue
             if not hasattr(self, key):
                 continue
             current = getattr(self, key)

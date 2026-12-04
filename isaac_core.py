@@ -1085,11 +1085,10 @@ class IsaacKernel:
         )
         if hasattr(task, "risk_level"):
             task.risk_level = "high" if sudo_aktiv else ("medium" if strategy.allow_tools else "low")
-        if hasattr(task, "required_capabilities"):
-            if strategy.allow_tools:
-                task.required_capabilities.append("tools")
-            if strategy.allow_agent_companions:
-                task.required_capabilities.append("companions")
+        # R/W/X-Deklaration bleibt dem Task-/SDK-Vertrag vorbehalten: kanonisch ist
+        # "capability:resource" (docs/ISAAC_2.0_B2_CAPABILITY_CONTRACT.md). Gruppen wie
+        # "tools" sind dort nicht definiert und würden den Pre-Flight blockieren.
+        # Die Tool-Ausführung selbst wird am Tool-Boundary geprüft (advisory/enforced).
 
         if hasattr(task, "record_action"):
             task.record_action("classify", {"interaction_class": interaction_class, "intent": intent})
@@ -1103,6 +1102,17 @@ class IsaacKernel:
                 TracePhase.GOVERNANCE,
                 "constitution_allowed",
                 gate_trace_data(constitution_gate),
+            )
+        if strategy.allow_tools or strategy.allow_agent_companions:
+            task.decision_trace.add(
+                TracePhase.GOVERNANCE,
+                "capability_declaration_skipped",
+                {
+                    "reason": "no_explicit_rwx_policy_registered",
+                    "allow_tools": strategy.allow_tools,
+                    "allow_agent_companions": strategy.allow_agent_companions,
+                    "contract": "docs/ISAAC_2.0_B2_CAPABILITY_CONTRACT.md",
+                },
             )
         task.decision_trace.add(
             TracePhase.CLASSIFICATION,
@@ -4456,6 +4466,12 @@ async def main():
         from tool_catalog import ensure_catalog_tools_registered
 
         bootstrap_secrets()
+        try:
+            from key_health import maybe_log_key_health
+
+            maybe_log_key_health()
+        except Exception as _kh_exc:  # reachability must never block startup
+            logging.getLogger("Isaac").debug("Key health check skipped: %s", _kh_exc)
         ensure_bridge_tools_registered()
         added = ensure_catalog_tools_registered(bundle_id="professional_core")
         if added:

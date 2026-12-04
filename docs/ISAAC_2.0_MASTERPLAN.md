@@ -571,7 +571,7 @@ DoD:
 
 ## Track D — Cybernetic Guardrail
 
-Status: D3 runtime lifecycle implemented
+Status: D3 runtime lifecycle implemented; D4 runtime recovery wired (opt-in, default off)
 
 Deliverables:
 - provider trust state
@@ -590,6 +590,8 @@ Completed:
 - release occurs only after a controlled verification probe returns success
 - failed recovery/probe produces an explicit FAILED state and does not release an existing quarantine
 - recovery and verification event IDs can be attached to Task.causal_refs
+- D4: runtime recovery is wired into the watchdog (`TaskWatchdog._maybe_recover_quarantined_providers`) and releases a provider only after a successful reachability probe (`key_health.probe_provider`); it is opt-in (`ISAAC_GUARDRAIL_AUTO_RECOVERY=1`) because automatic release would loosen an existing safety quarantine
+- quarantine state is persisted in `data/guardrail_quarantine.json` and restored on start (`ProviderBlacklist._load_quarantine_state`, audit event `provider_quarantine_restored`); release still requires `verify_quarantine()`, and the in-process recovery cooldown restarts after a reload (see `docs/PLAN_STATUS.md` §7)
 - no guardrail primitive can escalate privileges or replace existing authorization gates
 
 DoD:
@@ -714,6 +716,12 @@ The entire sequence must be reproducible from recorded evidence.
 
 # 19. First Implementation Sequence
 
+> **Hinweis (Integrationsstand):** Der 2.0-Code liegt zusätzlich zu
+> `isaac-2.0/masterplan` jetzt auch auf `main` (Integration über
+> `isaac-2.0/integration`). Maßgeblich für den tatsächlichen Stand ist
+> `docs/PLAN_STATUS.md`; §19/§20 beschreiben den Programmstand des
+> Masterplan-Branches.
+
 ### Milestone 2.0-A0
 Freeze and document baseline.
 
@@ -766,7 +774,8 @@ Build investor demonstration. **Complete:** reproducible evidence-first demo exe
 
 # 20. Current Implementation Position
 
-A0-C foundations and the initial B2 runtime enforcement work are complete on isaac-2.0/masterplan.
+A0-C foundations and the initial B2 runtime enforcement work are complete on isaac-2.0/masterplan
+(and, since the integration merge, on `main`; see `docs/PLAN_STATUS.md`).
 
 Current position:
 - B2: explicit tool:* execution capability is enforced at the real tool boundary.

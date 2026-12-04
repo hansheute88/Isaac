@@ -1,4 +1,6 @@
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 import json
 import os
 
@@ -27,6 +29,13 @@ class StateIoTests(unittest.TestCase):
             target.write_text("{invalid-json", encoding="utf-8")
             value = load_json_or_recover(target, fallback_factory=list, context="test")
             self.assertEqual(value, [])
+
+    def test_load_json_or_recover_with_invalid_utf8(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "broken.json"
+            target.write_bytes(b"\xff\xfe\x00")
+            value = load_json_or_recover(target, fallback_factory=dict, context="test")
+            self.assertEqual(value, {})
 
     def test_task_tool_state_store_skips_invalid_entries(self):
         with tempfile.TemporaryDirectory() as tmp:

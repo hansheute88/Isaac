@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+# Eval-Läufe schreiben in das echte data/ (Memory, Learning, Audit). Für einen
+# isolierten Lauf den State umleiten:
+#   ISAAC_DATA_DIR=$(mktemp -d) python -m evals.eval_runner
+
 import json
 from evals.eval_provenance import build_provenance
 from evals.governance_eval import run as governance_run
