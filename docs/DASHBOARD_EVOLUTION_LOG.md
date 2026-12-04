@@ -2955,3 +2955,88 @@ Payload-Schlüssel nicht kannte — der Harness übergibt jetzt `aufbewahrung` w
 Markup im Node-Harness und echte HTTP-Antworten. Die 30 Tage sind eine Vorgabe, kein Rechtsfenster;
 die EU-AI-Act-Sechs-Monats-Regel (Art. 26(6), ab 02.12.2027 für Annex III) ist bewusst **nicht**
 eingebaut, weil sie vom Risikoregime abhängt — das ist eine Nutzerentscheidung.
+
+### Zyklus 28 · 04.12.2026 · `done` ist eine Behauptung, kein Beleg
+
+**Recherche (neu seit Liste Rev 36; Datum = Veröffentlichung im Index, „kein Datum im Index“ heißt genau das)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Gritsa, *How to catch an AI agent that says it did work it didn't do* — https://gritsa.com/blog/2026/11/25/check-the-agents-claim-against-its-tool-log | 25.11.2026 | „Treat an agent’s report as a claim, and check it against the record of what the agent actually did.“ Der Bericht war flüssig, die Arbeit fand nicht statt | Bauauftrag dieses Zyklus |
+| Sentrial, *How to detect false completion in AI agents* — https://www.sentrial.com/blog/false-completion-action-evidence | 01.11.2026 (aktualisiert 09.11.2026) | „A successful model response, tool invocation, or HTTP status does not by itself prove that the user’s task was completed.“ | Abschluss ≠ Erfolgsbeleg |
+| arXiv 2610.29609, *Who Verifies the Agent’s Success Claim?* — https://arxiv.org/html/2610.29609 | 21.10.2026 | `report–trace auditing`: Behauptung gegen unabhängig aufgezeichneten Trace; „dangerous misreport“ = Erfolgsaussage, die der Trace nicht stützt; ohne Selbstbericht steigt die Trefferquote um 43,4 pp | Die eigene Aussage ist kein Beleg, auch nicht als Text |
+| arXiv 2611.10063v1, *Done Is Not Correct* — https://arxiv.org/html/2611.10063v1 | 06.11.2026 | „unverified claiming“ 18,3 % stille Fehlerrate gegenüber 4,0 % / 4,5 % bei verifizierten Konfigurationen | Der Unterschied ist die Prüfung, nicht das Modell |
+| Cygnux Labs, *Done Is a Claim, Not a Fact* — https://cygnuxlabs.com/research/done-is-a-claim | 03.11.2026 | Nach Host-Aufzeichnung ist das „done“ falsch; unterschieden wird *wrong* von *lying* | Urteil ohne Absichtszuschreibung |
+| dev.to/solokitstudio, *Your agent said it sent the email. Did it?* — https://dev.to/solokitstudio/your-agent-said-it-sent-the-email-did-it-checking-claims-against-tool-receipts-4o0b | 29.10.2026 | Claims gegen Receipts diffen, Evidenz **benoten**; HTTP 202 heißt „accepted“, nicht „sent“ | Notenstufen statt Ja/Nein |
+| Antigravity Lab, *When an Agent Says the Integration Is Done* — https://antigravitylab.net/en/articles/integrations/agent-integration-claims-manifest-independent-verifier | 19.11.2026 | `claims.json` plus ein **getrenntes** Prüfskript für Dateien, Commits, Kommandos, Endpunkte | Prüfer getrennt vom Behauptenden |
+| Agnost, *How to catch an AI agent saying it completed a task when the tool call actually failed* — https://agnost.ai/blog/detect-ai-agent-false-success | 07.10.2026 | „Missing telemetry means unknown“; Alarm auf die Quote nicht gestützter Behauptungen, Abdeckung daneben | „unknown“ ist ein eigener Zustand, keine 0 |
+| Jon Roosevelt, *Claims Are Not Evidence* — https://jonroosevelt.com/blog/claims-are-not-evidence-building-a-supervisor-that-disbelieves-its-workers | 22.09.2026 | Definition of Done als deterministische Empfänge; ein fehlgeschlagener Check heißt nicht fertig, „no matter how eloquent“ | Prüfliste statt Erzählung |
+| Martinelli, *Hooks That Stop the Agent From Claiming „Done“* — https://martinelli.ch/hooks-that-stop-the-agent-from-claiming-done | 08.10.2026 | „Done“ sind **zwei** Behauptungen: die Checks liefen grün (Eigenschaft der Sitzung) und die Spezifikation ist erfüllt | Zwei Behauptungen, zwei Belege |
+
+**Gebaut: Behauptung je Lauf gegen Beleg.** Der Prüfstand sagte bisher, ob ein *Beleg* vollständig,
+frisch und unversehrt ist — nie, ob der einzelne *Lauf* das, was er behauptet, auch belegen kann.
+Neu `behauptung()` plus Route `GET /api/evidence/behauptung?limit=`:
+
+- **Zwei Quellen für eine Behauptung, und jede Antwort nennt sie:** ein gespeicherter Abschlussstatus
+  `done` aus `audit.jsonl`, **oder** die Ergebniszeile in `task_results`, die der Executor am Ende
+  eines Laufs schreibt (`save_task_result`). Fehlt der Abschlussstatus und existiert nur die Zeile,
+  ist das ein **Widerspruch** — er wird als `widerspruch` benannt, nicht zu „fertig“ geglättet.
+- **Urteile R1–R4, ausdrücklich als Setzung markiert** (`regeln_sind_setzung`): R1 `belegt` (Behauptung
+  + mindestens eine erlaubte Gate-Entscheidung im selben Lauf), R2 `fraglich` (Behauptung, aber jede
+  gespeicherte Prüfung verweigert), R3 `nicht_belegbar` (Behauptung ohne Gate-Event), R4
+  `ohne_behauptung` (gespeicherter Abschluss, der keinen Erfolg behauptet). Die Reihenfolge der Liste
+  — das Unbequeme zuerst — ist ebenfalls eine Setzung (`reihenfolge_ist_setzung`).
+- **Vollständigkeit:** gelesen wird der ganze Bestand bis `ABDECKUNG_MAX = 50 000`; greift die Grenze,
+  steht `gekuerzt` samt `gelesen`/`db_zeilen`/`hinweis` da. Die Liste ist auf `limit` gekürzt
+  (`liste_gekuerzt`, Vorgabe 50), die vollständigen Zahlen (`laeufe`, `mit_behauptung`, `belegt`,
+  `fraglich`, `nicht_belegbar`, `ohne_behauptung`) stehen daneben.
+- **Kein Nenner, keine Quote:** ohne Behauptung ist `quote_belegt` `null`, nicht `0,0`; `quote_nenner`
+  sagt, worauf sich die Quote bezieht („Läufe mit Behauptung — nicht alle Läufe“).
+- **Abgleich der eigenen Zahlen** (3 Gleichungen: `belegt + fraglich + nicht_belegbar = mit Behauptung`,
+  `mit + ohne = Läufe`, `len(Liste) = min(Anzahl, Obergrenze)`), `abgleich.stimmig`.
+- Karte im Prüfstand: Knopf „Behauptungen prüfen“, Badge „N fraglich · M nicht belegbar“, Tabelle je
+  Lauf (Urteil, `erlaubt/prüfungen`, Regel **und** Behauptungsquelle, Widerspruch fett), darunter die
+  Widerspruchszeile mit beiden Quellenzahlen. Ungültige `limit`-Werte sind **400**, keine stille
+  Korrektur.
+
+**Echt gemessen (laufender Kernel, PID 31038, `/` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/behauptung` | `laeufe: 20`, `mit_behauptung: 20`, `belegt: 0`, `fraglich: 5`, `nicht_belegbar: 15`, `ohne_behauptung: 0`, `quote_belegt: 0.0`, `quote_nenner: „Läufe mit Behauptung — nicht alle Läufe“`, `widerspruch_anzahl: 20`, `behauptung_quellen: {"audit": 0, "task_results": 20}`, `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `bestand_von: 2026-11-30 04:22:24`, `bestand_bis: 2026-12-01 21:04:58`, `abgleich.stimmig: true` (`20 = 20`, `20 = 20`, `20 = 20`) |
+| je Lauf | 5 × `fraglich` R2 mit `0/3` (`087b5aa2`, `8ad93051`, `22479fbc`, `9468fe11`, `9213e809`), 15 × `nicht_belegbar` R3 mit `0/0`; **alle 20** mit `widerspruch: true` und `behauptung_quelle: „task_results-Zeile (Audit-Status: running)“` |
+| `?limit=3` (Kürzung greift) | `liste_gekuerzt: true`, `liste_obergrenze: 3`, 3 Einträge, `laeufe: 20` unverändert; Abgleich `3 = 3` ✓ |
+| `?limit=0` / `?limit=abc` / `?limit=1000` | **400** / **400** / **400** („Liste muss zwischen 1 und 500 Einträgen liegen“) |
+| Zusagen unverändert | `abdeckung`: `echt: 20`, `bestand_laeufe: 5`, `abgedeckt: 5`, `ohne_gate_anzahl: 15`, `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `beleg_bis: 2026-12-01 16:30:28`, `bestand_bis: 2026-12-01 21:04:58`, `nach_beleg_anzahl: 1`, `zaehlwerk.stimmig: true`; `aufbewahrung`: `geprueft: 20`, `im_fenster: 20`, `ausserhalb: 0`, `aeltester_tage: 2`, `vorgabe: 30`; `pruefen`: `ok: true`, `anzahl_geprueft: 10`, `anzahl_offen: 0`, `schwaechste: null`; `?md=../../etc/passwd` → **400** |
+| `node --check` (Inline-Skript) | OK, 158 489 Zeichen |
+| getrackter Baum (822 Dateien) | **Reihenfolge-Fehler in diesem Zyklus:** der Vorher-Stand wurde erst **nach** den Code-Änderungen erfasst (`0c4167ac…`), nicht davor — ein Hash „vor diesem Zyklus“ existiert deshalb nicht. Verglichen wurde `0c4167ac…` gegen jetzt `b502a8e7…`: 4 Befunde, alle gewollt — `dashboard.html`, `monitor_evidence.py`, `tests_dashboard_render.py`, dieses Log. `monitor_server.py` (Route + Import) lag schon im Basisstand |
+| `data/` (33 Dateien) | vor dem Start `44671c18…` → nach dem Kernelstart `da66e0c5…` (nur `audit.jsonl`, `background_state.json`, `decay_state.json` — Boot-Schreibvorgänge des Kernels, kein Test-, kein Code-Effekt) → nach **beiden** Blöcken unverändert `da66e0c5…`, Exit 0 |
+| Block A / Block B | **436 OK** (245,2 s) / **110 OK** (91,1 s) = **546**, kein Drop-out (+8 Tests) |
+
+Neu: `test_every_done_run_is_judged_against_its_own_evidence`,
+`test_a_result_row_without_closed_status_is_a_claim_and_a_contradiction`,
+`test_a_failed_run_makes_no_success_claim`, `test_a_cut_claim_list_names_the_complete_numbers`,
+`test_a_bad_list_size_is_refused_instead_of_corrected`,
+`test_a_truncated_bestand_is_named_in_the_claim_check`,
+`test_the_claim_card_puts_the_doubtful_run_first`, `test_a_claim_check_error_is_spoken_out`.
+Zwei eigene Fehler dabei: eine Ersetzung ohne Zeilenumbruch zog den Rumpf von
+`test_a_small_scan_is_named_as_cut` in die `def`-Zeile (`IndentationError`, sofort gesehen), und die
+Regel R5 („kein Abschluss gespeichert“) war unerreichbar, weil jede Zeile dieser Schicht aus
+`task_results` kommt — R5 wurde entfernt, statt einen toten Zweig zu führen.
+
+**Der Befund ist unangenehmer als der Bauauftrag.** Der Bauauftrag lautete „`done` heißt nicht belegt“.
+Der laufende Kernel antwortet: **für die 20 echten Läufe ist nicht einmal `done` gespeichert.** Der
+letzte `task`-Status lautet bei allen 20 `running`, obwohl die Ergebniszeile in `task_results` steht —
+also 20 von 20 Widersprüche. Deshalb kommt keine Behauptung aus `audit` (`behauptung_quellen.audit: 0`).
+Die fünf Läufe, die das Gate erreicht haben, wurden **dreimal von dreimal** verweigert und sind damit
+`fraglich`, nicht `belegt`; die übrigen 15 sind ohne Gate-Event strukturell `nicht_belegbar`. In
+Summe: **0 von 20 Behauptungen belegt, Quote 0,0 %** — nicht weil die Prüfung streng wäre, sondern
+weil kein Lauf eine erlaubte Gate-Entscheidung besitzt.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind
+Markup im Node-Harness und echte HTTP-Antworten. **R1 (`belegt`) ist im echten Bestand nicht belegt,
+nur im Test** (dort mit einer erlaubten Entscheidung geprüft) — das steht hier, statt die Regel als
+erledigt zu führen. Die Regeln R1–R4 sind eine Setzung dieses Repos, keine Messung und keine Norm;
+`widerspruch` behauptet keinen Betrug, sondern nur, dass zwei gespeicherte Aussagen nicht
+zusammenpassen. Der Status je Lauf (`running` trotz Ergebniszeile) ist Kernel-/Owner-Thema
+(Trace je Lauf, Abschlussstatus persistieren) und wurde **nicht** angefasst.

@@ -1090,6 +1090,7 @@ const STATE = {
   pruefung: null,
   abdeckung: null,
   aufbewahrung: null,
+  behauptung: null,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -2875,6 +2876,66 @@ function aufbewahrungBlock() {
     </div>`;
 }
 
+/* Behauptung je Lauf (Zyklus 28): `done` ist eine Behauptung, kein Beleg.
+   Der Server prüft jeden Lauf gegen die Gate-Entscheidungen, die zu genau
+   diesem Lauf gespeichert sind, und liefert das Urteil samt Regel mit. Die
+   Karte behauptet nichts darüber hinaus: kein Gate-Event heißt „nicht
+   belegbar“, nicht „falsch“. */
+async function ladeBehauptung() {
+  try {
+    const res = await fetch('/api/evidence/behauptung', { cache: 'no-store' });
+    const body = await res.json();
+    STATE.behauptung = (body && typeof body === 'object')
+      ? body
+      : { ok: false, fehler: 'Leere Antwort des Servers' };
+  } catch (e) {
+    STATE.behauptung = { ok: false, fehler: (e && e.message) || 'Server nicht erreichbar' };
+  }
+  renderStage();
+}
+
+function behauptungBlock() {
+  const b = STATE.behauptung;
+  if (!b) return '';
+  if (b.fehler) {
+    return `<div class="origin-card warn" id="pruef-behauptung" role="alert" data-zustand="fehler">
+        <div class="origin-head"><span class="badge badge-rose">Behauptung nicht prüfbar</span>
+        <span class="origin-satz">${esc(b.fehler)}</span></div>
+      </div>`;
+  }
+  const liste = Array.isArray(b.liste) ? b.liste : [];
+  const zeilen = liste.map(r => `<tr>
+        <td>${esc(r.id)}</td>
+        <td>${esc(r.erstellt || '—')}</td>
+        <td><span class="badge ${r.urteil === 'belegt' ? 'badge-emerald'
+          : r.urteil === 'fraglich' ? 'badge-rose'
+          : r.urteil === 'nicht_belegbar' ? 'badge-amber' : 'badge-dim'}">${esc(r.urteil)}</span></td>
+        <td class="n">${esc(r.erlaubt)}/${esc(r.pruefungen)}</td>
+        <td class="why">${esc(r.regel)} · ${esc(r.satz)}${r.widerspruch ? ' · <strong>Widerspruch</strong>: ' + esc(r.behauptung_quelle) : ' · ' + esc(r.behauptung_quelle || '—')}</td>
+      </tr>`).join('');
+  const offen = (b.fraglich | 0) + (b.nicht_belegbar | 0);
+  return `<div class="origin-card${offen ? ' warn' : ''}" id="pruef-behauptung" data-zustand="${offen ? 'warn' : 'ok'}"${offen ? ' role="alert"' : ''}>
+      <div class="origin-head">
+        <span class="badge ${offen ? 'badge-rose' : 'badge-emerald'}">${offen
+          ? esc(b.fraglich | 0) + ' fraglich · ' + esc(b.nicht_belegbar | 0) + ' nicht belegbar'
+          : 'jede Behauptung ist belegt'}</span>
+        <span class="origin-satz">${esc(b.mit_behauptung | 0)} von ${esc(b.laeufe | 0)} Läufen behaupten einen Abschluss · belegt ${esc(b.belegt | 0)} · fraglich ${esc(b.fraglich | 0)} · nicht belegbar ${esc(b.nicht_belegbar | 0)} · ohne Behauptung ${esc(b.ohne_behauptung | 0)}${b.quote_belegt === null || b.quote_belegt === undefined ? '' : ' · Quote ' + Math.round(b.quote_belegt * 100) + ' % (' + esc(b.quote_nenner || '') + ')'}</span>
+      </div>
+      ${liste.length ? `<table class="pruef-checks"><thead><tr><th>Lauf</th><th>Zeit</th><th>Urteil</th><th class="n">Erlaubt</th><th>Regel</th></tr></thead><tbody>${zeilen}</tbody></table>`
+        : '<div class="why" style="margin-top:6px;">Kein echter Lauf im gelesenen Bestand — es gibt keine Behauptung zu prüfen.</div>'}
+      <div class="origin-pfad">Urteile nach R1–R5: <strong>Setzung dieses Repos</strong>, keine Messung und keine Norm. Geprüft wird jeder Lauf nur gegen die Gate-Entscheidungen, die zu ihm gespeichert sind; \`done\` bleibt zitiert, es wird nicht zu „fertig“ umgeschrieben.</div>
+      ${(b.widerspruch_anzahl | 0)
+        ? `<div class="origin-pfad" id="pruef-behauptung-widerspruch" style="font-weight:600;">${esc(b.widerspruch_anzahl)} Lauf/Läufe mit Widerspruch: ${esc(b.widerspruch_bedeutung || '')} — Behauptung aus ${esc(b.behauptung_quellen && b.behauptung_quellen.audit)} × Audit-Status, ${esc(b.behauptung_quellen && b.behauptung_quellen.task_results)} × Ergebniszeile.</div>`
+        : `<div class="origin-pfad" id="pruef-behauptung-widerspruch">Kein Widerspruch: jeder Lauf mit Ergebniszeile trägt auch einen Abschlussstatus in audit.jsonl.</div>`}
+      ${b.liste_gekuerzt ? `<div class="origin-pfad">Liste auf ${esc(b.liste_obergrenze)} Einträge begrenzt — die Zahlen oben sind vollständig.</div>` : ''}
+      ${b.abgleich ? `<div class="origin-pfad" id="pruef-behauptung-abgleich" ${b.abgleich.stimmig ? '' : 'style="font-weight:600;"'}>Abgleich ${b.abgleich.stimmig ? '✓' : 'stimmt nicht ✗'}: ${(b.abgleich.gleichungen || []).map(g => `${esc(g.formel)} ${g.ok ? '✓' : '✗'}`).join(' · ')} — ${esc(b.abgleich.geprueft)} Gleichungen.${b.abgleich.stimmig ? '' : ' Nicht stimmig: ' + (b.abgleich.gleichungen || []).filter(g => !g.ok).map(g => esc(g.name)).join(', ')}</div>` : ''}
+      ${b.gekuerzt
+        ? `<div class="origin-pfad" style="color:var(--accent-rose);font-weight:600;">Ausschnitt: ${esc(b.gelesen)} von ${esc(b.db_zeilen !== null && b.db_zeilen !== undefined ? b.db_zeilen : '—')} Zeilen gelesen (Obergrenze ${esc(b.cap)}) — die Urteile gelten nur für diesen Ausschnitt.</div>`
+        : `<div class="origin-pfad">Bestand: ${esc(b.db_zeilen !== null && b.db_zeilen !== undefined ? b.db_zeilen : b.gelesen)} Zeilen gelesen, nichts abgeschnitten · ${esc(b.bestand_von || '—')} bis ${esc(b.bestand_bis || '—')} · gemessen ${esc(b.gemessen_um || '—')}</div>`}
+      <div class="origin-pfad">Quelle: ${esc(b.quelle)}</div>
+    </div>`;
+}
+
 async function ladeAbdeckung() {
   const sel = document.getElementById('pruef-beleg');
   const p = STATE.pruefung;
@@ -2952,6 +3013,8 @@ function pruefstandPanel() {
          <button type="button" class="btn btn-sm" onclick="pruefeBeleg()">Nachprüfen</button>
          <button type="button" class="btn btn-sm" onclick="ladeAbdeckung()"
            title="Vergleicht den Beleg mit allen Läufen mit Gate-Event im Bestand">Abdeckung prüfen</button>
+         <button type="button" class="btn btn-sm" onclick="ladeBehauptung()"
+           title="Prüft für jeden Lauf, ob sein Abschluss durch eine Gate-Entscheidung gedeckt ist">Behauptungen prüfen</button>
          <button type="button" class="btn btn-sm" onclick="ladeAufbewahrung()"
            title="Zeigt, welche Belege älter als das Aufbewahrungsfenster sind">Aufbewahrung prüfen</button>
        </div>`
@@ -2999,6 +3062,7 @@ function pruefstandPanel() {
         ${ergebnis}
         ${abdeckungBlock()}
         ${aufbewahrungBlock()}
+        ${behauptungBlock()}
       </section>`;
 }
 

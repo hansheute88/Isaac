@@ -1166,6 +1166,173 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
     return ergebnis
 
 
+# Behauptung je Lauf (Zyklus 28): `done` ist die Behauptung eines Laufs, kein
+# Beleg. Geprüft wird sie gegen das, was zu **diesem** Lauf gespeichert ist —
+# die Gate-Entscheidungen aus `audit.jsonl`. Mehr liegt nicht vor, und mehr
+# wird nicht behauptet. Die Regeln sind **Setzungen dieses Repos**, keine
+# Messung und keine Norm; jede Antwort führt sie deshalb selbst mit.
+BEHAUPTUNG_LISTE = 50
+BEHAUPTUNG_REGELN = (
+    {"regel": "R1", "urteil": "belegt",
+     "satz": "Abschluss behauptet und mindestens eine erlaubte Gate-Entscheidung im "
+             "selben Lauf gespeichert"},
+    {"regel": "R2", "urteil": "fraglich",
+     "satz": "Abschluss behauptet, aber jede gespeicherte Prüfung wurde verweigert — "
+             "die Antwort kam über einen anderen Pfad"},
+    {"regel": "R3", "urteil": "nicht_belegbar",
+     "satz": "Abschluss behauptet, aber kein Gate-Event gespeichert — es gibt keine "
+             "Prüfentscheidung, gegen die die Behauptung geprüft werden könnte"},
+    {"regel": "R4", "urteil": "ohne_behauptung",
+     "satz": "Lauf endet mit einem gespeicherten Abschluss, der keinen Erfolg behauptet"},
+)
+# Reihenfolge der Liste: das Unbequeme zuerst. Ebenfalls eine Setzung.
+BEHAUPTUNG_REIHENFOLGE = ("fraglich", "nicht_belegbar", "belegt", "ohne_behauptung")
+
+
+def _regel(urteil: str) -> dict:
+    for r in BEHAUPTUNG_REGELN:
+        if r["urteil"] == urteil:
+            return r
+    return {"regel": "?", "urteil": urteil, "satz": "keine Regel hinterlegt"}
+
+
+def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
+    """Behauptung je Lauf gegen Beleg — was `done` wert ist, wenn man nachsieht.
+
+    Eine Behauptung entsteht aus zwei Quellen, und die Antwort nennt je Lauf,
+    welche: ein gespeicherter Abschlussstatus aus `audit.jsonl` (`done`) **oder**
+    die Ergebniszeile in `task_results`, die der Executor am Ende eines Laufs
+    schreibt. Fehlt der Abschlussstatus und existiert nur die Zeile, ist das ein
+    Widerspruch — er wird als `widerspruch` benannt, nicht geglättet.
+
+    Der Beleg, der zu genau diesem Lauf gespeichert ist, sind seine
+    Gate-Entscheidungen: eine erlaubte Entscheidung stützt den Abschluss (R1),
+    lauter verweigerte machen ihn fraglich (R2), ohne Gate-Event ist er gar
+    nicht prüfbar (R3). `done` wird **nicht** zu „fertig" umgeschrieben — das
+    Urteil steht daneben, die Behauptung bleibt zitiert.
+
+    Kategorie D, rein lesend. Gelesen wird der ganze Bestand bis `cap`; greift
+    die Obergrenze, steht das als `gekuerzt` samt `gelesen`/`db_zeilen`/`hinweis`
+    im Ergebnis. Die Liste ist auf `limit` gekürzt (`liste_gekuerzt`), die
+    vollständigen Zahlen (`laeufe`, `mit_behauptung`, `belegt`, `fraglich`,
+    `nicht_belegbar`, `ohne_behauptung`) stehen daneben.
+    """
+    limit = int(limit)
+    if limit < 1 or limit > 500:
+        raise ValueError(f"Liste muss zwischen 1 und 500 Einträgen liegen: {limit}")
+    alle, meta = alle_persisted_runs(cap)
+    urteile: list[dict] = []
+    for run in alle:
+        trace = [g for g in (run.get("decision_trace") or []) if isinstance(g, dict)]
+        checks = len(trace)
+        erlaubt = sum(1 for g in trace
+                      if ((g.get("data") or {}).get("allowed") is True
+                          or g.get("allowed") is True))
+        status = run.get("status") or None
+        letzter = run.get("status_letzter") or None
+        zeile = bool(run.get("herkunft") == "task_results")
+        widerspruch = bool(zeile and status is None)
+        if status == "done":
+            behauptet, quelle = True, "audit: done"
+        elif status:
+            behauptet, quelle = False, f"audit: {status} (kein Erfolg)"
+        elif zeile:
+            behauptet = True
+            quelle = f"task_results-Zeile (Audit-Status: {letzter or 'keiner'})"
+        else:
+            behauptet, quelle = False, "kein Abschluss gespeichert"
+        if behauptet:
+            urteil = "nicht_belegbar" if checks == 0 else ("fraglich" if erlaubt == 0 else "belegt")
+        else:
+            urteil = "ohne_behauptung"
+        regel = _regel(urteil)
+        urteile.append({
+            "id": str(run.get("id")),
+            "erstellt": run.get("erstellt"),
+            "status": status or letzter,
+            "behauptet": behauptet,
+            "behauptung_quelle": quelle,
+            "widerspruch": widerspruch,
+            "pruefungen": checks,
+            "erlaubt": erlaubt,
+            "verweigert": checks - erlaubt,
+            "urteil": urteil,
+            "regel": regel["regel"],
+            "satz": regel["satz"],
+            "provider": run.get("provider"),
+        })
+    rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
+    urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
+    urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
+    zaehl = {u: sum(1 for e in urteile if e["urteil"] == u) for u in BEHAUPTUNG_REIHENFOLGE}
+    mit_behauptung = sum(1 for e in urteile if e["behauptet"])
+    widersprueche = [e for e in urteile if e["widerspruch"]]
+    quellen = {"audit": sum(1 for e in urteile if e["behauptung_quelle"].startswith("audit: done")),
+               "task_results": sum(1 for e in urteile
+                                    if e["behauptung_quelle"].startswith("task_results"))}
+    zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
+    zeilen = meta["db_zeilen"] if meta["db_zeilen"] is not None else meta["gelesen"]
+    liste = urteile[:limit]
+    zahlen = {
+        "belegt": zaehl["belegt"], "fraglich": zaehl["fraglich"],
+        "nicht_belegbar": zaehl["nicht_belegbar"],         "mit_behauptung": mit_behauptung, "ohne_behauptung": zaehl["ohne_behauptung"],
+        "laeufe": len(urteile), "liste": len(liste), "limit": limit,
+    }
+    gleichungen = [
+        {"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+         "links": zahlen["belegt"] + zahlen["fraglich"] + zahlen["nicht_belegbar"],
+         "rechts": zahlen["mit_behauptung"], "nenner": "Läufe mit `done`"},
+        {"name": "mit Behauptung + ohne Behauptung = Läufe",
+         "links": zahlen["mit_behauptung"] + zahlen["ohne_behauptung"],
+         "rechts": zahlen["laeufe"], "nenner": "gelesene echte Läufe"},
+        {"name": "len(Liste) = min(Anzahl, Obergrenze)",
+         "links": len(liste), "rechts": min(zahlen["laeufe"], limit),
+         "nenner": "angezeigte Liste"},
+    ]
+    for g in gleichungen:
+        g["ok"] = g["links"] == g["rechts"]
+        g["formel"] = f"{g['links']} = {g['rechts']}"
+        g["zeitraum"] = (f"{_ts_text(min(zeiten))} bis {_ts_text(max(zeiten))}"
+                          if zeiten else "kein Zeitstempel im Bestand")
+    return {
+        "ok": True,
+        "quelle": (f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {zeilen} "
+                   f"Zeilen, Obergrenze {meta['cap']})" if meta["gekuerzt"] else
+                   f"task_results + audit.jsonl (ganzer Bestand: {meta['gelesen']} von "
+                   f"{zeilen} Zeilen, kein 200-Zeilen-Fenster)"),
+        "regeln": [dict(r) for r in BEHAUPTUNG_REGELN],
+        "regeln_sind_setzung": True,
+        "reihenfolge": list(BEHAUPTUNG_REIHENFOLGE),
+        "reihenfolge_ist_setzung": True,
+        **zahlen,
+        "quote_belegt": (round(zaehl["belegt"] / mit_behauptung, 3)
+                         if mit_behauptung else None),
+        "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+        "widerspruch_anzahl": len(widersprueche),
+        "widerspruch": [{"id": e["id"], "erstellt": e["erstellt"],
+                         "audit_status": e["status"], "urteil": e["urteil"]}
+                        for e in widersprueche[:20]],
+        "widerspruch_bedeutung": ("Ergebniszeile in task_results vorhanden, aber kein "
+                                  "abschließender Status in audit.jsonl — die Zeile behauptet "
+                                  "einen Abschluss, den der Status nicht bestätigt"),
+        "behauptung_quellen": quellen,
+        "liste": liste,
+        "liste_obergrenze": limit,
+        "liste_gekuerzt": len(urteile) > limit,
+        "abgleich": {"stimmig": all(g["ok"] for g in gleichungen),
+                     "geprueft": len(gleichungen), "gleichungen": gleichungen,
+                     "quelle": "angezeigte Zahlen dieser Antwort"},
+        "gelesen": meta["gelesen"],
+        "db_zeilen": meta["db_zeilen"],
+        "cap": meta["cap"],
+        "gekuerzt": meta["gekuerzt"],
+        "hinweis": meta["hinweis"],
+        "bestand_von": _ts_text(min(zeiten)) if zeiten else None,
+        "bestand_bis": _ts_text(max(zeiten)) if zeiten else None,
+        "gemessen_um": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
 def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
     """Beleg-Historie: je Paar der Zustand aus `herkunft_report` — keine zweite Prüfung.
 

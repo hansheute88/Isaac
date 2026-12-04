@@ -347,6 +347,8 @@ if (payload.pruefstand) {
   api.STATE.abdeckung = payload.pruefstand.abdeckung || null;
   // Zyklus 27: Aufbewahrungsfenster kommt aus derselben Server-Antwort.
   api.STATE.aufbewahrung = payload.pruefstand.aufbewahrung || null;
+  // Zyklus 28: Behauptung je Lauf gegen Beleg.
+  api.STATE.behauptung = payload.pruefstand.behauptung || null;
   api.STATE.nav = 'evidence';
   try {
     api.renderStage();
@@ -2176,6 +2178,69 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertNotIn("Schwächste Prüfung", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_claim_card_puts_the_doubtful_run_first(self):
+        """Zyklus 28: die Karte zeigt das Unbequeme zuerst und nennt die Regel mit."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "behauptung": {
+                "ok": True,
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 1090 von 1090 "
+                          "Zeilen, kein 200-Zeilen-Fenster)",
+                "regeln_sind_setzung": True,
+                "laeufe": 20, "mit_behauptung": 20, "belegt": 0, "fraglich": 5,
+                "nicht_belegbar": 15, "ohne_behauptung": 0, "offen": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 20,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results vorhanden, aber "
+                                         "kein abschließender Status in audit.jsonl",
+                "behauptung_quellen": {"audit": 0, "task_results": 20},
+                "liste": [{"id": "f74bee3e", "erstellt": "2026-12-01T21:04:58",
+                           "status": "done", "behauptet": True, "pruefungen": 3,
+                           "erlaubt": 0, "verweigert": 3, "urteil": "fraglich",
+                           "regel": "R2", "satz": "Abschluss behauptet, aber jede "
+                           "gespeicherte Prüfung wurde verweigert"},
+                          {"id": "abc12345", "erstellt": "2026-12-01T20:00:00",
+                           "status": "done", "behauptet": True, "pruefungen": 0,
+                           "erlaubt": 0, "verweigert": 0, "urteil": "nicht_belegbar",
+                           "regel": "R3", "satz": "kein Gate-Event gespeichert",
+                           "widerspruch": True,
+                           "behauptung_quelle": "task_results-Zeile (Audit-Status: running)"}],
+                "liste_obergrenze": 50, "liste_gekuerzt": True,
+                "abgleich": {"stimmig": True, "geprueft": 3, "gleichungen": [
+                    {"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                     "formel": "5 = 5", "ok": True},
+                    {"name": "mit Behauptung + ohne Behauptung + offen = Läufe",
+                     "formel": "5 + 0 + 0 = 5", "ok": True},
+                    {"name": "len(Liste) = min(Anzahl, Obergrenze)",
+                     "formel": "2 = 2", "ok": True}]},
+                "gelesen": 1090, "db_zeilen": 1090, "cap": 50000,
+                "gekuerzt": False, "hinweis": None,
+                "bestand_von": "2026-11-30 04:22:24",
+                "bestand_bis": "2026-12-01 21:04:58",
+                "gemessen_um": "2026-12-04 07:10:00"},
+        })
+        self.assertIn("pruef-behauptung", view)
+        self.assertIn("5 fraglich · 15 nicht belegbar", view)
+        self.assertIn("20 von 20 Läufen behaupten einen Abschluss", view)
+        self.assertIn("pruef-behauptung-widerspruch", view)
+        self.assertIn("20 Lauf/Läufe mit Widerspruch", view)
+        self.assertIn("20 × Ergebniszeile", view)
+        self.assertIn("R2", view)
+        self.assertIn("Setzung dieses Repos", view)
+        self.assertIn("Liste auf 50 Einträge begrenzt", view)
+        self.assertIn("Abgleich ✓", view)
+        self.assertLess(view.index("f74bee3e"), view.index("abc12345"))
+        self.assertNotIn("undefined", view)
+
+    def test_a_claim_check_error_is_spoken_out(self):
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "behauptung": {"ok": False,
+                                         "fehler": "Liste muss zwischen 1 und 500 "
+                                                   "Einträgen liegen: 0"}})
+        self.assertIn("Behauptung nicht prüfbar", view)
+        self.assertIn("zwischen 1 und 500", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_counting_works_is_shown_in_the_card(self):
         base = {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
                            "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
@@ -2336,10 +2401,12 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn('"/api/evidence/pruefen"', quelle)
         self.assertIn('"/api/evidence/paare"', quelle)
         self.assertIn('"/api/evidence/abdeckung"', quelle)
+        self.assertIn('"/api/evidence/behauptung"', quelle)
         html = _html()
         self.assertIn("/api/evidence/pruefen", html)
         self.assertIn("/api/evidence/paare", html)
         self.assertIn("/api/evidence/abdeckung", html)
+        self.assertIn("/api/evidence/behauptung", html)
 
 
 class TestBelegAbdeckung(unittest.TestCase):
@@ -2382,11 +2449,13 @@ class TestBelegAbdeckung(unittest.TestCase):
             else:
                 os.environ[key] = value
 
-    def _bestand(self, eintraege: list[tuple[str, str]], ohne_gate=()) -> None:
+    def _bestand(self, eintraege: list[tuple[str, str]], ohne_gate=(), erlaubt=(),
+                 offen=(), fehlgeschlagen=()) -> None:
         """Schreibt task_results + audit.jsonl neu: je Zeile (id, ts) mit Gate-Event.
 
         `ohne_gate` nennt IDs, die **kein** Gate-Event bekommen — die Blindstelle
-        aus Zyklus 23.
+        aus Zyklus 23. `erlaubt` nennt IDs, deren Gate-Entscheidung `allowed`
+        ist (Zyklus 28); `offen` nennt IDs ohne Abschlussstatus (`running`).
         """
         db = self.data / "isaac.db"
         if db.exists():
@@ -2403,10 +2472,13 @@ class TestBelegAbdeckung(unittest.TestCase):
             con.close()
         zeilen = []
         for tid, ts in eintraege:
-            zeilen.append({"typ": "task", "task_id": tid, "status": "done", "ts": ts})
-            if tid in ohne_gate:
+            status = "failed" if tid in fehlgeschlagen else (
+                "running" if tid in offen else "done")
+            zeilen.append({"typ": "task", "task_id": tid, "status": status, "ts": ts})
+            if tid in ohne_gate or tid in offen:
                 continue
-            zeilen.append({"typ": "capability", "task_id": tid, "allowed": False,
+            zeilen.append({"typ": "capability", "task_id": tid,
+                           "allowed": tid in erlaubt,
                            "resource": "tool:x", "policy_source": "implicit-deny",
                            "reason": "test", "ts": ts})
         (self.data / "audit.jsonl").write_text(
@@ -2529,6 +2601,96 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertTrue(res["gekuerzt"])
         self.assertEqual(res["geprueft"], 1)
         self.assertIn("Obergrenze 1", res["hinweis"])
+
+    def test_every_done_run_is_judged_against_its_own_evidence(self):
+        """Zyklus 28: `done` ist eine Behauptung — jeder Lauf wird an seinem Beleg geprüft."""
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00"),
+                       (self.ids[1], "2026-12-01T11:00:00"),
+                       ("ohne-1", "2026-12-01T12:00:00")],
+                      ohne_gate=("ohne-1",), erlaubt=(self.ids[0],))
+        res = self.me.behauptung()
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["laeufe"], 3)
+        self.assertEqual(res["mit_behauptung"], 3)
+        self.assertEqual(res["belegt"], 1)
+        self.assertEqual(res["fraglich"], 1)
+        self.assertEqual(res["nicht_belegbar"], 1)
+        urteil = {e["id"]: e for e in res["liste"]}
+        self.assertEqual(urteil[self.ids[0]]["urteil"], "belegt")
+        self.assertEqual(urteil[self.ids[0]]["regel"], "R1")
+        self.assertEqual(urteil[self.ids[0]]["erlaubt"], 1)
+        self.assertEqual(urteil[self.ids[1]]["urteil"], "fraglich")
+        self.assertEqual(urteil[self.ids[1]]["regel"], "R2")
+        self.assertEqual(urteil[self.ids[1]]["erlaubt"], 0)
+        self.assertEqual(urteil["ohne-1"]["urteil"], "nicht_belegbar")
+        self.assertEqual(urteil["ohne-1"]["regel"], "R3")
+        self.assertEqual(urteil["ohne-1"]["pruefungen"], 0)
+        self.assertEqual(res["quote_belegt"], round(1 / 3, 3))
+        self.assertEqual(res["quote_nenner"], "Läufe mit Behauptung — nicht alle Läufe")
+        self.assertEqual(res["behauptung_quellen"], {"audit": 3, "task_results": 0})
+        self.assertEqual(res["widerspruch_anzahl"], 0)
+        self.assertTrue(res["regeln_sind_setzung"])
+        self.assertEqual({r["regel"] for r in res["regeln"]},
+                         {"R1", "R2", "R3", "R4"})
+        self.assertTrue(res["abgleich"]["stimmig"])
+        # Das Unbequeme steht oben — ebenfalls eine Setzung, die die Antwort nennt.
+        self.assertEqual([e["urteil"] for e in res["liste"]],
+                         ["fraglich", "nicht_belegbar", "belegt"])
+        self.assertTrue(res["reihenfolge_ist_setzung"])
+
+    def test_a_result_row_without_closed_status_is_a_claim_and_a_contradiction(self):
+        """Die Ergebniszeile behauptet einen Abschluss, den der Status nicht bestätigt."""
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")], offen=(self.ids[0],))
+        res = self.me.behauptung()
+        eintrag = res["liste"][0]
+        self.assertTrue(eintrag["behauptet"])
+        self.assertEqual(eintrag["urteil"], "nicht_belegbar")
+        self.assertTrue(eintrag["widerspruch"])
+        self.assertIn("task_results-Zeile", eintrag["behauptung_quelle"])
+        self.assertEqual(res["mit_behauptung"], 1)
+        self.assertEqual(res["widerspruch_anzahl"], 1)
+        self.assertEqual(res["widerspruch"][0]["id"], self.ids[0])
+        self.assertEqual(res["behauptung_quellen"], {"audit": 0, "task_results": 1})
+        self.assertEqual(res["quote_belegt"], 0.0)
+
+    def test_a_failed_run_makes_no_success_claim(self):
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")],
+                      fehlgeschlagen=(self.ids[0],))
+        res = self.me.behauptung()
+        eintrag = res["liste"][0]
+        self.assertFalse(eintrag["behauptet"])
+        self.assertEqual(eintrag["urteil"], "ohne_behauptung")
+        self.assertEqual(eintrag["regel"], "R4")
+        self.assertIn("kein Erfolg", eintrag["behauptung_quelle"])
+        self.assertEqual(res["mit_behauptung"], 0)
+        self.assertIsNone(res["quote_belegt"], "kein Nenner → keine Quote, keine 0")
+
+    def test_a_cut_claim_list_names_the_complete_numbers(self):
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00")
+                       for i, tid in enumerate(self.ids)])
+        res = self.me.behauptung(limit=1)
+        self.assertTrue(res["liste_gekuerzt"])
+        self.assertEqual(res["liste_obergrenze"], 1)
+        self.assertEqual(len(res["liste"]), 1)
+        self.assertEqual(res["laeufe"], len(self.ids))
+        self.assertEqual(res["fraglich"], len(self.ids))
+        self.assertTrue(res["abgleich"]["stimmig"])
+
+    def test_a_bad_list_size_is_refused_instead_of_corrected(self):
+        with self.assertRaises(ValueError):
+            self.me.behauptung(limit=0)
+        with self.assertRaises(ValueError):
+            self.me.behauptung(limit=501)
+
+    def test_a_truncated_bestand_is_named_in_the_claim_check(self):
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00")
+                       for i, tid in enumerate(self.ids)])
+        res = self.me.behauptung(cap=2)
+        self.assertTrue(res["gekuerzt"])
+        self.assertEqual(res["gelesen"], 2)
+        self.assertEqual(res["db_zeilen"], len(self.ids))
+        self.assertIn("Obergrenze 2", res["hinweis"])
+        self.assertIn("GEKÜRZT", res["quelle"])
 
     def test_the_counting_works_reconciles_the_tiles(self):
         """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""

@@ -29,7 +29,7 @@ from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
     persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
-    beleg_abdeckung, aufbewahrung,
+    beleg_abdeckung, aufbewahrung, behauptung,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -1271,7 +1271,29 @@ class DashboardHTTPServer:
                 except Exception as e:            # nie eine erfundene Zahl
                     return web.json_response({"ok": False, "fehler": str(e)}, status=500)
 
+            async def evidence_behauptung(request):
+                """Was ein `done` wert ist — je Lauf gegen seine Gate-Entscheidungen.
+
+                Rein lesend. Die Urteile folgen den Regeln R1–R5, die als
+                `regeln_sind_setzung` mitgeliefert werden — sie sind eine Setzung
+                dieses Repos, keine Messung. Ungültige Listenlänge → 400.
+                """
+                roh = str(request.query.get("limit") or "").strip()
+                try:
+                    limit = int(roh) if roh else None
+                except ValueError:
+                    return web.json_response(
+                        {"ok": False, "fehler": f"limit muss eine Zahl sein: {roh}"}, status=400)
+                try:
+                    return web.json_response(
+                        behauptung(limit=limit) if limit is not None else behauptung())
+                except ValueError as e:
+                    return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+                except Exception as e:            # nie ein erfundenes Urteil
+                    return web.json_response({"ok": False, "fehler": str(e)}, status=500)
+
             app.router.add_get("/api/evidence/aufbewahrung", evidence_aufbewahrung)
+            app.router.add_get("/api/evidence/behauptung", evidence_behauptung)
             app.router.add_get("/api/evidence/abdeckung", evidence_abdeckung)
             app.router.add_post("/api/evidence/pruefen", evidence_pruefen)
             app.router.add_post("/api/evidence/export", export_evidence)
