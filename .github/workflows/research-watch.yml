@@ -3,8 +3,8 @@ name: Research Watch (30 min)
 # Isaac research cadence: papers, preprints and forum threads every 30 minutes.
 # Digests land on the dedicated `research-watch` branch — never on `main`.
 #
-# The collector runs AFTER the branch is prepared, so an existing same-day
-# digest (tracked on the branch) never collides with untracked runner output.
+# Scripts run from the workflow checkout. Only digest data lives in the
+# separate worktree; old collector/publisher code on that branch is never run.
 on:
   schedule:
     - cron: "*/30 * * * *"
@@ -33,15 +33,27 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Prepare research-watch branch
+      - name: Set digest worktree path
+        run: echo "RESEARCH_WATCH_WORKTREE=$RUNNER_TEMP/isaac-research-watch" >> "$GITHUB_ENV"
+
+      - name: Prepare research-watch worktree
         run: bash scripts/publish_research_watch.sh --prepare
 
       - name: Collect new research items
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/research_watch.py --once
+        run: python3 scripts/research_watch.py --once --out "$RESEARCH_WATCH_WORKTREE/research_digests"
 
       - name: Commit and publish digest (soft on push failure)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/publish_research_watch.sh --publish
+
+      - name: Preserve digest output for recovery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-watch-digests
+          path: ${{ env.RESEARCH_WATCH_WORKTREE }}/research_digests/
+          if-no-files-found: ignore
+          retention-days: 7
