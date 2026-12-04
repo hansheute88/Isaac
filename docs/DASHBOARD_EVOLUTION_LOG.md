@@ -4119,5 +4119,6 @@ HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `be
 Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
 Gate-Zustand „held" sind kernel-blockiert.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
-`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **50** im Artifact.
+**Commit dieses Zyklus:** `3e94ec4` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **50** im Artifact (8 neue datierte Fundstellen,
+1 verworfene ohne Datum, 1 Dublette zu Liste 36). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
