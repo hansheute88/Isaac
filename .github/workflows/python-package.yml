@@ -72,3 +72,23 @@ jobs:
       - name: Run eval harness
         run: python -m evals.eval_runner
         continue-on-error: false
+
+  restore-preview-venv:
+    # Reproduziert den Preview-Restore-Pfad (.venv aus beiden Requirements-Dateien,
+    # danach sanity_check.py). Belegt, dass requirements-free.txt und
+    # requirements-validation.txt zusammen weiterhin ein lauffähiges venv ergeben,
+    # statt nur einzeln gepflegt zu werden.
+    name: Reproduce preview restore
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reproduce preview restore
+        env:
+          ISAAC_DISABLE_VECTOR_MEMORY: "1"
+        run: sh scripts/check_preview_restore.sh
