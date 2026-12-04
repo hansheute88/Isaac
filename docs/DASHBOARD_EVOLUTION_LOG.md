@@ -2795,7 +2795,7 @@ Empfangszeiten; `alter_s` ist die Differenz zur Serveruhr, keine garantierte Wan
 
 | Eintrag | Datum | Kern | Für Isaac |
 |---|---|---|---|
-| Agentrail, *What belongs on an agent-user dashboard* — https://www.agentrail.com/blog/agent-user-analytics | 12.11.2026 | „Finished plus unfinished equals started … If the tiles don't reconcile, one of them is counting a different unit. Fix that unit before you talk about a trend.“ | Bauauftrag für diesen Zyklus |
+| Agentrail, *What belongs on an agent-user dashboard* — https://www.agentrail.co/blog/agent-user-analytics | 12.11.2026 | „Finished plus unfinished equals started … If the tiles don't reconcile, one of them is counting a different unit. Fix that unit before you talk about a trend.“ | Bauauftrag für diesen Zyklus |
 | dev.to/arsentev, *Recount your AI agent's report before you act on it* — https://dev.to/arsentev/recount-your-ai-agents-report-before-you-act-on-it-153d | 23.11.2026 | drei Fragen je Behauptung: Formel, Nenner, Zeitraum — dann selbst nachrechnen; vier Urteile; Tool `agentrecount` (MIT) | Form der Gleichungen (Nenner + Zeitraum) |
 | Neens, *Eval scores pass, KPI stays flat* — https://neens.ai/learn/agent-kpis-business-outcomes/ | 11.11.2026 | Score und Ergebnis sind verschiedene Messungen; „the coverage behind every number“ und ein Vorher/Nachher je Fix | Abdeckung je Zahl bleibt Pflicht |
 | orbytlabs, *Agent Observability: Tracing Actions to Verifiable Outcomes* — https://www.orbytlabs.ai/research/agent-observability | 14.11.2026 | Neun-Achsen-Puls, vier Achsen rot (u. a. „Did the org produce anything“, „Does the record still reproduce“) | Rot muss sichtbar sein, nicht nur grün |
