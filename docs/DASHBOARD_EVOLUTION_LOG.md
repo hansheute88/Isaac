@@ -4911,6 +4911,6 @@ Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` un
 Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` bleibt offen (Kernel-Schreibpfad); aufgeblähter
 `data/`-Bestand (1 151 Zeilen) ist Besitzerentscheidung.
 
-**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+**Commit dieses Zyklus:** `aa7f17c` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **56** im Artifact (8 neue datierte
-Fundstellen, 2 undatierte namentlich ausgelassen).
+Fundstellen, 2 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
