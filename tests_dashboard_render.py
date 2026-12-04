@@ -339,6 +339,20 @@ if (payload.herkunft) {
   }
 }
 
+// Zyklus 21: der Prüfstand bekommt Paar-Liste und Prüfergebnis ebenfalls aus
+// einer Server-Antwort — der Harness übergibt beides ausdrücklich.
+if (payload.pruefstand) {
+  api.STATE.paare = payload.pruefstand.paare || null;
+  api.STATE.pruefung = payload.pruefstand.pruefung || null;
+  api.STATE.nav = 'evidence';
+  try {
+    api.renderStage();
+    result.views.evidencePruefstand = (els['stage-content'] && els['stage-content'].innerHTML) || '';
+  } catch (e) {
+    result.errors.push('pruefstand: ' + e.message);
+  }
+}
+
 process.stdout.write(JSON.stringify(result));
 """
 
@@ -1866,3 +1880,198 @@ class TestTrackedTreeOutsideData(unittest.TestCase):
         stand = tracked_tree.fingerprint()
         self.assertEqual(len(stand["baum_sha256"]), 64)
         self.assertEqual(stand["dateien"], len(stand["eintraege"]))
+
+
+class TestPruefstandBackend(unittest.TestCase):
+    """Zyklus 21: jedes gespeicherte Paar ist auf Zuruf prüfbar — nicht nur das jüngste.
+
+    Der Prüfstand im Dashboard ruft `pruefe_beleg()`, und das ruft `verify_pair()`
+    — denselben Pfad wie `verify_evidence.py`. Hier steht, dass die Funktion
+    wirklich prüft, den Fehlfall benennt und keinen Pfad außerhalb des
+    Belegverzeichnisses liest.
+    """
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_EVIDENCE_KEY_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown, self.manifest = markdown, manifest
+        self._schreibe("beleg-20261201-210000", markdown, manifest)
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _schreibe(self, stamm: str, markdown: str, manifest: dict) -> tuple:
+        md = self.dir / (stamm + ".md")
+        man = self.dir / (stamm + ".manifest.json")
+        md.write_text(markdown, encoding="utf-8")
+        man.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        return md, man
+
+    def test_every_check_is_named_for_a_chosen_pair(self):
+        res = self.me.pruefe_beleg("beleg-20261201-210000.md")
+        self.assertEqual(res["zustand"], "ok", res.get("fehler"))
+        self.assertIn("verify_pair", res["quelle"])
+        namen = [c["check"] for c in res["checks"]]
+        for check in ("schema", "md_sha256", "bytes", "zahlen_blatt_manifest", "kette",
+                      "kette_gegen_kennzahlen", "signatur", "zeitanker", "identitaet",
+                      "herkunft_reihe"):
+            self.assertIn(check, namen, f"Check {check} fehlt im Prüfstand")
+        self.assertEqual(res["pruefungen"]["fehlend"], [])
+        self.assertEqual(res["pruefungen"]["ok"], res["pruefungen"]["gesamt"])
+        self.assertEqual(res["rows"], len(self.manifest.get("laeufe") or []))
+        self.assertEqual(res["chain_head"], self.manifest.get("chain_head"))
+
+    def test_a_changed_leaf_names_exactly_the_hash_check(self):
+        tampered = self.markdown[:-1] + ("z" if self.markdown[-1] != "z" else "y")
+        self._schreibe("beleg-20261201-210001", tampered, self.manifest)
+        res = self.me.pruefe_beleg("beleg-20261201-210001.md")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["zustand"], "warn")
+        self.assertEqual(res["pruefungen"]["fehlend"], ["md_sha256"],
+                         "genau der geänderte Inhalt muss als Befund erscheinen")
+
+    def test_the_selector_lists_the_newest_pair_first(self):
+        self._schreibe("beleg-20261201-220000", self.markdown, self.manifest)
+        stand = self.me.beleg_paare()
+        self.assertEqual(stand["anzahl"], 2)
+        self.assertEqual([e["md"] for e in stand["eintraege"]],
+                         ["beleg-20261201-220000.md", "beleg-20261201-210000.md"])
+        self.assertEqual(stand["verzeichnis"], str(self.dir))
+        self.assertTrue(stand["vorhanden"])
+
+    def test_a_name_outside_the_evidence_directory_is_refused(self):
+        for name in ("../../etc/passwd", "/etc/passwd", "beleg-20261201-210000.txt",
+                     "beleg-../../x.md", "", "beleg-probe.md"):
+            with self.assertRaises(ValueError, msg=repr(name)):
+                self.me.pruefe_beleg(name)
+
+    def test_a_missing_pair_says_which_file_is_missing(self):
+        res = self.me.pruefe_beleg("beleg-20260101-000000.md")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["zustand"], "fehler")
+        self.assertIn("Beleg nicht gefunden", res["fehler"])
+        (self.dir / "beleg-20261201-230000.md").write_text(self.markdown, encoding="utf-8")
+        res = self.me.pruefe_beleg("beleg-20261201-230000.md")
+        self.assertIn("Manifest fehlt", res["fehler"])
+
+    def test_an_unreadable_manifest_is_a_finding_not_an_empty_result(self):
+        (self.dir / "beleg-20261201-235959.md").write_text(self.markdown, encoding="utf-8")
+        (self.dir / "beleg-20261201-235959.manifest.json").write_text("{kaputt", encoding="utf-8")
+        res = self.me.pruefe_beleg("beleg-20261201-235959.md")
+        self.assertEqual(res["zustand"], "fehler")
+        self.assertIn("nicht lesbar", res["fehler"])
+        self.assertEqual(res["checks"], [])
+
+    def test_an_empty_directory_selects_nothing(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        stand = self.me.beleg_paare()
+        self.assertEqual(stand["anzahl"], 0)
+        self.assertEqual(stand["eintraege"], [])
+        self.assertTrue(stand["vorhanden"], "das Verzeichnis existiert, es ist nur leer")
+
+
+class TestPruefstandPanel(unittest.TestCase):
+    """Zyklus 21: der Prüfstand steht im Belegblatt — Auswahl, Befund je Check,
+    Leerzustand und Fehlermeldung. Geprüft wird das gerenderte Markup, nicht die
+    Optik im Browser (der Preview-Host verlangt weiter „Sign-in required“)."""
+
+    PAARE = {
+        "verzeichnis": "workspace/evidence", "vorhanden": True, "anzahl": 2, "limit": 20,
+        "eintraege": [
+            {"md": "beleg-20261203-042131.md", "manifest": "beleg-20261203-042131.manifest.json",
+             "zeit": "2026-12-03 04:21:31", "bytes": 4015},
+            {"md": "beleg-20261201-211218.md", "manifest": "beleg-20261201-211218.manifest.json",
+             "zeit": "2026-12-01 21:12:18", "bytes": 3618},
+        ],
+    }
+    PRUEFUNG = {
+        "quelle": "verify_pair() — dieselbe Prüfung wie verify_evidence.py",
+        "md": "beleg-20261203-042131.md", "manifest": "beleg-20261203-042131.manifest.json",
+        "zeit": "2026-12-03 04:21:31", "ok": False, "zustand": "warn", "fehler": None,
+        "rows": 5, "chain_head": "5d10ab57a1232712", "sha256": "b101f7019cf3",
+        "pruefungen": {"ok": 9, "gesamt": 10, "fehlend": ["server_abgleich"]},
+        "checks": [
+            {"check": "md_sha256", "ok": True, "detail": "Datei b101f7019cf3… · Manifest b101f7019cf3…"},
+            {"check": "server_abgleich", "ok": False,
+             "detail": "Manifest nennt 5 persistierte Läufe · Server liest 0"},
+        ],
+    }
+
+    def _run(self, pruefstand: dict) -> str:
+        node = _node()
+        if not node:
+            self.skipTest("node fehlt")
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(HARNESS_JS, encoding="utf-8")
+            payload = Path(tmp) / "payload_pruefstand.json"
+            payload.write_text(json.dumps({
+                "state": _full_state(), "tasks": _tasks_fixture(), "navs": ["evidence"],
+                "pruefstand": pruefstand,
+            }), encoding="utf-8")
+            proc = subprocess.run([node, str(harness), str(DASHBOARD), str(payload)],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stderr[:800])
+            data = json.loads(proc.stdout)
+        self.assertEqual(data["errors"], [])
+        return data["views"]["evidencePruefstand"]
+
+    def test_every_check_of_the_chosen_pair_is_visible(self):
+        view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG})
+        self.assertIn("Prüfstand", view)
+        self.assertIn('id="pruef-beleg"', view)
+        self.assertIn("beleg-20261203-042131.md", view)
+        self.assertIn("beleg-20261201-211218.md", view, "beide Paare stehen zur Auswahl")
+        self.assertIn("md_sha256", view)
+        self.assertIn("server_abgleich", view)
+        self.assertIn("Server liest 0", view, "der Befund steht im Klartext, nicht nur die Quote")
+        self.assertIn("9/10", view)
+        self.assertIn("Abweichung", view)
+        self.assertIn("verify_pair", view)
+        self.assertNotIn("undefined", view)
+        self.assertNotIn("NaN", view)
+
+    def test_an_all_green_pair_says_so(self):
+        gruen = dict(self.PRUEFUNG, ok=True, zustand="ok",
+                     pruefungen={"ok": 10, "gesamt": 10, "fehlend": []})
+        view = self._run({"paare": self.PAARE, "pruefung": gruen})
+        self.assertIn("alle Checks bestanden", view)
+        self.assertNotIn("Abweichung", view)
+
+    def test_empty_directory_and_error_are_spoken_out(self):
+        view = self._run({
+            "paare": {"verzeichnis": "/tmp/leer/evidenz", "vorhanden": False,
+                      "anzahl": 0, "eintraege": []},
+            "pruefung": {"ok": False, "zustand": "fehler",
+                         "fehler": "Beleg nicht gefunden: beleg-20260101-000000.md"},
+        })
+        self.assertIn("Kein Blatt/Manifest-Paar gefunden", view)
+        self.assertIn("/tmp/leer/evidenz", view)
+        self.assertIn("nicht prüfbar", view)
+        self.assertIn("Beleg nicht gefunden", view)
+        self.assertNotIn("undefined", view)
+
+    def test_route_and_panel_use_the_same_path(self):
+        quelle = (Path(__file__).parent / "monitor_server.py").read_text(encoding="utf-8")
+        self.assertIn('"/api/evidence/pruefen"', quelle)
+        self.assertIn('"/api/evidence/paare"', quelle)
+        html = _html()
+        self.assertIn("/api/evidence/pruefen", html)
+        self.assertIn("/api/evidence/paare", html)

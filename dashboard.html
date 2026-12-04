@@ -840,6 +840,18 @@ kbd {
 .origin-rows dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .origin-pfad { margin-top: 8px; font-family: var(--font-mono); font-size: 0.6rem;
   color: var(--text-dim); overflow-wrap: anywhere; }
+/* Prüfstand (Zyklus 21): ein gespeicherter Beleg wird auf Zuruf geprüft —
+   Auswahl, Knopf, Befund je Check. Kein zweiter Prüfpfad, nur eine andere Sicht. */
+.pruefstand { margin-top: 14px; }
+.pruef-kopf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.pruef-select {
+  font-family: var(--font-mono); font-size: 0.68rem; max-width: 100%;
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 3px 6px;
+}
+.pruef-checks { margin-top: 8px; }
+.pruef-checks td.ok { color: var(--accent-emerald); }
+.pruef-checks td.fehl { color: var(--accent-rose); font-weight: 600; }
 /* Historie (Zyklus 14): eine Zeile je Beleg, keine Tabelle, kein JSON. */
 .origin-historie { margin-top: 12px; }
     /* Seit Zyklus 16 aufklappbar: `7/9` allein sagt nicht, was fehlt. */
@@ -1073,6 +1085,9 @@ const STATE = {
   nav: localStorage.getItem('isaac.nav') || 'cockpit',
   herkunft: null,
   herkunftAt: 0,
+  paare: null,
+  paareAt: 0,
+  pruefung: null,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -1386,6 +1401,7 @@ function syncHeader() {
 /* ── Stage ─────────────────────────────────────────────── */
 function renderStage() {
   if ((STATE.nav === 'cockpit' || STATE.nav === 'evidence') && typeof fetch === 'function') loadHerkunft(false);
+  if (STATE.nav === 'evidence' && typeof fetch === 'function') loadBelegPaare(false);
   const stage = $('stage-content');
   const title = $('stage-title');
   title.textContent = NAV_TITLES[STATE.nav] || 'ISAAC';
@@ -2768,6 +2784,103 @@ async function loadHerkunft(force) {
   }
 }
 
+/* Prüfstand (Zyklus 21): jedes gespeicherte Paar lässt sich im Dashboard
+   nachprüfen — derselbe `verify_pair()`-Pfad wie `verify_evidence.py`, ohne
+   Shell. Der Server liefert die Checks; hier wird nichts nachgerechnet. */
+async function loadBelegPaare(force) {
+  if (typeof fetch !== 'function') return;          // Node-Harness hat kein fetch
+  const now = Date.now();
+  if (!force && STATE.paare && (now - STATE.paareAt) < 15000) return;
+  try {
+    const res = await fetch('/api/evidence/paare?limit=20', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const body = await res.json();
+    if (body && typeof body === 'object') {
+      STATE.paare = body;
+      STATE.paareAt = Date.now();
+      renderStage();
+    }
+  } catch (e) {
+    STATE.paare = { anzahl: 0, eintraege: [], verzeichnis: '',
+      fehler: (e && e.message) || 'Server nicht erreichbar' };
+    STATE.paareAt = Date.now();
+  }
+}
+
+async function pruefeBeleg(name) {
+  const sel = document.getElementById('pruef-beleg');
+  const md = String(name || (sel && sel.value) || '');
+  if (!md) {
+    STATE.pruefung = { ok: false, zustand: 'fehler', fehler: 'Kein Beleg gewählt.' };
+    renderStage();
+    return;
+  }
+  try {
+    const res = await fetch('/api/evidence/pruefen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ md }),
+    });
+    const body = await res.json();
+    STATE.pruefung = (body && typeof body === 'object')
+      ? body
+      : { ok: false, zustand: 'fehler', fehler: 'Leere Antwort des Servers' };
+  } catch (e) {
+    STATE.pruefung = { ok: false, zustand: 'fehler',
+      fehler: (e && e.message) || 'Server nicht erreichbar' };
+  }
+  renderStage();
+}
+
+function pruefstandPanel() {
+  const paare = STATE.paare;
+  const eintraege = (paare && Array.isArray(paare.eintraege)) ? paare.eintraege : [];
+  const p = STATE.pruefung;
+  const wahl = eintraege.length
+    ? `<div class="pruef-kopf no-print">
+         <label for="pruef-beleg" class="why">Beleg</label>
+         <select id="pruef-beleg" class="pruef-select">${eintraege.map(e =>
+           `<option value="${esc(e.md)}">${esc(e.md)}${e.zeit ? ' · ' + esc(e.zeit) : ''}</option>`).join('')}</select>
+         <button type="button" class="btn btn-sm" onclick="pruefeBeleg()">Nachprüfen</button>
+       </div>`
+    : `<div class="why" id="pruef-leer">Kein Blatt/Manifest-Paar gefunden${paare && paare.verzeichnis ? ' in ' + esc(paare.verzeichnis) : ''}. ${paare && paare.fehler ? 'Server: ' + esc(paare.fehler) : 'Der Prüfstand beginnt mit dem ersten Export.'}</div>`;
+  let ergebnis = '';
+  if (p && p.fehler) {
+    ergebnis = `<div class="origin-card warn" id="pruef-ergebnis" role="alert" data-zustand="fehler">
+          <div class="origin-head"><span class="badge badge-rose">nicht prüfbar</span>
+          <span class="origin-satz">${esc(p.fehler)}</span></div>
+        </div>`;
+  } else if (p) {
+    const pr = p.pruefungen || {};
+    const fehlend = Array.isArray(pr.fehlend) ? pr.fehlend : [];
+    const zeilen = (p.checks || []).map(c => `<tr>
+          <td>${esc(c.check)}</td>
+          <td class="${c.ok ? 'ok' : 'fehl'}">${c.ok ? '✓' : '✗'}</td>
+          <td class="why">${esc(c.detail || '—')}</td>
+        </tr>`).join('');
+    ergebnis = `<div class="origin-card${p.ok ? '' : ' warn'}" id="pruef-ergebnis" data-zustand="${esc(p.zustand || '')}"${p.ok ? '' : ' role="alert"'}>
+          <div class="origin-head">
+            <span class="badge ${p.ok ? 'badge-emerald' : 'badge-rose'}">${p.ok
+              ? 'geprüft · alle Checks bestanden'
+              : 'Abweichung · ' + esc(fehlend.length) + ' Check(s) offen'}</span>
+            <span class="origin-satz">${esc(p.md || '—')}${p.zeit ? ' · ' + esc(p.zeit) : ''} · ${esc(pr.ok)}/${esc(pr.gesamt)} Prüfungen</span>
+          </div>
+          <table class="pruef-checks">
+            <thead><tr><th>Check</th><th> </th><th>Befund</th></tr></thead>
+            <tbody>${zeilen}</tbody>
+          </table>
+          <div class="origin-pfad">Kettenkopf ${esc(String(p.chain_head || '').slice(0, 16))}… über ${esc(p.rows || 0)} Läufe · sha256 ${esc(String(p.sha256 || '').slice(0, 16))}…</div>
+          <div class="origin-pfad">Quelle: ${esc(p.quelle || 'verify_pair()')}</div>
+        </div>`;
+  }
+  return `<section id="evidence-pruefstand" class="pruefstand">
+        <h4>Prüfstand: Beleg nachprüfen</h4>
+        <div class="why" style="margin-bottom:6px;">Jedes gespeicherte Paar prüft der Server mit <code>verify_pair()</code> — derselbe Pfad wie <code>verify_evidence.py</code>, hier ohne Shell. Die Prüfung belegt Unversehrtheit und, mit Pin, Identität; sie sagt nicht, ob die Zahlen zum heutigen Bestand passen.</div>
+        ${wahl}
+        ${ergebnis}
+      </section>`;
+}
+
 function herkunftPanel(h) {
   const st = (h && h.zustand) || 'leer';
   const ident = (h && h.identitaet) || {};
@@ -2962,6 +3075,8 @@ function renderEvidenceStage() {
       ${verifyLine}
 
       ${herkunftPanel(STATE.herkunft)}
+
+      ${pruefstandPanel()}
 
       <section>
         <h4>Zählwerk</h4>

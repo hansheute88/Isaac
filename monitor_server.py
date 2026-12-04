@@ -28,7 +28,7 @@ from audit    import AuditLog
 from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
-    persisted_gate_summary, herkunft_report,
+    persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -1197,8 +1197,39 @@ class DashboardHTTPServer:
                     return web.json_response(
                         {"ok": False, "zustand": "leer", "fehler": str(e)}, status=500)
 
+            async def evidence_paare(request):
+                """Welche Belege lokal liegen — die Auswahl des Prüfstands."""
+                try:
+                    limit = int(request.query.get("limit") or 20)
+                except (TypeError, ValueError):
+                    limit = 20
+                try:
+                    return web.json_response(beleg_paare(max(1, min(limit, 50))))
+                except Exception as e:            # nie eine erfundene Liste
+                    return web.json_response(
+                        {"ok": False, "anzahl": 0, "eintraege": [], "fehler": str(e)},
+                        status=500)
+
+            async def evidence_pruefen(request):
+                """Ein gewähltes Paar prüfen — rein lesend, wie die CLI.
+
+                Der Name wird in `pruefe_beleg()` geprüft und bleibt im
+                Belegverzeichnis; hier wird nichts nachgerechnet.
+                """
+                data = await _request_json(request)
+                try:
+                    return web.json_response(pruefe_beleg(str(data.get("md") or "")))
+                except ValueError as e:
+                    return web.json_response(
+                        {"ok": False, "zustand": "fehler", "fehler": str(e)}, status=400)
+                except Exception as e:
+                    return web.json_response(
+                        {"ok": False, "zustand": "fehler", "fehler": str(e)}, status=500)
+
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
             app.router.add_get("/api/evidence/herkunft", evidence_herkunft)
+            app.router.add_get("/api/evidence/paare", evidence_paare)
+            app.router.add_post("/api/evidence/pruefen", evidence_pruefen)
             app.router.add_post("/api/evidence/export", export_evidence)
             app.router.add_get("/api/providers", providers_list)
             app.router.add_post("/api/providers/upsert", providers_upsert)

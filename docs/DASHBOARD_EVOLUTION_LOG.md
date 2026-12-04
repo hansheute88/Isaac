@@ -2488,3 +2488,79 @@ Weiter offen (unverändert):
   dass jeder denkbare Lauf das täte. Bewacht wird die Mechanik, nicht die Zukunft.
 - Der gelöschte `scripts/data_fingerprint.py` wird in den Abschnitten zu Zyklus 17 historisch
   weiter genannt; sein Verhalten lebt in `tracked_tree.py --baum data` weiter.
+
+## Zyklus 21 · 04.12.2026 · „Der Beleg lässt sich im Dashboard nachprüfen“
+
+Der offene Punkt aus Zyklus 7/10, der nie geschlossen wurde: **die Prüfung eines Belegs
+gab es nur in der Shell.** Das Dashboard zeigte vom jüngsten Paar die Quote (`9/10`) und von
+den fünf jüngsten die fehlenden Check-Namen — aber es konnte kein Beleg auf Zuruf geprüft
+werden, und schon gar nicht einer von gestern. Wer wissen wollte, *warum* ein altes Paar
+warn ist, musste `verify_evidence.py` aufrufen. Genau das können die Referenzprojekte auch
+nicht besser (provance-verify, proofbundle, halo-record sind CLIs) — und genau da kann Isaac
+sich unterscheiden: prüfen, wo der Beleg entsteht.
+
+### Was gebaut wurde (Kategorie D, rein lesend)
+
+| Baustein | Inhalt |
+|---|---|
+| `monitor_evidence.pruefe_beleg(name)` | liest ein gewähltes Blatt/Manifest-Paar, ruft `verify_pair()` — **denselben** Pfad wie `verify_evidence.py` — und gibt jeden Check einzeln zurück (`check`, `ok`, `detail`) plus `sha256`, `chain_head`, `rows` |
+| `monitor_evidence.beleg_paare(limit)` | die lokalen Paare (neueste zuerst) mit Zeit und Größe für die Auswahl |
+| `_beleg_name(name)` | Namensprüfung statt ‹irgendwie bereinigen›: `../`, absolute Pfade, fremde Endungen sind ein Fehler (400), kein stiller Umbau |
+| `GET /api/evidence/paare` | die Auswahl; ohne Verzeichnis eine leere Liste, kein erfundenes Paar |
+| `POST /api/evidence/pruefen` | die Prüfung; `ValueError` → 400 mit Grund, alles andere → 500 mit Grund |
+| Belegblatt · Abschnitt „Prüfstand: Beleg nachprüfen“ | Auswahlfeld + Knopf „Nachprüfen“, darunter je Check eine Zeile mit ✓/✗ und dem Befund im Klartext (z. B. „Manifest nennt 5 persistierte Läufe · Server liest 0“), Kettenkopf, sha256 und die Quelle (`verify_pair()`) |
+
+Der Prüfstand rechnet **nichts** nach: er rendert, was der Server aus `verify_pair()` liefert.
+Leerzustand („Kein Blatt/Manifest-Paar gefunden in …“), Fehlerfall („nicht prüfbar“ mit Grund)
+und der grüne Fall („geprüft · alle Checks bestanden“) sind eigene Zustände, keine Platzhalter.
+Die Bedienelemente tragen `no-print`, der Befund bleibt im Ausdruck — der Prüfstand ist Teil
+des Belegblatts, kein separates Fenster.
+
+### Echt gemessen (laufender Kernel, echte Belege)
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/paare?limit=3` | 3 Paare, neuestes `beleg-20261203-042131.md` · 4 970 B · 2026-12-03 04:21:31 |
+| `POST /api/evidence/pruefen` mit diesem Paar | **10/10 Checks OK**, `zustand: ok`, Schlüssel `972f371d59edf0d4` gepinnt, Anker `Dec 1 21:30:22 2026 GMT`, Reihe 5 Einträge |
+| `{"md":"../../etc/passwd"}` | **HTTP 400**, „Belegname muss ein reiner Dateiname sein (ohne Pfad)“ |
+| `{"md":"beleg-20260101-000000.md"}` | `zustand: fehler`, „Beleg nicht gefunden: …“, keine erfundenen Checks |
+| getrackter Baum (822 Dateien) vor/nach beiden Blöcken | `a0961903…` → `a0961903…`, `--vergleich` Exit 0 |
+| `data/` (31 Dateien) vor/nach beiden Blöcken | `6938df79…` → `6938df79…`, `--baum data --vergleich` Exit 0 |
+| `git status --porcelain` vor/nach | identisch: die vier geänderten Dateien dieses Zyklus, kein Eintrag kam durch die Läufe dazu |
+| Block A / Block B | **394 OK** (125,7 s) / **110 OK** (72,6 s) → zusammen **504**, kein Drop-out |
+
+Neu in Block A: `TestPruefstandBackend` (7 Tests — jeder Check benannt, geänderter Blattinhalt
+erzeugt **genau** `md_sha256`, Auswahl sortiert, Pfad-Ausbruch abgelehnt, fehlendes Manifest und
+unlesbares Manifest als Befund, leeres Verzeichnis) und `TestPruefstandPanel` (4 Tests — Auswahl
+und Befund je Check im gerenderten Markup, grüner Fall, Leerzustand + Fehlermeldung, gleicher
+Pfad in Route und UI). Die 11 neuen Tests sind der ganze Zuwachs: 394 + 110 statt 383 + 110.
+
+### Welcher Listenpunkt damit geschlossen ist
+
+**P2 · Beleg-Prüfstand im UI** (seit Zyklus 7 offen: „Verifikation durch Dritte — genau der
+Schritt, den Isaacs UI nicht leisten kann“; seit Zyklus 10 zusätzlich als „Prüfung nur per CLI“
+geführt): geschlossen. Jedes gespeicherte Paar ist im laufenden UI auswählbar, prüfbar und in
+seine Einzelbefunde auflösbar — ohne Shell, ohne Dashboard-fremde Werkzeuge.
+
+### Bewusst nicht geprüft / nicht behauptet
+
+- **Browser-Optik:** der Preview-Host verlangt weiter „Sign-in required“. Geprüft ist das
+  gerenderte Markup (Node-Harness) und die echten HTTP-Antworten, **nicht** das Aussehen im
+  Browser. Layout, Kontrast und Klickverhalten des Auswahlfelds sind ungeprüft.
+- **`server_abgleich` 0 statt 5:** der Prüfstand ruft `verify_pair()` ohne `expected_persisted`
+  und behauptet deshalb keinen Abgleich mit dem heutigen Bestand. Der Panel-Text sagt das
+  ausdrücklich. Der Fenster-Befund bleibt offen (Designentscheidung).
+- **Kein Schreibpfad:** der Prüfstand liest nur; er repariert, löscht und signiert nichts.
+
+### Punktliste — Stand nach Zyklus 21
+
+**Erledigt:** P2 Beleg-Prüfstand im UI (dieser Zyklus) · P1/P1c/P1d/P1e/P1f (17–20) ·
+P2/P3 Manifest-Herkunft und fehlende Checks (16–18).
+
+**Bewusst offen (unverändert):** aufgeblähter `data/`-Bestand (Besitzerentscheidung) ·
+`server_abgleich` 0 statt 5 (Fenstergröße) · unversionierte Schreiber außerhalb `data/`.
+
+**Nur du entscheidest:** Backup auf ein zweites Medium · Keyset/Rotation mit Endorsement ·
+zweiter Zeitanker (OpenTimestamps) · Optik-Prüfung im Browser.
+
+**Kernel-/owner-blockiert:** Trace je Lauf, Gate-Zustand „held“, `record_*`.

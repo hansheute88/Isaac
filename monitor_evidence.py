@@ -707,6 +707,88 @@ def _paare(limit: int = 5) -> list[tuple[Path, Path]]:
     return paare
 
 
+PRUEFSTAND_LIMIT = 20
+_BELEG_NAME = re.compile(r"beleg-\d{8}-\d{6}\.md\Z")
+
+
+def _beleg_name(name: str) -> str:
+    """Ein Belegname aus dem Belegverzeichnis — kein Pfad, kein Ausbruch.
+
+    Der Prüfstand bekommt seinen Namen aus dem Browser. Geprüft wird der Name,
+    nicht bereinigt: `../`, absolute Pfade und fremde Endungen sind Fehler, die
+    der Aufrufer sieht, keine stillen Umbauten.
+    """
+    roh = str(name or "").strip()
+    if not roh or roh != Path(roh).name or roh.startswith("."):
+        raise ValueError("Belegname muss ein reiner Dateiname sein (ohne Pfad)")
+    if not _BELEG_NAME.match(roh):
+        raise ValueError("kein Belegname — erwartet beleg-YYYYMMDD-HHMMSS.md")
+    return roh
+
+
+def beleg_paare(limit: int = PRUEFSTAND_LIMIT) -> dict:
+    """Lokale Blatt/Manifest-Paare für die Auswahl im Prüfstand, neueste zuerst."""
+    ziel = evidence_dir()
+    eintraege: list[dict] = []
+    for md, man in _paare(limit):
+        try:
+            size = md.stat().st_size
+        except OSError:
+            size = None
+        eintraege.append({"md": md.name, "manifest": man.name,
+                          "zeit": _stempel(md.name), "bytes": size})
+    return {"verzeichnis": str(ziel), "vorhanden": ziel.is_dir(),
+            "anzahl": len(eintraege), "limit": max(1, int(limit)),
+            "eintraege": eintraege}
+
+
+def pruefe_beleg(name: str) -> dict:
+    """Ein gewähltes Paar prüfen — `verify_pair()`, derselbe Pfad wie die CLI.
+
+    Kategorie D, rein lesend: das Dashboard kann damit **jedes** gespeicherte
+    Paar auf Zuruf nachprüfen, nicht nur das jüngste. Fehler werden benannt
+    (`fehler`), nicht verschluckt — ein fehlendes Manifest ist ein Befund.
+    Die Prüfung belegt Unversehrtheit (und mit Pin die Identität); sie sagt
+    nicht, ob die Zahlen zum heutigen Bestand passen — dafür braucht es den
+    Abgleich mit der Datenbank, der hier bewusst nicht behauptet wird.
+    """
+    roh = _beleg_name(name)
+    md_file = evidence_dir() / roh
+    man_file = md_file.with_suffix(".manifest.json")
+    ergebnis: dict = {"quelle": "verify_pair() — dieselbe Prüfung wie verify_evidence.py",
+                      "md": roh, "manifest": man_file.name, "zeit": _stempel(roh),
+                      "ok": False, "zustand": "fehler", "fehler": None,
+                      "checks": [], "pruefungen": None, "sha256": None,
+                      "chain_head": None, "rows": 0, "bytes": None}
+    if not md_file.is_file():
+        ergebnis["fehler"] = f"Beleg nicht gefunden: {roh}"
+        return ergebnis
+    if not man_file.is_file():
+        ergebnis["fehler"] = f"Manifest fehlt: {man_file.name}"
+        return ergebnis
+    try:
+        markdown = md_file.read_text(encoding="utf-8")
+        manifest = json.loads(man_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        ergebnis["fehler"] = f"Beleg/Manifest nicht lesbar: {exc}"
+        return ergebnis
+
+    result = verify_pair(markdown, manifest)
+    checks = [{"check": c.get("check"), "ok": bool(c.get("ok")),
+               "detail": c.get("detail")} for c in (result.get("checks") or [])]
+    fehlend = [c["check"] for c in checks if not c["ok"]]
+    ergebnis.update({
+        "ok": bool(result.get("ok")),
+        "zustand": "ok" if result.get("ok") else "warn",
+        "checks": checks,
+        "pruefungen": {"ok": len(checks) - len(fehlend), "gesamt": len(checks),
+                       "fehlend": fehlend},
+        "sha256": result.get("sha256"), "chain_head": result.get("chain_head"),
+        "rows": result.get("rows") or 0, "bytes": result.get("bytes"),
+    })
+    return ergebnis
+
+
 def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
     """Beleg-Historie: je Paar der Zustand aus `herkunft_report` — keine zweite Prüfung.
 
