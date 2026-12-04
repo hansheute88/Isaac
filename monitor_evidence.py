@@ -292,12 +292,20 @@ def alle_persisted_runs(cap: int = ABDECKUNG_MAX) -> tuple[list[dict], dict]:
     _read_runs(grenze)
     roh = list(_CACHE.get("runs") or [])
     echt = [r for r in roh if not r.get("smoke")]
+    # Warum eine Zeile kein echter Lauf ist: je Grund zählen, damit die Differenz
+    # `gelesen - läufe` nicht nur eine Zahl, sondern benannt ist (Zyklus 37).
+    gruende: dict[str, int] = {}
+    for r in roh:
+        if r.get("smoke"):
+            g = str(r.get("smoke_grund") or "ohne_grund")
+            gruende[g] = gruende.get(g, 0) + 1
     gekuerzt = gesamt is not None and gesamt > grenze
     meta = {
         "db_zeilen": gesamt,
         "gelesen": len(roh),
         "cap": int(cap),
         "smoke": len(roh) - len(echt),
+        "smoke_gruende": dict(sorted(gruende.items())),
         "echt": len(echt),
         "gekuerzt": bool(gekuerzt),
         "hinweis": (f"Obergrenze {int(cap)} Zeilen: {grenze} von {gesamt} gelesen — "
@@ -1724,6 +1732,11 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
          "links": (zaehl["belegt"] + zaehl["fraglich"] + zaehl["nicht_belegbar"]
                    + zaehl["unbekannt"] + zaehl["ohne_behauptung"]),
          "rechts": len(urteile), "nenner": "gelesene echte Läufe"},
+        # Zyklus 37: die Zeilen, die kein Lauf sind, sind benannt statt weggelassen.
+        {"name": "Läufe + Smoke-Zeilen = gelesene Zeilen",
+         "links": len(urteile) + int(meta["smoke"] or 0),
+         "rechts": meta["gelesen"],
+         "nenner": "Smoke-Zeilen nach der Regel in `bestand.smoke_regel`"},
     ]
     for g in gleichungen:
         g["ok"] = g["links"] == g["rechts"]
@@ -1740,13 +1753,23 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "ok": True,
         "quelle": (
             f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {db_zeilen} Zeilen, "
-            f"Obergrenze {meta['cap']})" if meta["gekuerzt"] else
+            f"Obergrenze {meta['cap']}; davon {meta['smoke']} Smoke-Zeilen nicht als Läufe "
+            f"gezählt)" if meta["gekuerzt"] else
             f"task_results + audit.jsonl (ganzer Bestand: {meta['gelesen']} von {db_zeilen} "
-            f"Zeilen, kein 200-Zeilen-Fenster)"),
+            f"Zeilen; {len(urteile)} echte Läufe + {meta['smoke']} Smoke-Zeilen, kein "
+            f"200-Zeilen-Fenster)"),
         "bestand": {
             "laeufe": len(urteile), "gelesen": meta["gelesen"],
             "db_zeilen": meta["db_zeilen"], "cap": meta["cap"],
             "gekuerzt": meta["gekuerzt"], "hinweis": meta["hinweis"],
+            "smoke": meta["smoke"],
+            "echt": meta["echt"],
+            "smoke_gruende": dict(meta.get("smoke_gruende") or {}),
+            "smoke_regel": SMOKE_REGEL,
+            "smoke_bedeutung": ("Gelesene Zeilen, die kein echter Lauf sind: sie werden "
+                                "weder geurteilt noch gezählt, aber ausgewiesen — "
+                                "`laeufe + smoke = gelesen`; welcher Grund greift, steht "
+                                "in `smoke_gruende`, die Regel im Klartext in `smoke_regel`"),
             "bestand_von": _ts_text(min(zeiten)) if zeiten else None,
             "bestand_bis": _ts_text(max(zeiten)) if zeiten else None,
         },

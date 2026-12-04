@@ -2467,6 +2467,50 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("die Zahlen dieser Seite gelten für den Bestand von jetzt", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_reconciles_rows_and_runs(self):
+        """Zyklus 37: die Karte nennt die Zeilen, die kein Lauf sind — mit Grund und Regel."""
+        report = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+            "generiert_um": "2026-12-04 13:20:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 1118 von 1118 Zeilen; "
+                      "48 echte Läufe + 1070 Smoke-Zeilen, kein 200-Zeilen-Fenster)",
+            "bestand": {"laeufe": 48, "gelesen": 1118, "db_zeilen": 1118, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None, "smoke": 1070, "echt": 48,
+                        "smoke_gruende": {"provider:benchmark-provider": 949,
+                                          "provider:mock-provider": 38,
+                                          "testbeschreibung": 83},
+                        "smoke_regel": "provider enthält stub/mock/benchmark/fake/dummy · "
+                                       "id beginnt mit cp_ · Testbeschreibung",
+                        "smoke_bedeutung": "Gelesene Zeilen, die kein echter Lauf sind",
+                        "bestand_von": "2026-11-30 04:22:24",
+                        "bestand_bis": "2026-12-04 07:40:00"},
+            "urteile": {"unbekannt": 0, "fraglich": 27, "nicht_belegbar": 0,
+                        "belegt": 0, "ohne_behauptung": 21},
+            "mit_behauptung": 27, "mit_regel": 27, "ohne_regel": 0,
+            "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+            "widerspruch_anzahl": 27,
+            "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                     "abschließender Status in audit.jsonl",
+            "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne deckende Regel",
+                        "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+            "zeilen": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+            "gleichungen": [{"name": "Läufe + Smoke-Zeilen = gelesene Zeilen",
+                             "formel": "1118 = 1118", "ok": True}],
+            "abgleich": {"stimmig": True, "geprueft": 4},
+            "snapshot": {"id": "d" * 64, "bei_cursor": None, "gleich": None,
+                         "regel": "snapshot.id = SHA-256 …", "bedeutung": "Der Bestand …"},
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": report})
+        self.assertIn("pruef-report-smoke", view)
+        self.assertIn("1118 Zeilen gelesen = 48 echte Läufe + 1070 Smoke-Zeilen", view)
+        self.assertIn("provider:benchmark-provider: 949", view)
+        self.assertIn("provider:mock-provider: 38", view)
+        self.assertIn("testbeschreibung: 83", view)
+        self.assertIn("Regel: provider enthält stub/mock/benchmark/fake/dummy", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_names_the_focused_run(self):
         """Zyklus 36: die Karte zeigt den nachgeschlagenen Lauf und bietet die Suche an."""
         report = {
@@ -3067,7 +3111,8 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIsNone(res["unknown"]["laeufe"][0]["regel"])
         self.assertFalse(res["unknown"]["liste_gekuerzt"])
         self.assertTrue(res["abgleich"]["stimmig"])
-        self.assertEqual(res["abgleich"]["geprueft"], 3)
+        self.assertEqual(res["abgleich"]["geprueft"], 4,
+                         "drei Urteils-Gleichungen plus Läufe + Smoke = gelesen")
         for g in res["gleichungen"]:
             self.assertTrue(g["ok"], g["name"])
             self.assertIn("nenner", g)
@@ -3258,6 +3303,42 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertEqual(nachgerechnet, res["snapshot"]["id"],
                          "das Rezept allein muss die Id ergeben")
         self.assertEqual(res["snapshot"]["etag"], f'W/"{nachgerechnet}"')
+
+    def test_the_unnamed_rows_are_named_and_reconcile(self):
+        """Zyklus 37: `laeufe + smoke = gelesen` — die Differenz hat einen Grund, aus Rohdaten."""
+        db = self.data / "isaac.db"
+        if db.exists():
+            db.unlink()
+        con = sqlite3.connect(db)
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("echt-1", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("echt-2", "2026-12-01T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("cp_0001", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("stub-1", "2026-12-01T13:00:00", "Testlauf", "", 1.0, 1, "stub")])
+            con.commit()
+        finally:
+            con.close()
+        (self.data / "audit.jsonl").write_text("", encoding="utf-8")
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": [], "scan": 0})
+
+        res = self.me.report(limit=50)
+        bestand = res["bestand"]
+        self.assertEqual(bestand["gelesen"], 4)
+        self.assertEqual(bestand["laeufe"], 2)
+        self.assertEqual(bestand["smoke"], 2)
+        self.assertEqual(bestand["echt"], 2)
+        self.assertEqual(bestand["smoke_gruende"], {"provider:stub": 1, "test-id": 1})
+        self.assertEqual(bestand["laeufe"] + bestand["smoke"], bestand["gelesen"])
+        self.assertEqual(sum(bestand["smoke_gruende"].values()), bestand["smoke"])
+        self.assertIn("2 echte Läufe + 2 Smoke-Zeilen", res["quelle"])
+        letzte = res["gleichungen"][-1]
+        self.assertEqual(letzte["formel"], "4 = 4")
+        self.assertTrue(letzte["ok"])
+        self.assertTrue(res["abgleich"]["stimmig"], res["gleichungen"])
+        self.assertEqual([z["id"] for z in res["zeilen"]], ["echt-2", "echt-1"])
 
     def test_one_run_can_be_looked_up_by_its_id(self):
         """Zyklus 36: `run=<id>` liefert genau diese Zeile — dieselbe Lesung, kein neuer Pfad."""
@@ -3604,6 +3685,54 @@ class TestReportHTTP(unittest.TestCase):
             self.assertIsNone(ms._etag_wert(header), header)
         self.assertEqual(ms._etag_fuer(ident), f'W/"{ident}"')
 
+    def test_the_report_names_the_rows_it_did_not_count(self):
+        """Zyklus 37: gelesene Zeilen ≠ Läufe — die Differenz steht mit Grund in der Antwort."""
+        import asyncio
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("lauf-gut", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("lauf-fremd", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("smoke-1", "2026-12-01T14:00:00", "Testlauf", "", 1.0, 1, "stub")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "lauf-gut", "status": "done",
+             "ts": "2026-12-01T10:00:00"},
+            {"typ": "capability", "task_id": "lauf-gut", "allowed": True,
+             "resource": "tool:x", "policy_source": "declared", "reason": "test",
+             "ts": "2026-12-01T10:00:01"},
+            {"typ": "task", "task_id": "lauf-fremd", "status": "partial",
+             "ts": "2026-12-01T12:00:00"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z, ensure_ascii=False) for z in zeilen) + "\n",
+            encoding="utf-8")
+        aus = asyncio.run(self._probe())
+
+        status, body = aus["voll"]
+        self.assertEqual(status, 200)
+        bestand = body["bestand"]
+        self.assertEqual(bestand["gelesen"], 3)
+        self.assertEqual(bestand["laeufe"], 2)
+        self.assertEqual(bestand["smoke"], 1)
+        self.assertEqual(bestand["echt"], 2)
+        self.assertEqual(bestand["smoke_gruende"], {"provider:stub": 1})
+        self.assertIn("provider", bestand["smoke_regel"])
+        self.assertIn("laeufe + smoke = gelesen", bestand["smoke_bedeutung"])
+        self.assertIn("2 echte Läufe + 1 Smoke-Zeilen", body["quelle"])
+        letzte = body["gleichungen"][-1]
+        self.assertEqual(letzte["name"], "Läufe + Smoke-Zeilen = gelesene Zeilen")
+        self.assertEqual(letzte["formel"], "3 = 3")
+        self.assertTrue(letzte["ok"])
+        self.assertEqual(body["abgleich"]["geprueft"], 4)
+        self.assertTrue(body["abgleich"]["stimmig"])
+        # Die Smoke-Zeile wird nicht geurteilt: kein Urteil für sie in den Zeilen.
+        self.assertNotIn("smoke-1", [z["id"] for z in body["zeilen"]])
+
     def test_one_run_over_real_http_is_the_same_row(self):
         """Zyklus 36: echte HTTP-Antwort für `run=<id>`, 400 für Unbekanntes, kein 304."""
         import asyncio
@@ -3660,7 +3789,7 @@ class TestReportHTTP(unittest.TestCase):
         self.assertIsNone(body["unknown"]["laeufe"][0]["regel"])
         self.assertIsNone(body["unknown"]["laeufe"][0]["behauptung"])
         self.assertEqual(body["abgleich"]["stimmig"], True)
-        self.assertEqual(body["abgleich"]["geprueft"], 3)
+        self.assertEqual(body["abgleich"]["geprueft"], 4)
         for gleichung in body["gleichungen"]:
             self.assertTrue(gleichung["ok"], gleichung["name"])
         self.assertEqual(len(body["zeilen"]), 2)

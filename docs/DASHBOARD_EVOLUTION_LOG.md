@@ -3755,3 +3755,96 @@ Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7b
 **Commit dieses Zyklus:** `33b70f7` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **46** im Artifact (9 neue datierte Fundstellen,
 11 verworfene ohne belegbares Datum, 1 neuer offener Punkt). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 37 · 04.12.2026 · Die Zeilen, die keine Läufe sind, stehen jetzt in der Antwort
+
+**Prüfung des Ist-Stands aus Zyklus 36 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `33b70f7` und `0b96b0c` im Verlauf, `HEAD = 0b96b0c` |
+| Remote-Verweis | `git ls-remote --heads origin …` → **`0b96b0c6c9e0…`**, identisch mit `HEAD` |
+| Kernel | lief (PID 23194, `cwd` = Projekt), `GET /` **200**, `/healthz` **200** — kein Neustart nötig |
+| Bericht | `laeufe **48**`, `db_zeilen **1118**`, `gelesen 1118`, `widerspruch 27 / gezeigt 20 / gekuerzt true`, `belegt 0`, `ohne_behauptung 21`, `snapshot **c44bdab1**…`, `?run=7c2624d4` → `position 5 von 48`, `stimmig true` |
+| Abweichung zur Vorgabe | **keine** — die Vorgabezahlen passen Zahl für Zahl. Der Boot legte diesmal **keine** Goal-Läufe an (Goal-Digest-Dedupe), der Bestand blieb bei 48/1118 |
+
+Kein fehlender Push, kein rotes Band, keine unerklärte Zahl. Der Kernel wurde nur für die Messung und die `data/`-Gegenprobe
+gestoppt und am Ende neu gestartet (PID 26628) — auch dieser Start fügte **keine** Läufe hinzu.
+
+**Recherche (neu seit Liste Rev 46, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| OpenAgentSkill, *Count Rows or Measured Values? Define Your Data Agent's Denominator* — https://www.openagentskill.com/blog/data-agent-row-count-measured-value-denominator | 18.10.2026 | „Group totals must reconcile to the eligible source population"; Row-Zahl, gemessene Werte und fehlende Labels sind **drei** Größen | Genau die 1118-vs-48-Frage: Zeilen, gemessene Läufe, Ausschlüsse getrennt nennen |
+| NoxOrigin, *The Filter That Silently Excludes Money* — https://noxorigin.com/blog/the-filter-that-silently-excludes-money | 04.10.2026 | ein Filter „einmal gesetzt und von allen geerbt" senkt stillschweigend den Nenner; eine 46 020-Lücke in vier Dokumente zerlegt | Die Lücke muss in der Antwort stehen, nicht im Kopf des Lesers |
+| matomo-org/matomo, Issue #25588 — https://github.com/matomo-org/matomo/issues/25588 | 25.10.2026 | „Filtered total" summiert die falsche Menge: 279 806 statt 15 760 | Eine Summe über die falsche Teilmenge ist der klassische Berichtsfehler |
+| openobserve/openobserve, Issue #15266 — https://github.com/openobserve/openobserve/issues/15266 | 12.10.2026 | Trace-Filter zählt Spans unter; die Auswahl soll Treffer wählen, die Zusammenfassung aber **alle** Spans umfassen | Auswählen ≠ Zählen — beides getrennt ausweisen |
+| cirra.ai, *Salesforce Report Count Changes When You Hide Details* — https://cirra.ai/articles/salesforce-report-count-changes-hide-details | 09.11.2026 (aktualisiert 30.11.2026) | „Step 1: Define the intended denominator" — versteckte Details ändern die gezählte Population | Erst den Nenner schreiben, dann zählen |
+| daily.dev, *Your list endpoint filters the rows. Does the total count?* — https://daily.dev/posts/your-list-endpoint-filters-the-rows-does-the-total-count--xpbxxbdsy | 24.11.2026 | Total und Liste können auseinanderlaufen; wenn ein exaktes Total zu teuer ist, Total weglassen statt lügen | Lieber ein benanntes Total als ein falsches |
+| dev.to, *A CSV cleanup is incomplete until its row counts reconcile* — https://dev.to/tihmlo_90/a-csv-cleanup-is-incomplete-until-its-row-counts-reconcile-2j6g | 23.11.2026 | „input rows = clean rows + excluded rows + unresolved review rows" — jede Klasse benannt, sonst hält die Gleichung nicht | Das Muster der neuen vierten Gleichung |
+| Stackmatix, *Dimension Filter Expression Review* — https://www.stackmatix.com/blog/ga4-data-api-reporting-control-dimension-filter-expression-review | 24.11.2026 | „List known exclusions beside the included population. An exclusion is not a discarded row: it needs a reason, an owner, and a next check" | Ausschluss mit Grund, nicht nur als Zahl |
+| TestMu AI, *Test a Filtered Report and What It Leaves Out* — https://www.testmuai.com/use-cases/kane-cli/report-run-and-filter/ | 30.09.2026 | „Naming the excluded record and the reason is what turns this from a row check into a filter check" | Die Smoke-Gründe gehören in die Antwort |
+
+Bewusst ausgelassen (kein Datum in der Quelle belegbar): Rightmark *Dataset Subset Filter Evidence* (die Quelle nennt
+nur Prüfdaten vom 22.10.2026, keine eigenen Daten) · W3C *Data on the Web Best Practices* / PROV-O (undatiert).
+
+**Der geschlossene Punkt: „Der Bericht nennt die Zeilen, die keine Läufe sind" (Liste 46, Befund aus Zyklus 36).**
+Der Bericht las 1 118 Zeilen und zählte 48 Läufe — die 1 070 übrigen Zeilen standen in keinem Feld, also war
+`laeufe` neben `gelesen` innerhalb der Antwort nicht auflösbar. Jetzt gilt:
+
+- `bestand.smoke` (nicht gezählte Zeilen), `bestand.echt` (gezählte), `bestand.smoke_gruende` (je Grund: `provider:…`,
+  `test-id`, `testbeschreibung`), `bestand.smoke_regel` (die Regel im Klartext) und `bestand.smoke_bedeutung`
+  („`laeufe + smoke = gelesen`").
+- `quelle` nennt die Aufteilung: „… 1118 von 1118 Zeilen; **48 echte Läufe + 1070 Smoke-Zeilen**, kein 200-Zeilen-Fenster".
+- **Vierte Gleichung** im Bericht: `Läufe + Smoke-Zeilen = gelesene Zeilen` (Nenner: Smoke-Zeilen nach der Regel in
+  `bestand.smoke_regel`); `abgleich.geprueft` geht damit **3 → 4**.
+- Prüfstand-Karte: `#pruef-report-smoke` — „1118 Zeilen gelesen = 48 echte Läufe + 1070 Smoke-Zeilen
+  (provider:benchmark-provider: 949 · provider:mock-provider: 38 · testbeschreibung: 83) · Regel: …".
+- Die geurteilte Menge ändert sich **nicht**: `snapshot.id` und `ETag` bleiben `c44bdab1…`, weil die Id über die
+  geurteilten Zeilen gebildet wird. Die neue Angabe ist eine Sicht auf dieselben Rohzeilen, kein neues Urteil.
+
+Die anderen Punkte aus Liste 46 fielen weg: Browser-Optik (Preview „Sign-in required"), R/W/X und Provider
+(Nutzerentscheidung), Berichtssignatur mit zweitem Zeitanker, Alarm-Zustellweg, Aufbewahrungspolicy, OWASP-Export,
+Trace je Lauf/„held"/`record_*` (kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen), `belegt 0`/R1.
+
+**Echt gemessen am laufenden Kernel (PID 24714, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/report` | **200** · `laeufe 48` · `gelesen 1118` · `db_zeilen 1118` · `smoke **1070**` · `echt 48` · `smoke_gruende {provider:benchmark-provider 949, provider:mock-provider 38, testbeschreibung 83}` |
+| vierte Gleichung | `Läufe + Smoke-Zeilen = gelesene Zeilen` → **`1118 = 1118`**, `ok true`; `abgleich {stimmig true, geprueft 4}` |
+| `quelle` | „… (ganzer Bestand: 1118 von 1118 Zeilen; **48 echte Läufe + 1070 Smoke-Zeilen**, kein 200-Zeilen-Fenster)" |
+| unverändert | `widerspruch 27 / gezeigt 20 / gekuerzt true`, `belegt 0`, `ohne_behauptung 21`, `snapshot c44bdab1…`, `?run=7c2624d4` → `position 5 von 48`, `stimmig true` |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, Regel **aus dem Text neu gebaut**, kein Berichts-Code) | 1 118 Zeilen → `echt **48**`, `smoke **1070**`, Gründe `{provider:benchmark-provider 949, provider:mock-provider 38, testbeschreibung 83}` — **alle sechs Werte gleich** (`gelesen`, `laeufe`, `smoke`, `smoke_gruende`, `db_zeilen`, Gleichung) |
+
+**Was sich gegenüber Zyklus 36 geändert hat — und warum.** Laufzahl **48 = 48**, Zeilen **1118 = 1118**, `widerspruch` **27**
+(20 gezeigt, gekuerzt), `belegt 0`, `ohne_behauptung` **21**, `snapshot`/`ETag` **c44bdab1** — alle unverändert, weil dieser
+Takt nur Felder hinzufügt und kein Urteil ändert. Geändert hat sich `gleichungen 3 → 4` und `abgleich.geprueft 3 → 4`
+(die neue Gleichung) sowie `bestand` um fünf Felder.
+
+**Prüfungen.** Block A **466 OK** (304,1 s; 463 + 3 neue Tests), Block B **114 OK** (74,7 s) = **580**, kein Verlust
+(463/114 → 466/114). Beide Blöcke mit **gestopptem** Kernel gelaufen, damit die `data/`-Aussage nicht von
+Kernel-Schreibvorgängen verdeckt wird. `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock,
+214 416 Zeichen). `data/`-Basis nach dem Stopp **`bc377fe0…`** (33 Dateien) → nach **beiden Blöcken unverändert
+`bc377fe0…`**. Kernel-Schreibvorgänge des abschließenden Starts **einzeln benannt**: `audit.jsonl`,
+`background_state.json`, `decay_state.json`, `instincts.json` — `isaac.db` **unverändert** (dieser Start legte keine
+Goal-Läufe an). Getrackter Baum (`83895cba…`, 822 Dateien) vor den Blöcken → unverändert bis auf `dashboard.html`,
+`monitor_evidence.py`, `tests_dashboard_render.py`.
+
+Neu: `test_the_unnamed_rows_are_named_and_reconcile` (2 echte + 1 `cp_` + 1 `stub` → `smoke 2`, Gründe
+`{provider:stub, test-id}`, Gleichung `4 = 4`, `stimmig`), `test_the_report_names_the_rows_it_did_not_count` (echtes HTTP:
+`gelesen 3 = laeufe 2 + smoke 1`, `smoke_gruende {provider:stub: 1}`, `quelle`, letzte Gleichung, `geprueft 4`, Smoke-Zeile
+nicht in `zeilen`), `test_the_report_card_reconciles_rows_and_runs` (Karte: Aufteilung, Gründe, Regel).
+
+**Einordnung nach `AGENTS.md` / `docs/SYSTEM_TAXONOMY.md`:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** —
+ausdrücklich **kein** Fortschritt der kognitiven Kernel-Fähigkeit (A). Geändert wurden nur `monitor_evidence.py`
+(Bericht/Cache-Meta), `dashboard.html` (Karte) und `tests_dashboard_render.py`; Kernel, Executor, Memory, Governance
+nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt; keine Signatur, kein zweiter Zeitanker; kein
+`belegt`/R1; Provider, R/W/X-Erteilung, Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster bleiben
+Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **47** im Artifact.
