@@ -3377,3 +3377,96 @@ Node-Harness und echte HTTP-Antworten; das Blättern *über* eine Änderung am l
 **Commit dieses Zyklus:** `e35ee51` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; gepusht als `e03a30e..e35ee51`. Der Hash-Nachtrag ist ein
 eigener, zweiter Commit. Listenrevision **42** steht im Artifact (6 neue datierte Fundstellen, 8 verworfene ohne Datum).
+
+### Zyklus 33 · 04.12.2026 · Der Bericht ist wiederholbar — gleicher Bestand, 304 statt identischer Antwort
+
+**Prüfung des Ist-Stands aus Zyklus 32 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits im Verlauf | `e35ee51` (Code) und `2e1803e` (Hash-Nachtrag) vorhanden, `HEAD = 2e1803e` |
+| Remote-Verweis | `git ls-remote --heads origin fix/kernel-rwx-contract-and-guardrail-recovery` → **`2e1803e80bde…`**, identisch mit `HEAD` — der Push aus Zyklus 32 ist da |
+| Kernel | lief **nicht** (`/healthz` → `000`); nur der fremde Prozess `8633` mit leerem `cwd` war sichtbar. Kein Defekt, sondern der Normalfall am Taktbeginn — der Kernel wird für die Messung gestartet (unten `PID 31480`) |
+
+Nichts musste repariert werden; der Stand aus Zyklus 32 stimmt.
+
+**Recherche (neu seit Liste Rev 42, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Software Patterns Lexicon, *Polling for completion in Java* — https://softwarepatternslexicon.com/java-systems-design/http-contracts-for-asynchronous-work/polling-status-and-completion | 23.11.2026 | letzte vollständige Darstellung **mit ihrem ETag** behalten, beim nächsten Poll `If-None-Match` senden; 304 hat keinen Body; „a 304 is evidence that the validator matched at the server's read" | Genau die Grenze, die Isaacs 304 auch hat — und sie muss im Feld stehen |
+| Software Patterns Lexicon, *Separate representation validation from observation age* — https://softwarepatternslexicon.com/js-systems-design/network-caching-and-freshness/freshness-and-http-validators | 23.11.2026 | 304 trägt cache-relevante Header (`Date`, `ETag`, `Cache-Control`), keinen Inhalt; `fetch(url, {cache: "no-cache"})` unterscheidet Wire-Status und Response-Status | Ein 304 muss seine Header mitbringen — Isaacs 304 trägt `ETag` + `Cache-Control` |
+| QwenLM/qwen-code, *2026-11-09 GitHub channel conditional requests* — https://github.com/QwenLM/qwen-code/blob/main/docs/design/2026-11-09-github-channel-conditional-requests.md | 09.11.2026 | 304 liefert **keine** `Link`-Header → `paginate` bricht nach Seite 1 ab und verliert 297 Seiten | Ein 304 hat keinen Body, also auch keinen Cursor — der Client darf ihn nicht erwarten |
+| provos/tasklease, *create.idempotency.md* — https://github.com/provos/tasklease/blob/main/docs/create-idempotency.md | 15.11.2026 („Implementation design") | optionaler `idempotency_key`, „the first accepted request wins", 7 Tage, Namespace je Identität | Wiederholung braucht eine benannte Identität der Anfrage — hier der Bestand-Tag |
+| Verlintas/VerlinPark, *ADR-0155: Durable run journal and crash resume* — https://github.com/Verlintas/VerlinPark/blob/main/docs/adr/0155-durable-run-journal.md | 11.11.2026 | ein Lauf hat einen **präzisen** Datensatz; Status `running, completed, failed, interrupted, resumed` | Ein Abschluss ist ein Zustand, kein Zeitpunkt — passt zu `ohne_behauptung` statt geratenem Urteil |
+| Relayer Docs, *HTTP Caching & ETag* — https://relayer.polidog.jp/en/docs/http-cache | 19.05.2026 | `etagWeak` (`W/"…"`) als eigener Schalter; bei Treffer 304 **ohne** Seite und ohne DB-Zugriff | Der weak-Tag ist die richtige Form, wenn die Antwort einen Zeitstempel trägt |
+
+Nicht aufgenommen (kein Datum in der Quelle belegbar): GitLab *Polling with ETag caching* · GitHub REST *Best practices*
+(API-Version statt Dokumentdatum) · fmidev/smartmet-server *HTTP-Client-Guide* · autumn-foundation *conditional-get* ·
+chanl-ai/ops-ai *durability-failure-and-audit* · stateracloud/koinon *ADR-0089* · constellation-works/orbit *audit-trail* ·
+durable-workflow *execution-guarantees* · elsa-foundation *job-workers* · realkarych/kora *run-list* · trigger.dev
+*Runs*/*Idempotency* · NetScaler *polling*. Inhaltlich nah, aber ohne belegbares Datum → nach der Regel aus Zyklus 31
+nicht eingetragen.
+
+**Der geschlossene Punkt: „Wiederholbarkeit des Berichts" (Rev 42, Punkt „Dauerbetrieb/Export wiederholen").**
+Die anderen offenen Punkte aus Rev 42 sind heute **nicht** schließbar: R/W/X-Erteilung und Provider sind
+Nutzerentscheidungen; „Bericht signieren" braucht Schlüssel **und** zweiten Zeitanker (beides Nutzerentscheidung);
+Alarm ab Schwelle braucht einen Zustellweg (Owner); Aufbewahrung je Klasse ist Policy; ein OWASP-`evidence/v0.1`-Export
+hätte eine externe Spec zur Grundlage, die ich nicht belegen kann; die historischen `running`-Läufe sind ausdrücklich
+nicht zu ändern; „Trace je Lauf", Gate-Zustand „held" und `record_*` sind kernel-/owner-blockiert. Punkt
+„Wiederholbarkeit" dagegen braucht nur den vorhandenen Handler und den vorhandenen Bestand.
+
+**Gebaut.** `monitor_evidence`: der `snapshot`-Block trägt jetzt `etag` (`W/"<snapshot.id>"`) und `wiederholung`
+(die Regel im Klartext, inklusive dessen, was ein 304 **nicht** belegt). `monitor_server`: `_etag_fuer` und
+`_etag_wert` (Weak-Comparison: `W/"x"`, `"x"`, `x`, Listen und `*`; alles, was keine 64-stellige Hex-Id ist, wird
+ignoriert — kein Vergleich ganzer Header-Zeichenketten), der Handler setzt `ETag` und `Cache-Control: no-store` und
+antwortet bei passendem `If-None-Match` mit **304 ohne Body**. Der Tag beschreibt den **Bestand**, nicht die Seite:
+`?limit=` und `?cursor=` ändern ihn nicht. `no-store` hält Browser davon ab, selbst bedingt anzufragen — das Dashboard
+bleibt bei einem normalen 200; die 304-Semantik ist ein Angebot an ausdrückliche Clients. Die Prüfstand-Karte zeigt
+den Tag und den Satz „der Tag gilt für den Bestand, nicht für die Seite" — sie behauptet **keinen** 304, den sie nicht
+selbst gesehen hat.
+
+**Echt gemessen am laufenden Kernel (PID 31480, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/report` | **200** · `ETag W/"336f17fcce1beaf6…"` · `Cache-Control no-store` · `snapshot.etag` identisch · `laeufe 35`, `db_zeilen 1105` |
+| derselbe Abruf mit `If-None-Match: W/"336f17fc…"` | **304**, **0 Body-Bytes**, derselbe `ETag`, `no-store` |
+| `?limit=5` mit demselben Tag | **304**, 0 Bytes (") der Tag gilt für den Bestand, nicht für die Seite") |
+| fremder Tag (`W/"000…"`) | **200** mit vollem Bericht |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db`+`audit.jsonl` ro) | `db 1105 · echt 35 · {nicht_belegbar 22, fraglich 5, ohne_behauptung 8} · 27 Widersprüche` und eigener **SHA-256 = `336f17fc…`** → **GLEICH** mit `ETag` **und** `snapshot.id`; Gleichungen `27 = 27` · `0 = 0` · **`35 = 35`**, `abgleich.geprueft 3` |
+| echter Lauf dazwischen | WS-Chat → `2bc1fbd0` `created → running → **failed**` (05:47:42/43, „Alle Provider fehlgeschlagen") |
+| alter Tag nach dem Lauf | **200** (kein 304) · neuer Tag `W/"d348c4f8…"` · `laeufe 36`, `db_zeilen 1106`, `ohne_behauptung 9` |
+| neuer Tag bedingt | **304**, 0 Bytes |
+| `?cursor=abc` | **400** (unverändert) |
+
+**Was sich gegenüber Zyklus 32 geändert hat — und warum.** Der Bestand ist von 32 auf **36** Läufe und von 1102 auf
+**1106** Zeilen gewachsen: der Boot legte **drei echte Goal-Läufe** an (32 → 35), der WS-Chat dieses Takts **einen**
+(`2bc1fbd0`, `failed`). Deshalb `ohne_behauptung 5 → 9`; `widerspruch_anzahl` bleibt **27** (die vier Läufe von vor der
+Zyklus-30-Korrektur bleiben `running`). `belegt` bleibt **0**, R1 bleibt **nicht** erreicht (kein Provider, keine
+`data/rwx_policies.json` → implicit-deny). Seitenprüfungen und Berichtsgleichungen unverändert (3 + 3); neu sind nur
+zwei Felder im `snapshot`-Block und zwei HTTP-Header.
+
+**Prüfungen.** Block A **455 OK** (290,7 s, +3 neue Tests), Block B **114 OK** (91,9 s) = **569**, kein Verlust
+(452/114 → 455/114). `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 211 899 Zeichen).
+`data/`-Basis `/tmp/data33_vor.json` **vor** dem Kernelstart (`48025b73…`, 33 Dateien) → nach dem Stopp `6724a832…`,
+nach Block A **und** B unverändert (Exit 0). Kernel-Schreibvorgänge separat, **15 Dateien**: `audit.jsonl`,
+`isaac.db` (+4 Läufe), `background_state.json`, `decay_state.json`, `empathie_modell.json`, `goal_digest_state.json`,
+`instincts.json`, `learning_events.jsonl`, `meaning.json`, `memory_usage.jsonl`, `neural_weights.json`,
+`owner_goals.json`, `self_model.json`, `task_tool_states.json`, `values.json`. Getrackter Baum (`796d17b5…`, 822
+Dateien, ebenfalls vor dem Kernelstart): `monitor_evidence.py`, `monitor_server.py`, `dashboard.html`,
+`tests_dashboard_render.py` — nach den Blöcken unverändert; `git status` zeigt genau diese vier plus die untracked
+`artifacts/`, `workspace/`.
+
+Neu: `test_the_report_is_repeatable_over_real_http` (Header + Bericht nennen denselben Tag, 304 mit 0 Bytes, Tag
+unabhängig von `limit`, fremder Tag → 200, neuer Lauf → neuer Tag und alter Tag trifft nicht mehr),
+`test_the_if_none_match_reader_accepts_weak_and_strong_forms` (weak/stark/Liste/`*`, ungültige Werte → `None`),
+`test_the_report_card_shows_the_repeatable_tag` (Zeile mit Tag und Regel; ohne `etag` keine Zeile).
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; die 304-Semantik **im Browser** (HTTP-Cache, `fetch`) ist nicht gemessen,
+nur serverseitig über echte Clients; Signatur des Berichts und zweiter Zeitanker; `belegt`/R1; Provider; R/W/X-Erteilung;
+zweites Backup-Medium; Keyset/Rotation; EU-AI-Act-Fenster.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
+`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **43** im Artifact.

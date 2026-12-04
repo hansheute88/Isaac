@@ -2320,6 +2320,52 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertNotIn("pruef-report-weiter", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_shows_the_repeatable_tag(self):
+        """Zyklus 33: die Karte nennt den Tag — und behauptet keinen 304, den sie nicht sah."""
+        basis = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+            "generiert_um": "2026-12-04 12:05:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 2 von 2 Zeilen)",
+            "bestand": {"laeufe": 2, "gelesen": 2, "db_zeilen": 2, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None,
+                        "bestand_von": "2026-12-01 10:00:00",
+                        "bestand_bis": "2026-12-01 12:00:00"},
+            "urteile": {"unbekannt": 0, "fraglich": 2, "nicht_belegbar": 0,
+                        "belegt": 0, "ohne_behauptung": 0},
+            "mit_behauptung": 2, "mit_regel": 2, "ohne_regel": 0,
+            "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+            "widerspruch_anzahl": 0, "widerspruch_bedeutung": "kein Abschlussstatus",
+            "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne Regel",
+                        "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+            "zeilen": [], "liste_obergrenze": 2, "liste_gekuerzt": False,
+            "gleichungen": [{"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                             "formel": "2 = 2", "ok": True}],
+            "abgleich": {"stimmig": True, "geprueft": 3},
+        }
+        mit_tag = dict(basis)
+        mit_tag["snapshot"] = {"id": "c" * 64, "bei_cursor": None, "gleich": None,
+                               "regel": "snapshot.id = SHA-256 …",
+                               "bedeutung": "Der Bestand … benannt, nicht eingefroren",
+                               "etag": 'W/"' + "c" * 64 + '"',
+                               "wiederholung": "Ein 304 belegt nur, dass der Tag beim Lesen passte"}
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": mit_tag})
+        self.assertIn("pruef-report-wiederholung", view)
+        self.assertIn("cccccccccccc", view)
+        self.assertIn("304", view)
+        self.assertIn("der Tag gilt für den Bestand, nicht für die Seite", view)
+        self.assertNotIn("undefined", view)
+
+        ohne = dict(basis)
+        ohne["snapshot"] = {"id": "d" * 64, "bei_cursor": None, "gleich": None,
+                            "regel": "snapshot.id = SHA-256 …",
+                            "bedeutung": "Der Bestand … benannt, nicht eingefroren"}
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": ohne})
+        self.assertNotIn("pruef-report-wiederholung", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_names_the_snapshot_and_a_changed_bestand(self):
         """Zyklus 32: die Karte sagt, welcher Bestand gerechnet wurde — und ob er sich änderte."""
         basis = {
@@ -3261,6 +3307,22 @@ class TestReportHTTP(unittest.TestCase):
                                     ("leer", "?cursor=")):
                     async with session.get(base + query) as res:
                         aus[name] = (res.status, await res.json())
+                # Zyklus 33: Wiederholbarkeit — derselbe Bestand → 304 ohne Body.
+                async with session.get(base) as res:
+                    aus["etag_vor"] = (res.status, res.headers.get("ETag"),
+                                       res.headers.get("Cache-Control"), await res.json())
+                tag = aus["etag_vor"][1]
+                async with session.get(base, headers={"If-None-Match": tag}) as res:
+                    aus["wiederholt"] = (res.status, res.headers.get("ETag"),
+                                         res.headers.get("Cache-Control"), await res.read())
+                async with session.get(base + "?limit=1",
+                                       headers={"If-None-Match": tag}) as res:
+                    aus["wiederholt_limit"] = (res.status, await res.read())
+                async with session.get(base, headers={"If-None-Match": 'W/"0000"'}) as res:
+                    aus["fremd"] = (res.status, await res.json())
+                async with session.get(base, headers={
+                        "If-None-Match": '"x", ' + tag[3:-1]}) as res:
+                    aus["liste"] = (res.status, await res.read())
                 token = (aus["klein"][1].get("seite") or {}).get("naechster_cursor")
                 if token:
                     async with session.get(base + f"?limit=1&cursor={token}") as res:
@@ -3275,9 +3337,59 @@ class TestReportHTTP(unittest.TestCase):
                     con.close()
                     async with session.get(base + f"?limit=1&cursor={token}") as res:
                         aus["drift"] = (res.status, await res.json())
+                # Nach dem neuen Lauf: neuer Bestand, also neuer Tag — der alte trifft nicht mehr.
+                async with session.get(base) as res:
+                    aus["etag_nach"] = (res.status, res.headers.get("ETag"), await res.json())
+                async with session.get(base, headers={"If-None-Match": tag}) as res:
+                    aus["alt_nach_drift"] = (res.status, await res.json())
         finally:
             await runner.cleanup()
         return aus
+
+    def test_the_report_is_repeatable_over_real_http(self):
+        """Zyklus 33: unveränderter Bestand → 304 ohne Body; geänderter → 200 + neuer Tag."""
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, tag, cache, body = aus["etag_vor"]
+        self.assertEqual(status, 200)
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(body["snapshot"]["etag"], tag, "Header und Bericht nennen denselben Tag")
+        self.assertEqual(cache, "no-store", "Browser fragen nicht selbst bedingt an")
+        self.assertIn("nicht, dass der Bestand unverändert bleibt", body["snapshot"]["wiederholung"])
+
+        status, tag2, cache2, roh = aus["wiederholt"]
+        self.assertEqual(status, 304)
+        self.assertEqual(roh, b"", "ein 304 hat keinen Body")
+        self.assertEqual(tag2, tag)
+        self.assertEqual(cache2, "no-store")
+
+        self.assertEqual(aus["wiederholt_limit"][0], 304,
+                         "der Tag gilt für den Bestand, nicht für die Seite")
+        self.assertEqual(aus["wiederholt_limit"][1], b"")
+        self.assertEqual(aus["liste"][0], 304, "Weak comparison: Id ohne W/ trifft ebenfalls")
+        status, fremd = aus["fremd"]
+        self.assertEqual(status, 200)
+        self.assertIn("zeilen", fremd)
+
+        status, tag_nach, nach = aus["etag_nach"]
+        self.assertEqual(status, 200)
+        self.assertNotEqual(tag_nach, tag, "ein neuer Lauf ergibt einen neuen Tag")
+        self.assertEqual(nach["bestand"]["laeufe"], 3)
+        self.assertEqual(aus["alt_nach_drift"][0], 200,
+                         "der alte Tag trifft den neuen Bestand nicht")
+        self.assertIn("zeilen", aus["alt_nach_drift"][1])
+
+    def test_the_if_none_match_reader_accepts_weak_and_strong_forms(self):
+        import monitor_server as ms
+        ident = "a" * 64
+        for header in (f'W/"{ident}"', f'"{ident}"', ident, f'"x", W/"{ident}"'):
+            self.assertEqual(ms._etag_wert(header), ident, header)
+        self.assertEqual(ms._etag_wert("*"), "*")
+        for header in ("", None, 'W/"zu-kurz"', '"b" * 64', "kein-tag"):
+            self.assertIsNone(ms._etag_wert(header), header)
+        self.assertEqual(ms._etag_fuer(ident), f'W/"{ident}"')
 
     def test_the_running_handler_answers_over_real_http(self):
         import asyncio

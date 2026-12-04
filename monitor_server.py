@@ -140,6 +140,39 @@ def _cursor_aus_query(request) -> str | None:
     return str(request.query.get("cursor") or "").strip()
 
 
+# ── Wiederholbarkeit des Berichts (Zyklus 33) ─────────────────
+# Der ETag ist **weak**: er benennt den Bestand (`snapshot.id`), nicht die Bytes der
+# Antwort — die Antwort trägt einen Zeitstempel und ist deshalb nie byte-gleich. Ein
+# `If-None-Match` mit diesem Tag bekommt bei unverändertem Bestand 304 **ohne Body**.
+# Der Tag ändert sich nicht mit `limit`/`cursor`: er beschreibt den Bestand, nicht die
+# Seite. `Cache-Control: no-store` hält Browser davon ab, selbst bedingt anzufragen —
+# die 304-Semantik ist ein Angebot an ausdrückliche Clients, kein Nebeneffekt.
+def _etag_fuer(snapshot_id_wert: str) -> str:
+    return f'W/"{snapshot_id_wert}"'
+
+
+def _etag_wert(header: str) -> str | None:
+    """Snapshot-Id aus `If-None-Match` lesen — Liste, mit/ohne `W/`, mit/ohne Quotes.
+
+    Weak comparison nach RFC 9110: `W/"x"` und `"x"` treffen dasselbe. Alles, was
+    keine 64-stellige Hex-Id ist, wird ignoriert (kein Raten, kein Vergleich von
+    ganzen Header-Zeichenketten).
+    """
+    for teil in str(header or "").split(","):
+        roh = teil.strip()
+        if not roh:
+            continue
+        if roh.startswith("W/"):
+            roh = roh[2:].strip()
+        if len(roh) >= 2 and roh[0] == '"' and roh[-1] == '"':
+            roh = roh[1:-1]
+        if roh == "*":
+            return "*"
+        if len(roh) == 64 and all(c in "0123456789abcdef" for c in roh):
+            return roh
+    return None
+
+
 async def evidence_report_handler(request):
     """Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Liste."""
     from aiohttp import web
@@ -154,7 +187,14 @@ async def evidence_report_handler(request):
             kwargs["limit"] = limit
         if cursor is not None:
             kwargs["after"] = cursor
-        return web.json_response(report(**kwargs))
+        daten = report(**kwargs)
+        snap = str((daten.get("snapshot") or {}).get("id") or "")
+        kopf = {"Cache-Control": "no-store"}
+        if snap:
+            kopf["ETag"] = _etag_fuer(snap)
+            if _etag_wert(request.headers.get("If-None-Match")) in (snap, "*"):
+                return web.Response(status=304, headers=kopf)
+        return web.json_response(daten, headers=kopf)
     except ValueError as e:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": str(e)}, status=400)

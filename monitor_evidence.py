@@ -1408,6 +1408,13 @@ SNAPSHOT_REGEL = (
     "verbunden. Die Id benennt den Bestand einer Antwort; sie friert nichts ein, "
     "sie macht Änderungen zwischen zwei Seiten sichtbar")
 
+SNAPSHOT_WIEDERHOLUNG = (
+    "Der Bericht ist wiederholbar: `etag` = W/\"<snapshot.id>\" benennt den Bestand, "
+    "nicht die Seite (er ändert sich nicht mit `limit` oder `cursor`). Ein Abruf mit "
+    "`If-None-Match: <etag>` bekommt bei unverändertem Bestand **304 ohne Body**, sonst "
+    "200 mit neuem Tag. Ein 304 belegt nur, dass der Tag beim Lesen passte — nicht, "
+    "dass der Bestand unverändert bleibt")
+
 
 def snapshot_id(urteile: list[dict]) -> str:
     """Stabile Id des Bestands, über den gerechnet wurde — nachrechenbar aus Rohdaten."""
@@ -1529,6 +1536,8 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "bedeutung": ("Der Bestand, über den diese Antwort gerechnet wurde — benannt, "
                       "nicht eingefroren: ändert er sich zwischen zwei Seiten, sagt "
                       "`gleich: false` das, statt es zu verschweigen"),
+        "etag": f'W/"{snap}"',
+        "wiederholung": SNAPSHOT_WIEDERHOLUNG,
     }
     seite = {
         "cursor_ist_position": True,
