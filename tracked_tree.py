@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Fingerabdruck des getrackten Baums außerhalb von `data/` (Zyklus 19).
+"""Fingerabdruck eines Baums — getrackter Baum (ohne `data/`) **oder** `data/`.
 
-Zweck: beweisen, dass ein Testlauf **keine getrackte Datei** verändert — nicht
-nur `data/` nicht. Die Dateiliste kommt aus `git ls-files`, nicht aus einer
-gepflegten Liste; damit ist eine neue Datei automatisch mit drin, und eine
-vergessene kann es nicht geben.
+Ein Werkzeug für beide Beweise (Zyklus 20; vorher `tracked_tree.py` und
+`scripts/data_fingerprint.py`):
 
-    python3 tracked_tree.py                     # JSON: Kopf, Status, Dateien
-    python3 tracked_tree.py --kurz              # nur der Baum-Hash
+* **getrackter Baum** (Default) — die Dateiliste kommt aus `git ls-files`, nicht
+  aus einer gepflegten Liste. Damit ist eine neue Datei automatisch mit drin,
+  und eine vergessene kann es nicht geben. `data/` ist ausgenommen, weil der
+  laufende Kernel dort schreibt; dafür gibt es den zweiten Modus.
+* **`data/`** (`--baum data`) — Pfade und Bytes des Laufzeitbestands. Nur bei
+  gestopptem Kernel aussagekräftig, sonst schreibt der Kernel selbst mit.
+
+Beide Modi liefern dieselbe Form (Kopf, `eintraege`, Baum-Hash) und werden von
+demselben `vergleiche()` geprüft — ein stiller Seiteneffekt ist damit ein
+benannter Befund, keine Vermutung.
+
+    python3 tracked_tree.py                            # getrackter Baum, JSON
+    python3 tracked_tree.py --kurz                     # nur der Baum-Hash
+    python3 tracked_tree.py --baum data --kurz         # data/ in einer Zeile
     python3 tracked_tree.py --basis /tmp/vor.json
-    python3 tracked_tree.py --vergleich /tmp/vor.json   # Exit 1 bei Befund
+    python3 tracked_tree.py --vergleich /tmp/vor.json  # Exit 1 bei Befund
 
-`--vergleich` nennt jede Abweichung einzeln (`geaendert`, `neu`, `entfernt`,
-`status`) — ein stiller Seiteneffekt ist damit nicht mehr möglich, sondern ein
-benannter Befund. Exit-Codes: 0 = kein Befund, 1 = Abweichung, 2 = Aufruf- oder
-git-Fehler.
+Exit-Codes: 0 = kein Befund, 1 = Abweichung, 2 = Aufruf- oder git-Fehler.
 """
 from __future__ import annotations
 
@@ -56,8 +63,15 @@ def status(wurzel: str | Path | None = None, unversioniert: bool = False) -> lis
     return [zeile for zeile in _git(*args, wurzel=basis).splitlines() if zeile.strip()]
 
 
+def _hash_eintraege(eintraege: list[dict]) -> str:
+    h = hashlib.sha256()
+    for eintrag in eintraege:
+        h.update(f"{eintrag['pfad']}\0{eintrag['bytes']}\0{eintrag['sha256']}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
 def fingerprint(wurzel: str | Path | None = None) -> dict:
-    """Pfade, Größen und SHA-256 aller getrackten Dateien außerhalb `data/`."""
+    """Getrackter Baum: Pfade, Größen und SHA-256 aller Dateien außerhalb `data/`."""
     basis = Path(wurzel or ROOT)
     eintraege: list[dict] = []
     for rel in getrackte_dateien(basis):
@@ -69,22 +83,49 @@ def fingerprint(wurzel: str | Path | None = None) -> dict:
             continue
         eintraege.append({"pfad": rel, "bytes": len(raw),
                           "sha256": hashlib.sha256(raw).hexdigest()})
-    h = hashlib.sha256()
-    for eintrag in eintraege:
-        h.update(f"{eintrag['pfad']}\0{eintrag['bytes']}\0{eintrag['sha256']}\n".encode("utf-8"))
-    return {"wurzel": str(basis), "dateien": len(eintraege),
-            "baum_sha256": h.hexdigest(), "status": status(basis),
+    return {"art": "getrackt", "wurzel": str(basis), "dateien": len(eintraege),
+            "baum_sha256": _hash_eintraege(eintraege), "status": status(basis),
             "eintraege": eintraege}
 
 
+def verzeichnis_fingerprint(ziel: str | Path) -> dict:
+    """Ein Verzeichnisbaum: alle Dateien mit Größe und SHA-256, sortiert nach Pfad."""
+    basis = Path(ziel)
+    eintraege: list[dict] = []
+    if basis.is_dir():
+        for pfad in sorted(basis.rglob("*")):
+            if not pfad.is_file() or pfad.is_symlink():
+                continue
+            try:
+                raw = pfad.read_bytes()
+            except OSError as exc:                 # nicht lesbar = Befund, nicht Lücke
+                eintraege.append({"pfad": str(pfad.relative_to(basis)),
+                                  "bytes": None, "sha256": None, "fehler": str(exc)})
+                continue
+            eintraege.append({"pfad": str(pfad.relative_to(basis)), "bytes": len(raw),
+                              "sha256": hashlib.sha256(raw).hexdigest()})
+    return {"art": "verzeichnis", "pfad": str(basis), "vorhanden": basis.is_dir(),
+            "dateien": len(eintraege), "baum_sha256": _hash_eintraege(eintraege),
+            "eintraege": eintraege}
+
+
+def data_fingerprint(wurzel: str | Path | None = None) -> dict:
+    """`data/` unter der Repo-Wurzel — der Laufzeitbestand, den Tests nicht anfassen."""
+    return verzeichnis_fingerprint(Path(wurzel or ROOT) / "data")
+
+
 def vergleiche(basis: dict, jetzt: dict) -> list[dict]:
-    """Benannte Abweichungen zwischen zwei Ständen — leer heißt: unverändert."""
+    """Benannte Abweichungen zwischen zwei Ständen — leer heißt: unverändert.
+
+    Gilt für beide Arten: beim getrackten Baum werden zusätzlich neue
+    `git status`-Zeilen gemeldet, die kein Dateiinhalt erklärt.
+    """
     alt = {e["pfad"]: e for e in basis.get("eintraege") or []}
     neu = {e["pfad"]: e for e in jetzt.get("eintraege") or []}
     befunde: list[dict] = []
     for pfad in sorted(set(neu) - set(alt)):
         befunde.append({"art": "neu", "pfad": pfad,
-                        "detail": "steht jetzt im getrackten Baum"})
+                        "detail": "steht jetzt im Baum"})
     for pfad in sorted(set(alt) - set(neu)):
         befunde.append({"art": "entfernt", "pfad": pfad, "detail": "fehlt jetzt"})
     for pfad in sorted(set(alt) & set(neu)):
@@ -103,17 +144,29 @@ def vergleiche(basis: dict, jetzt: dict) -> list[dict]:
     return befunde
 
 
+def _stand(ziel: str | None, wurzel: Path) -> dict:
+    """Default: getrackter Baum; `--baum` misst ein Verzeichnis (`data` = `<repo>/data`)."""
+    if not ziel:
+        return fingerprint(wurzel)
+    pfad = Path(ziel).expanduser()
+    if not pfad.is_absolute():
+        pfad = wurzel / pfad
+    return verzeichnis_fingerprint(pfad)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Fingerabdruck des getrackten Baums (ohne data/)")
+        description="Fingerabdruck des getrackten Baums (ohne data/) oder eines Verzeichnisses")
     parser.add_argument("--wurzel", default=str(ROOT), help="Repo-Wurzel (Default: hier)")
+    parser.add_argument("--baum", help="Verzeichnis statt getracktem Baum messen (z. B. data)")
     parser.add_argument("--kurz", action="store_true", help="nur der Baum-Hash")
     parser.add_argument("--basis", help="aktuellen Stand als JSON in diese Datei schreiben")
     parser.add_argument("--vergleich", help="diesen Basisstand gegen den jetzigen Stand prüfen")
     args = parser.parse_args(argv)
 
+    wurzel = Path(args.wurzel).expanduser()
     try:
-        jetzt = fingerprint(Path(args.wurzel).expanduser())
+        jetzt = _stand(args.baum, wurzel)
     except (RuntimeError, OSError) as exc:
         print(f"FEHLER  {exc}", file=sys.stderr)
         return 2
@@ -132,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         befunde = vergleiche(basis, jetzt)
         if not befunde:
-            print(f"OK  getrackter Baum unverändert: {jetzt['baum_sha256']}  "
+            was = "getrackter Baum" if jetzt.get("art") == "getrackt" else str(jetzt.get("pfad"))
+            print(f"OK  {was} unverändert: {jetzt['baum_sha256']}  "
                   f"({jetzt['dateien']} Dateien)")
             return 0
         print(f"ABWEICHUNG  {len(befunde)} Befund(e) gegen {args.vergleich}:")

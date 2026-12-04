@@ -26,8 +26,14 @@ class TestProveTheKernelPillars(unittest.TestCase):
         self.memory = get_memory()
         self.learning = get_learning_engine()
 
-    def test_benchmark_writes_only_its_temporary_snapshot(self):
-        """Zyklus 19: der Benchmark darf die eingecheckte Snapshot-Datei nicht anfassen."""
+    def test_pillar1_e2e_100_task_benchmark(self):
+        """Pillar 1: Standardized 100-Task E2E Benchmark Pipeline.
+
+        Zyklus 20: die Snapshot-Prüfung aus Zyklus 19 hängt an diesem einen Lauf,
+        statt den 100-Task-Lauf ein zweites Mal zu starten. Geprüft wird beides:
+        der Lauf ist grün **und** er hat die eingecheckte Snapshot-Datei nicht
+        angefasst.
+        """
         import tracked_tree
 
         eingecheckt = Path(tracked_tree.ROOT) / "evals" / "kernel_benchmark_snapshot.json"
@@ -40,19 +46,14 @@ class TestProveTheKernelPillars(unittest.TestCase):
                          "das Snapshot-Ziel liegt im Repo")
 
         res = run_kernel_benchmark()
-        self.assertTrue(Path(ziel).is_file(), "Snapshot wurde nicht am umgesetzten Ziel geschrieben")
-        nachher = hashlib.sha256(eingecheckt.read_bytes()).hexdigest()
-        self.assertEqual(vorher, nachher,
-                         "der Benchmark-Lauf hat die eingecheckte Snapshot-Datei verändert")
-        self.assertTrue(res["ok"])
-
-    def test_pillar1_e2e_100_task_benchmark(self):
-        """Pillar 1: Standardized 100-Task E2E Benchmark Pipeline."""
-        res = run_kernel_benchmark()
         self.assertTrue(res["ok"])
         self.assertEqual(res["passed"], 100)
         self.assertEqual(res["total"], 100)
         self.assertGreaterEqual(res["metrics"]["autonomy_without_loss_of_control"], 0.9)
+
+        self.assertTrue(Path(ziel).is_file(), "Snapshot wurde nicht am umgesetzten Ziel geschrieben")
+        self.assertEqual(hashlib.sha256(eingecheckt.read_bytes()).hexdigest(), vorher,
+                         "der Benchmark-Lauf hat die eingecheckte Snapshot-Datei verändert")
 
     def test_pillar2_task_graph_dag_integrity(self):
         """Pillar 2: Formal TaskGraph DAG model & cycle detection."""

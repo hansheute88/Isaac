@@ -1721,7 +1721,7 @@ class TestHerkunftChecks(unittest.TestCase):
 class TestDataIsolation(unittest.TestCase):
     """Zyklus 17: die Suite läuft nie gegen den echten Bestand unter `data/`.
 
-    Der Beweis läuft extern über `scripts/data_fingerprint.py` (vor/nach der
+    Der Beweis läuft extern über `tracked_tree.py --baum data` (vor/nach der
     Suite). Dieser Test hält den Zustand fest, auf dem er beruht: die Laufzeit
     schreibt in ein prozess-eigenes Temp-Verzeichnis, nicht ins Repo.
     """
@@ -1783,6 +1783,9 @@ class TestTrackedTreeOutsideData(unittest.TestCase):
     vor und nach beiden Blöcken). Hier steht, dass der Wächter selbst anschlägt:
     ein Testfall fasst eine getrackte Datei an — und genau diese Datei wird als
     Befund benannt, statt als stiller Seiteneffekt durchzugehen.
+
+    Zyklus 20: derselbe Wächter misst auch `data/` (`--baum data`); der separate
+    `scripts/data_fingerprint.py` ist in diesem Modul aufgegangen.
     """
 
     def _repo(self, ordner: Path) -> Path:
@@ -1830,6 +1833,27 @@ class TestTrackedTreeOutsideData(unittest.TestCase):
         arten = {b["art"]: b["pfad"] for b in befunde}
         self.assertEqual(arten.get("entfernt"), "beleg.md")
         self.assertEqual(arten.get("neu"), "neu.py")
+
+    def test_data_tree_is_measured_and_compared_by_the_same_tool(self):
+        """Zyklus 20: `data/` braucht kein zweites Werkzeug — ein Vergleich für beides."""
+        import tracked_tree
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lauf = Path(tmp) / "data"
+            lauf.mkdir()
+            (lauf / "isaac.db").write_text("zeile\n", encoding="utf-8")
+            vorher = tracked_tree.data_fingerprint(tmp)
+            self.assertEqual(vorher["art"], "verzeichnis")
+            self.assertEqual(vorher["dateien"], 1)
+            self.assertEqual(tracked_tree.vergleiche(
+                vorher, tracked_tree.data_fingerprint(tmp)), [],
+                "ein unberührtes data/ darf keinen Befund erzeugen")
+
+            (lauf / "isaac.db").write_text("zeile\nzeile\n", encoding="utf-8")
+            befunde = tracked_tree.vergleiche(vorher, tracked_tree.data_fingerprint(tmp))
+        self.assertEqual([(b["art"], b["pfad"]) for b in befunde],
+                         [("geaendert", "isaac.db")],
+                         "eine Änderung unter data/ muss benannt werden")
 
     def test_real_tree_comes_from_git_and_excludes_data(self):
         import tracked_tree

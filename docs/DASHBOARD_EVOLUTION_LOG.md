@@ -2414,3 +2414,77 @@ mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser.
 - Die Messung von `data/` gilt nur bei **gestopptem Kernel**; mit laufendem Server schreibt
   dieser selbst dorthin. Der getrackte Baum ist davon unberührt (auch mit laufendem Server
   identisch gemessen).
+
+## Zyklus 20 · 04.12.2026 · „Ein Werkzeug, ein Lauf“
+
+Zyklus 19 hat zwei Werkzeuge hinterlassen, die dasselbe tun: `tracked_tree.py` (getrackter
+Baum ohne `data/`) und `scripts/data_fingerprint.py` (nur `data/`). Beide rechnen Pfad + Größe
++ SHA-256 zu einem Baum-Hash, beide vergleichen zwei Stände — nur eben getrennt, mit zwei
+Kopien derselben Rechnung und zwei Aufrufen pro Messung. Dazu lief der 100-Task-Benchmark in
+Block B **zweimal** (einmal für den Beweis, einmal für die Snapshot-Prüfung).
+
+### Was jetzt anders ist
+
+| Vorher | Jetzt |
+|---|---|
+| `tracked_tree.py` **und** `scripts/data_fingerprint.py` | ein Modul `tracked_tree.py`: Default = getrackter Baum, `--baum data` = `data/` |
+| zwei Vergleichsfunktionen, zwei Ausgabeformen | ein `vergleiche()`, eine Form (`art`, `vorhanden`, `dateien`, `baum_sha256`, `eintraege`) |
+| `data_fingerprint.py` immer Exit 0, Vergleich per `diff` | `--basis` / `--vergleich` für beide Bäume, Exit 1 bei benanntem Befund |
+| Snapshot-Prüfung startete den 100-Task-Lauf ein zweites Mal | Prüfung hängt am bestehenden `test_pillar1_e2e_100_task_benchmark` — **ein** Lauf |
+
+Die Schnittstelle bleibt: `fingerprint()`, `getrackte_dateien()`, `status()`, `vergleiche()`
+heißen wie vorher, damit die Wächter aus Zyklus 19 unverändert gelten. Neu sind
+`verzeichnis_fingerprint()`, `data_fingerprint()` und die CLI-Option `--baum`. Beim getrackten
+Baum steht zusätzlich `art: "getrackt"` im Kopf; `--vergleich` sagt jetzt auch, *was* es
+verglichen hat („getrackter Baum“ bzw. den Pfad), statt nur „OK“.
+
+### Ein Lauf statt zwei
+
+`test_benchmark_writes_only_its_temporary_snapshot` (Zyklus 19) rief `run_kernel_benchmark()`
+ein zweites Mal auf, nur um die eingecheckte Snapshot-Datei zu prüfen. Diese Prüfung steht
+jetzt **vor und nach** dem einen Lauf in `test_pillar1_e2e_100_task_benchmark`: Snapshot-Hash
+vorher, Ziel außerhalb des Repos, ein Lauf, Ergebnis (100/100, Autonomie-Metrik), Zieldatei
+geschrieben, Hash unverändert. Der gelöschte Test hat damit keinen Beweis verloren — nur
+seinen zweiten Lauf.
+
+### Beweise (gemessen)
+
+| Prüfung | Ergebnis |
+|---|---|
+| getrackter Baum (822 Dateien, ohne `data/`) vor/nach beiden Blöcken | `c9e1d210…` → `c9e1d210…`, `--vergleich` Exit 0 |
+| `data/` (31 Dateien) vor/nach beiden Blöcken | `b591ff7d…` → `b591ff7d…`, `--baum data --vergleich` Exit 0 |
+| `git status --porcelain` vor/nach | identisch: die offenen Änderungen dieses Zyklus, kein Eintrag kam durch den Lauf dazu |
+| Block A | **383 Tests OK** in 105,5 s |
+| Block B | **110 Tests OK** in 73,6 s |
+| Summe | **493** Tests, kein Drop-out (vorher 382 + 111) |
+
+Die 822 statt 823 Dateien sind die gelöschte `scripts/data_fingerprint.py`; der eine Test
+weniger in Block B ist der zusammengelegte Benchmark-Test, der eine mehr in Block A ist der
+neue Beweis für den `data/`-Modus. Block B ist rund **49 s** kürzer (122,7 s → 73,6 s), weil
+der zweite 100-Task-Lauf entfällt.
+
+### Punktliste — Stand nach Zyklus 20
+
+Erledigt in diesem Zyklus:
+
+| Punkt | Beleg |
+|---|---|
+| P1e · ein Werkzeug für beide Bäume | `tracked_tree.py --baum data`; `test_data_tree_is_measured_and_compared_by_the_same_tool` |
+| P1f · kein doppelter Benchmark-Lauf | `test_pillar1_e2e_100_task_benchmark` prüft Lauf **und** Snapshot; Block B 110 Tests in 73,6 s |
+
+Weiter offen (unverändert):
+
+| Punkt | Grund |
+|---|---|
+| `data/` ist aufgebläht | echter Bestand, Aufräumen ist Besitzerentscheidung |
+| `server_abgleich` meldet 0 statt 5 | Fenstergröße ist eine Designentscheidung |
+| unversionierte Schreiber außerhalb `data/` | der getrackte Baum sieht nur getrackte Pfade; was ein Lauf nach `workspace/` schreibt, deckt der Vergleich nicht ab |
+
+### Grenzen
+
+- `--baum data` misst nur bei **gestopptem Kernel** aussagekräftig; mit laufendem Server
+  schreibt dieser selbst dorthin. Der getrackte Baum ist davon unberührt.
+- Die Messung belegt, dass **diese** Suite in beiden Blöcken nichts verändert hat — nicht,
+  dass jeder denkbare Lauf das täte. Bewacht wird die Mechanik, nicht die Zukunft.
+- Der gelöschte `scripts/data_fingerprint.py` wird in den Abschnitten zu Zyklus 17 historisch
+  weiter genannt; sein Verhalten lebt in `tracked_tree.py --baum data` weiter.
