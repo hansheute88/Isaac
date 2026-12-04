@@ -1091,6 +1091,7 @@ const STATE = {
   abdeckung: null,
   aufbewahrung: null,
   behauptung: null,
+  report: null,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -2936,6 +2937,62 @@ function behauptungBlock() {
     </div>`;
 }
 
+/* Belegbericht (Zyklus 29): dieselben Urteile, aber maschinenlesbar — mit
+   Schema-Kennung zuerst und einer ausdrücklichen unknown-Warteschlange. Die
+   Karte zeigt den Bericht, nicht eine zweite Rechnung: Zahlen und Gleichungen
+   kommen aus der Server-Antwort. */
+async function ladeReport() {
+  try {
+    const res = await fetch('/api/evidence/report', { cache: 'no-store' });
+    const body = await res.json();
+    STATE.report = (body && typeof body === 'object')
+      ? body
+      : { ok: false, fehler: 'Leere Antwort des Servers' };
+  } catch (e) {
+    STATE.report = { ok: false, fehler: (e && e.message) || 'Server nicht erreichbar' };
+  }
+  renderStage();
+}
+
+function reportBlock() {
+  const r = STATE.report;
+  if (!r) return '';
+  if (r.fehler) {
+    return `<div class="origin-card warn" id="pruef-report" role="alert" data-zustand="fehler">
+        <div class="origin-head"><span class="badge badge-rose">Bericht nicht lesbar</span>
+        <span class="origin-satz">${esc(r.fehler)}</span></div>
+      </div>`;
+  }
+  const u = (r.unknown && Array.isArray(r.unknown.laeufe)) ? r.unknown.laeufe : [];
+  const urt = r.urteile || {};
+  const unknownZeilen = u.map(e => `<tr>
+        <td>${esc(e.id)}</td>
+        <td>${esc(e.erstellt || '—')}</td>
+        <td>${esc(e.status === null || e.status === undefined ? 'null' : e.status)}</td>
+        <td class="why">${esc(e.behauptung_quelle || '—')}</td>
+        <td class="n">${esc(e.pruefungen)}</td>
+      </tr>`).join('');
+  const unknownAnzahl = (r.unknown && typeof r.unknown.anzahl === 'number') ? r.unknown.anzahl : 0;
+  return `<div class="origin-card${unknownAnzahl ? ' warn' : ''}" id="pruef-report" data-zustand="${unknownAnzahl ? 'warn' : 'ok'}"${unknownAnzahl ? ' role="alert"' : ''}>
+      <div class="origin-head">
+        <span class="badge badge-dim">${esc(r.schema || 'Schema fehlt')}</span>
+        <span class="badge ${unknownAnzahl ? 'badge-rose' : 'badge-emerald'}">${unknownAnzahl
+          ? esc(unknownAnzahl) + ' in der unknown-Warteschlange'
+          : 'keine unknown-Behauptung'}</span>
+        <span class="origin-satz">${esc(r.bestand && r.bestand.laeufe)} Läufe · Behauptungen ${esc(r.mit_behauptung)} · belegt ${esc(urt.belegt | 0)} · fraglich ${esc(urt.fraglich | 0)} · nicht belegbar ${esc(urt.nicht_belegbar | 0)} · unbekannt ${esc(urt.unbekannt | 0)} · ohne Behauptung ${esc(urt.ohne_behauptung | 0)}${r.quote_belegt === null || r.quote_belegt === undefined ? '' : ' · Quote ' + Math.round(r.quote_belegt * 100) + ' % (' + esc(r.quote_nenner || '') + ')'}</span>
+      </div>
+      ${u.length
+        ? `<table class="pruef-checks"><thead><tr><th>Unbekannt</th><th>Zeit</th><th>Status</th><th>Behauptung aus</th><th class="n">Prüf.</th></tr></thead><tbody>${unknownZeilen}</tbody></table>`
+        : `<div class="why" style="margin-top:6px;">Kein Lauf mit einem Status außerhalb der bekannten Menge — die Warteschlange ist leer, weil keine Behauptung ohne Regel vorliegt (nicht, weil sie nicht geprüft würde).</div>`}
+      ${r.unknown && r.unknown.liste_gekuerzt ? `<div class="origin-pfad">unknown-Liste auf ${esc(r.unknown.liste_obergrenze)} Einträge begrenzt — die Anzahl oben ist vollständig.</div>` : ''}
+      ${r.abgleich ? `<div class="origin-pfad" id="pruef-report-abgleich" ${r.abgleich.stimmig ? '' : 'style="font-weight:600;"'}>Gleichungen ${r.abgleich.stimmig ? '✓' : 'stimmen nicht ✗'}: ${(r.gleichungen || []).map(g => `${esc(g.formel)} ${g.ok ? '✓' : '✗'}`).join(' · ')} — ${esc(r.abgleich.geprueft)} aus den Zahlen des Berichts nachgerechnet.${r.abgleich.stimmig ? '' : ' Nicht stimmig: ' + (r.gleichungen || []).filter(g => !g.ok).map(g => esc(g.name)).join(', ')}</div>` : ''}
+      <div class="origin-pfad">Widersprüche: ${esc(r.widerspruch_anzahl || 0)} — ${esc(r.widerspruch_bedeutung || '')}.</div>
+      <div class="origin-pfad">${r.liste_gekuerzt ? `Liste auf ${esc(r.liste_obergrenze)} Läufe begrenzt (die Zahlen oben sind vollständig). ` : ''}Bestand: ${esc(r.bestand && r.bestand.gelesen)} gelesen, ${esc(r.bestand && r.bestand.db_zeilen)} in der Datenbank${r.bestand && r.bestand.gekuerzt ? ' — <strong>GEKÜRZT</strong>' : ', nicht gekürzt'} · erzeugt ${esc(r.generiert_um || '—')}</div>
+      <div class="origin-pfad">${esc(r.schema_regel || '')}</div>
+      <div class="origin-pfad">Quelle: ${esc(r.quelle || '—')}</div>
+    </div>`;
+}
+
 async function ladeAbdeckung() {
   const sel = document.getElementById('pruef-beleg');
   const p = STATE.pruefung;
@@ -3015,6 +3072,8 @@ function pruefstandPanel() {
            title="Vergleicht den Beleg mit allen Läufen mit Gate-Event im Bestand">Abdeckung prüfen</button>
          <button type="button" class="btn btn-sm" onclick="ladeBehauptung()"
            title="Prüft für jeden Lauf, ob sein Abschluss durch eine Gate-Entscheidung gedeckt ist">Behauptungen prüfen</button>
+         <button type="button" class="btn btn-sm" onclick="ladeReport()"
+           title="Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Warteschlange">Bericht laden</button>
          <button type="button" class="btn btn-sm" onclick="ladeAufbewahrung()"
            title="Zeigt, welche Belege älter als das Aufbewahrungsfenster sind">Aufbewahrung prüfen</button>
        </div>`
@@ -3063,6 +3122,7 @@ function pruefstandPanel() {
         ${abdeckungBlock()}
         ${aufbewahrungBlock()}
         ${behauptungBlock()}
+        ${reportBlock()}
       </section>`;
 }
 

@@ -29,7 +29,7 @@ from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
     persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
-    beleg_abdeckung, aufbewahrung, behauptung,
+    beleg_abdeckung, aufbewahrung, behauptung, report, REPORT_SCHEMA,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -94,6 +94,53 @@ def _request_json(request):
         except Exception:
             return {}
     return _inner()
+
+
+# ── Belegbericht (Zyklus 29) ──────────────────────────────────────────────────
+# Die zwei Handler stehen auf Modulebene statt als Closure im App-Builder: so
+# laufen sie im Betrieb **und** in einem Test über echtes HTTP, ohne dass ein
+# zweiter Prüfpfad entsteht. Rein lesend, kein Schreiben.
+def _limit_aus_query(request) -> int | None:
+    """`limit` lesen — leer heißt Vorgabe, ungültig ist ein Fehler (kein Raten)."""
+    roh = str(request.query.get("limit") or "").strip()
+    if not roh:
+        return None
+    try:
+        return int(roh)
+    except ValueError:
+        raise ValueError(f"limit muss eine Zahl sein: {roh}")
+
+
+async def evidence_behauptung_handler(request):
+    """Was ein Abschluss wert ist — je Lauf gegen seine Gate-Entscheidungen."""
+    from aiohttp import web
+    try:
+        limit = _limit_aus_query(request)
+    except ValueError as e:
+        return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+    try:
+        return web.json_response(behauptung(limit=limit) if limit is not None
+                                 else behauptung())
+    except ValueError as e:
+        return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+    except Exception as e:                # nie ein erfundenes Urteil
+        return web.json_response({"ok": False, "fehler": str(e)}, status=500)
+
+
+async def evidence_report_handler(request):
+    """Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Liste."""
+    from aiohttp import web
+    try:
+        limit = _limit_aus_query(request)
+    except ValueError as e:
+        return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+    try:
+        return web.json_response(report(limit=limit) if limit is not None else report())
+    except ValueError as e:
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": str(e)}, status=400)
+    except Exception as e:                # nie ein erfundener Bericht
+        return web.json_response({"ok": False, "fehler": str(e)}, status=500)
 
 
 def _public_ws_host(request, mon):
@@ -1271,29 +1318,9 @@ class DashboardHTTPServer:
                 except Exception as e:            # nie eine erfundene Zahl
                     return web.json_response({"ok": False, "fehler": str(e)}, status=500)
 
-            async def evidence_behauptung(request):
-                """Was ein `done` wert ist — je Lauf gegen seine Gate-Entscheidungen.
-
-                Rein lesend. Die Urteile folgen den Regeln R1–R5, die als
-                `regeln_sind_setzung` mitgeliefert werden — sie sind eine Setzung
-                dieses Repos, keine Messung. Ungültige Listenlänge → 400.
-                """
-                roh = str(request.query.get("limit") or "").strip()
-                try:
-                    limit = int(roh) if roh else None
-                except ValueError:
-                    return web.json_response(
-                        {"ok": False, "fehler": f"limit muss eine Zahl sein: {roh}"}, status=400)
-                try:
-                    return web.json_response(
-                        behauptung(limit=limit) if limit is not None else behauptung())
-                except ValueError as e:
-                    return web.json_response({"ok": False, "fehler": str(e)}, status=400)
-                except Exception as e:            # nie ein erfundenes Urteil
-                    return web.json_response({"ok": False, "fehler": str(e)}, status=500)
-
             app.router.add_get("/api/evidence/aufbewahrung", evidence_aufbewahrung)
-            app.router.add_get("/api/evidence/behauptung", evidence_behauptung)
+            app.router.add_get("/api/evidence/behauptung", evidence_behauptung_handler)
+            app.router.add_get("/api/evidence/report", evidence_report_handler)
             app.router.add_get("/api/evidence/abdeckung", evidence_abdeckung)
             app.router.add_post("/api/evidence/pruefen", evidence_pruefen)
             app.router.add_post("/api/evidence/export", export_evidence)

@@ -349,6 +349,8 @@ if (payload.pruefstand) {
   api.STATE.aufbewahrung = payload.pruefstand.aufbewahrung || null;
   // Zyklus 28: Behauptung je Lauf gegen Beleg.
   api.STATE.behauptung = payload.pruefstand.behauptung || null;
+  // Zyklus 29: maschinenlesbarer Belegbericht mit unknown-Liste.
+  api.STATE.report = payload.pruefstand.report || null;
   api.STATE.nav = 'evidence';
   try {
     api.renderStage();
@@ -2241,6 +2243,79 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("zwischen 1 und 500", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_shows_schema_and_unknown_queue(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 09:12:00",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 12:00:00"},
+                "urteile": {"unbekannt": 1, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 1, "ohne_behauptung": 0},
+                "mit_behauptung": 2, "mit_regel": 2, "ohne_regel": 1,
+                "quote_belegt": 0.5, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 0,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                         "abschließender Status in audit.jsonl",
+                "unknown": {"anzahl": 1,
+                            "bedeutung": "Behauptung ohne deckende Regel",
+                            "laeufe": [{"id": "fremd-1", "erstellt": "2026-12-01T12:00:00",
+                                        "status": "partial",
+                                        "behauptung_quelle": "audit: partial (Status ohne Regel)",
+                                        "urteil": "unbekannt", "regel": None,
+                                        "pruefungen": 1}],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "zeilen": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [
+                    {"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                     "formel": "2 = 2", "ok": True},
+                    {"name": "unknown_anzahl = Zeilen ohne Regel",
+                     "formel": "1 = 1", "ok": True},
+                    {"name": "belegt + fraglich + nicht_belegbar + unbekannt + ohne "
+                             "Behauptung = Läufe", "formel": "3 = 3", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 3},
+            }})
+        self.assertIn("pruef-report", view)
+        self.assertIn("isaac-evidence-report/1", view)
+        self.assertIn("1 in der unknown-Warteschlange", view)
+        self.assertIn("fremd-1", view)
+        self.assertIn("partial", view)
+        self.assertIn("Gleichungen ✓", view)
+        self.assertIn("3 aus den Zahlen des Berichts nachgerechnet", view)
+        self.assertIn("Quote 50 %", view)
+        self.assertNotIn("undefined", view)
+
+    def test_an_empty_unknown_queue_says_why_it_is_empty(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 09:12:00",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 20 von 1090 Zeilen)",
+                "bestand": {"laeufe": 20, "gelesen": 1090, "db_zeilen": 1090,
+                            "cap": 50000, "gekuerzt": False, "hinweis": None},
+                "urteile": {"unbekannt": 0, "fraglich": 5, "nicht_belegbar": 15,
+                            "belegt": 0, "ohne_behauptung": 0},
+                "mit_behauptung": 20, "mit_regel": 20, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 0, "widerspruch_bedeutung": "…",
+                "unknown": {"anzahl": 0, "bedeutung": "…", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "zeilen": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "20 = 20", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 3},
+            }})
+        self.assertIn("keine unknown-Behauptung", view)
+        self.assertIn("nicht, weil sie nicht geprüft würde", view)
+        self.assertIn("1090", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_counting_works_is_shown_in_the_card(self):
         base = {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
                            "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
@@ -2402,11 +2477,13 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn('"/api/evidence/paare"', quelle)
         self.assertIn('"/api/evidence/abdeckung"', quelle)
         self.assertIn('"/api/evidence/behauptung"', quelle)
+        self.assertIn('"/api/evidence/report"', quelle)
         html = _html()
         self.assertIn("/api/evidence/pruefen", html)
         self.assertIn("/api/evidence/paare", html)
         self.assertIn("/api/evidence/abdeckung", html)
         self.assertIn("/api/evidence/behauptung", html)
+        self.assertIn("/api/evidence/report", html)
 
 
 class TestBelegAbdeckung(unittest.TestCase):
@@ -2450,7 +2527,7 @@ class TestBelegAbdeckung(unittest.TestCase):
                 os.environ[key] = value
 
     def _bestand(self, eintraege: list[tuple[str, str]], ohne_gate=(), erlaubt=(),
-                 offen=(), fehlgeschlagen=()) -> None:
+                 offen=(), fehlgeschlagen=(), unbekannt=()) -> None:
         """Schreibt task_results + audit.jsonl neu: je Zeile (id, ts) mit Gate-Event.
 
         `ohne_gate` nennt IDs, die **kein** Gate-Event bekommen — die Blindstelle
@@ -2472,8 +2549,9 @@ class TestBelegAbdeckung(unittest.TestCase):
             con.close()
         zeilen = []
         for tid, ts in eintraege:
-            status = "failed" if tid in fehlgeschlagen else (
-                "running" if tid in offen else "done")
+            status = ("partial" if tid in unbekannt else
+                      "failed" if tid in fehlgeschlagen else
+                      "running" if tid in offen else "done")
             zeilen.append({"typ": "task", "task_id": tid, "status": status, "ts": ts})
             if tid in ohne_gate or tid in offen:
                 continue
@@ -2692,6 +2770,73 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIn("Obergrenze 2", res["hinweis"])
         self.assertIn("GEKÜRZT", res["quelle"])
 
+    def test_the_report_carries_schema_verdicts_and_an_unknown_queue(self):
+        """Zyklus 29: maschinenlesbar — je Lauf Behauptung, Urteil, Regel, Quelle."""
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00"),
+                       (self.ids[1], "2026-12-01T11:00:00"),
+                       ("fremd-1", "2026-12-01T12:00:00")],
+                      erlaubt=(self.ids[0],), unbekannt=("fremd-1",))
+        res = self.me.report()
+        self.assertEqual(res["schema"], "isaac-evidence-report/1")
+        self.assertEqual(res["version"], 1)
+        self.assertTrue(res["regeln_sind_setzung"])
+        self.assertIn("zuerst", res["schema_regel"])
+        self.assertEqual(res["bestand"]["laeufe"], 3)
+        self.assertEqual(res["bestand"]["gelesen"], 3)
+        self.assertEqual(res["bestand"]["db_zeilen"], 3)
+        self.assertFalse(res["bestand"]["gekuerzt"])
+        self.assertEqual(res["urteile"]["belegt"], 1)
+        self.assertEqual(res["urteile"]["fraglich"], 1)
+        self.assertEqual(res["urteile"]["unbekannt"], 1)
+        self.assertEqual(res["urteile"]["ohne_behauptung"], 0)
+        self.assertEqual(res["mit_behauptung"], 2)
+        self.assertEqual(res["quote_belegt"], 0.5)
+        self.assertEqual(res["unknown"]["anzahl"], 1)
+        self.assertEqual(res["unknown"]["laeufe"][0]["id"], "fremd-1")
+        self.assertEqual(res["unknown"]["laeufe"][0]["status"], "partial")
+        self.assertIsNone(res["unknown"]["laeufe"][0]["regel"])
+        self.assertFalse(res["unknown"]["liste_gekuerzt"])
+        self.assertTrue(res["abgleich"]["stimmig"])
+        self.assertEqual(res["abgleich"]["geprueft"], 3)
+        for g in res["gleichungen"]:
+            self.assertTrue(g["ok"], g["name"])
+            self.assertIn("nenner", g)
+            self.assertIn("zeitraum", g)
+        zeile = {z["id"]: z for z in res["zeilen"]}
+        self.assertEqual(zeile[self.ids[0]]["urteil"], "belegt")
+        self.assertEqual(zeile[self.ids[0]]["regel"], "R1")
+        self.assertEqual(zeile[self.ids[0]]["quelle"], "task_results+audit.jsonl")
+        self.assertEqual(zeile[self.ids[0]]["trace_quelle"], "audit.jsonl")
+        self.assertIs(zeile[self.ids[0]]["behauptung"], True)
+        self.assertIsNone(zeile["fremd-1"]["behauptung"], "null, nicht false")
+        self.assertIsNone(zeile["fremd-1"]["regel"])
+        self.assertIn("Status ohne Regel", zeile["fremd-1"]["behauptung_quelle"])
+        self.assertEqual(res["zeilen"][0]["id"], "fremd-1", "unknown steht oben")
+
+    def test_a_cut_report_names_the_complete_numbers(self):
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00")
+                       for i, tid in enumerate(self.ids)])
+        res = self.me.report(limit=1)
+        self.assertTrue(res["liste_gekuerzt"])
+        self.assertEqual(res["liste_obergrenze"], 1)
+        self.assertEqual(len(res["zeilen"]), 1)
+        self.assertEqual(res["bestand"]["laeufe"], len(self.ids))
+        self.assertEqual(res["unknown"]["anzahl"], 0)
+        self.assertTrue(res["abgleich"]["stimmig"])
+        for bad in (0, 501):
+            with self.assertRaises(ValueError):
+                self.me.report(limit=bad)
+
+    def test_a_report_without_claims_has_no_quote(self):
+        """Kein Nenner → keine Quote; die Gleichungen bleiben stimmig."""
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")],
+                      fehlgeschlagen=(self.ids[0],))
+        res = self.me.report()
+        self.assertEqual(res["mit_behauptung"], 0)
+        self.assertIsNone(res["quote_belegt"])
+        self.assertEqual(res["quote_nenner"], "Läufe mit Behauptung — nicht alle Läufe")
+        self.assertTrue(res["abgleich"]["stimmig"])
+
     def test_the_counting_works_reconciles_the_tiles(self):
         """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""
         self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
@@ -2793,3 +2938,128 @@ class TestBelegAbdeckung(unittest.TestCase):
     def test_a_bad_name_is_refused(self):
         with self.assertRaises(ValueError):
             self.me.beleg_abdeckung("../../etc/passwd")
+
+
+class TestReportHTTP(unittest.TestCase):
+    """Zyklus 29: der Bericht über **echtes** HTTP — derselbe Handler wie im Betrieb.
+
+    Der Server läuft auf 127.0.0.1 mit Port 0 (vom Betriebssystem vergeben), die
+    Anfragen gehen über eine echte TCP-Verbindung. Kein Test-Doppel: benutzt wird
+    `monitor_server.evidence_report_handler`, also genau die Funktion, die der
+    laufende Kernel als `/api/evidence/report` registriert.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="report29_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _bestand(self):
+        """Zwei Läufe: einer belegt (`done` + erlaubte Entscheidung), einer fremd
+        (`partial` — ein Status, den dieses Repo nicht deutet)."""
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("lauf-gut", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("lauf-fremd", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "lauf-gut", "status": "done",
+             "ts": "2026-12-01T10:00:00"},
+            {"typ": "capability", "task_id": "lauf-gut", "allowed": True,
+             "resource": "tool:x", "policy_source": "declared", "reason": "test",
+             "ts": "2026-12-01T10:00:01"},
+            {"typ": "task", "task_id": "lauf-fremd", "status": "partial",
+             "ts": "2026-12-01T12:00:00"},
+            {"typ": "capability", "task_id": "lauf-fremd", "allowed": False,
+             "resource": "tool:y", "policy_source": "implicit-deny", "reason": "test",
+             "ts": "2026-12-01T12:00:01"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    async def _probe(self) -> dict:
+        from aiohttp import ClientSession, web
+        import monitor_server as ms
+        app = web.Application()
+        app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        base = f"http://127.0.0.1:{port}/api/evidence/report"
+        aus: dict = {}
+        try:
+            async with ClientSession() as session:
+                for name, query in (("voll", ""), ("klein", "?limit=1"),
+                                    ("null", "?limit=0"), ("abc", "?limit=abc"),
+                                    ("gross", "?limit=1000")):
+                    async with session.get(base + query) as res:
+                        aus[name] = (res.status, await res.json())
+        finally:
+            await runner.cleanup()
+        return aus
+
+    def test_the_running_handler_answers_over_real_http(self):
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, body = aus["voll"]
+        self.assertEqual(status, 200)
+        self.assertEqual(body["schema"], "isaac-evidence-report/1")
+        self.assertEqual(body["version"], 1)
+        self.assertTrue(body["regeln_sind_setzung"])
+        self.assertEqual(body["bestand"]["laeufe"], 2)
+        self.assertEqual(body["bestand"]["gelesen"], 2)
+        self.assertEqual(body["bestand"]["db_zeilen"], 2)
+        self.assertFalse(body["bestand"]["gekuerzt"])
+        self.assertEqual(body["urteile"]["belegt"], 1)
+        self.assertEqual(body["urteile"]["unbekannt"], 1)
+        self.assertEqual(body["mit_behauptung"], 1)
+        self.assertEqual(body["quote_belegt"], 1.0)
+        self.assertEqual(body["unknown"]["anzahl"], 1)
+        self.assertEqual(body["unknown"]["laeufe"][0]["id"], "lauf-fremd")
+        self.assertEqual(body["unknown"]["laeufe"][0]["status"], "partial")
+        self.assertIsNone(body["unknown"]["laeufe"][0]["regel"])
+        self.assertIsNone(body["unknown"]["laeufe"][0]["behauptung"])
+        self.assertEqual(body["abgleich"]["stimmig"], True)
+        self.assertEqual(body["abgleich"]["geprueft"], 3)
+        for gleichung in body["gleichungen"]:
+            self.assertTrue(gleichung["ok"], gleichung["name"])
+        self.assertEqual(len(body["zeilen"]), 2)
+        self.assertEqual(body["zeilen"][0]["id"], "lauf-fremd")
+        gut = [z for z in body["zeilen"] if z["id"] == "lauf-gut"][0]
+        self.assertEqual(gut["urteil"], "belegt")
+        self.assertEqual(gut["regel"], "R1")
+        self.assertEqual(gut["behauptung"], True)
+        self.assertEqual(gut["behauptung_quelle"], "audit: done")
+        self.assertEqual(gut["quelle"], "task_results+audit.jsonl")
+        self.assertEqual((gut["erlaubt"], gut["pruefungen"]), (1, 1))
+
+        status, klein = aus["klein"]
+        self.assertEqual(status, 200)
+        self.assertTrue(klein["liste_gekuerzt"])
+        self.assertEqual(len(klein["zeilen"]), 1)
+        self.assertEqual(klein["bestand"]["laeufe"], 2)
+        self.assertEqual(klein["unknown"]["anzahl"], 1)
+
+        for name in ("null", "abc", "gross"):
+            status, body = aus[name]
+            self.assertEqual(status, 400, name)
+            self.assertFalse(body["ok"], name)
+            self.assertIn("fehler", body)

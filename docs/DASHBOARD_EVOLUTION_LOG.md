@@ -3040,3 +3040,68 @@ erledigt zu führen. Die Regeln R1–R4 sind eine Setzung dieses Repos, keine Me
 `widerspruch` behauptet keinen Betrug, sondern nur, dass zwei gespeicherte Aussagen nicht
 zusammenpassen. Der Status je Lauf (`running` trotz Ergebniszeile) ist Kernel-/Owner-Thema
 (Trace je Lauf, Abschlussstatus persistieren) und wurde **nicht** angefasst.
+
+### Zyklus 29 · 04.12.2026 · Ein Bericht, den ein anderes Programm lesen kann
+
+**Recherche (neu seit Liste Rev 38; Datum = Veröffentlichung im Index, „kein Datum im Index“ heißt genau das)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| eunomia AgentSight, *Report export snapshot schema* — https://eunomia.dev/agentsight/snapshot-schema/ | 05.08.2026 | `schema_version` steht **vor** allem anderen, Leser lehnen unbekannte Versionen ab und ignorieren unbekannte Felder; nullable Felder werden als `null` **ausgegeben**, Arrays als leere Arrays; `generated_at` in RFC 3339 | Schema-Kennung zuerst — direkt übernommen |
+| ss-global-group, *Agent Decision Trace Schema* — https://ss-global-group.com/materials/agent-decision-trace-schema/ | 30.10.2026 | „A null value means UNKNOWN for the nullable fields. The literal value ’unknown’ serves that purpose in status fields. A populated field remains a claim until its referenced evidence is checked.“ | `behauptung: null` statt `false`; „Behauptung“ bleibt zitiert |
+| microsoft/waza, *EVIDENCE-STATES.md* — https://github.com/microsoft/waza/blob/main/docs/EVIDENCE-STATES.md | **kein Datum im Index** | Zustände `present` / `unavailable` / `incomplete` / `redacted` / `conflicting`; „A passing grader verdict is independent of evidence completeness“ | `nicht_belegbar` ≠ „schlecht“, `conflicting` = Widerspruch |
+| sciagent-ai/sciagent-cli, *provenance_log_schema.md* — https://github.com/sciagent-ai/sciagent-cli/blob/main/docs/provenance_log_schema.md | **kein Datum im Index** | JSONL je Session: `claim`-Objekt, `verdict` ∈ `verified`/`refuted`/`insufficient`/`warning`, `evidence` | `insufficient` ist die Vorlage für `nicht_belegbar` |
+| arXiv 2608.18398, *LEDGER: Claim-to-Evidence Trace Graphs* — https://arxiv.org/html/2608.18398 | 19.08.2026 | Claims werden mit `support`-Kanten an Aktionen, Artefakte und Checks gebunden; „visibility alone still leaves reviewers to reconstruct“ | je Lauf Behauptung **und** Regel/Quelle, nicht nur Ereignisse |
+| wasmagent, *AEP Schema Contract* — https://wasmagent.github.io/wasmagent-js/aep-contract | **kein Datum im Index** | Notengrade mit `unknown` als eigener Wert; „floor … MUST NOT round up“ | nicht aufrunden: `belegt` nur mit erlaubter Entscheidung |
+| shakacode/agent-workflows, *execution-provenance-schema* — https://github.com/shakacode/agent-workflows/blob/main/docs/execution-provenance-schema.md | **kein Datum im Index** | schmaler Receipt mit `schema: execution-provenance-v0`, fehlende Werte als `UNKNOWN` statt geschätzt | Version im Namen, nichts auffüllen |
+| fireflyframework/firefly-forge, *run-evidence.md* — https://github.com/fireflyframework/firefly-forge/blob/main/docs/run-evidence.md | **kein Datum im Index** | „Unknown fields, invalid types … return a fixed invalid_query tool result … must not be treated as an empty page.“ | `limit=abc` ist ein Fehler, keine leere Liste |
+| Agent Evidence (limecloud), *Specification* — https://limecloud.github.io/agentevidence/en/specification | **kein Datum im Index** | Evidence-Pack mit `claims`, `sources`, `support_edges`, `verification_results`, `completeness` | Bericht trägt Urteile **und** Abdeckung |
+| GitHub Agentic Workflows, *ledger replay* — https://github.github.io/gh-aw/reference/ledger-replay/ | **kein Datum im Index** | „Notes are reusable hints, not authoritative facts“; jede Stimme ist ein unveränderlicher Datensatz | Urteile sind Aussagen über Daten, kein Ersatz für sie |
+
+**Gebaut: `GET /api/evidence/report` — ein Bericht mit Schema-Kennung und unknown-Warteschlange.**
+
+- **Schema zuerst, ablehnbar:** `schema: "isaac-evidence-report/1"`, `version: 1`, dazu `schema_regel` („Leser prüfen `schema`/`version` zuerst und lehnen unbekannte Versionen ab; unbekannte Felder ignorieren sie“).
+- **Je Lauf** (`zeilen[]`): `id`, `erstellt`, `status`, `behauptung` (`true`/`false`/`null`), `behauptung_quelle`, `urteil`, `regel`, `erlaubt`/`pruefungen`/`verweigert`, `widerspruch`, `quelle` (Datensatz) und `trace_quelle` (`audit.jsonl` oder `null`). Kein Feld wird erfunden: was nicht gespeichert ist, steht als `null`.
+- **Ausdrückliche unknown-Warteschlange** (`unknown`): `anzahl`, `bedeutung`, `laeufe[]` mit `id`, `status`, `behauptung` (`null`), `regel` (`null`), `behauptung_quelle`. Ein gespeicherter Status, den dieses Repo nicht deutet (Vokabular: `created`/`running`/`tool_result`/`done` plus die Abschlussmenge), erzeugt **kein** Urteil, sondern einen Eintrag hier — samt eigenem Satz und ohne Obergrenze in der Zahl.
+- **Drei selbst nachgerechnete Gleichungen** mit `stimmig`-Flag: `belegt + fraglich + nicht_belegbar = mit Behauptung`, `unknown_anzahl = Zeilen ohne Regel`, `belegt + fraglich + nicht_belegbar + unbekannt + ohne Behauptung = Läufe`. Jede nennt Nenner und Zeitraum.
+- **Vollständigkeit:** `bestand {laeufe, gelesen, db_zeilen, cap, gekuerzt, hinweis, bestand_von, bestand_bis}`, Liste auf `limit` gekürzt (`liste_gekuerzt`), Quote `null` ohne Nenner (`quote_nenner` benennt den Bezug), `?limit=0|abc|1000` → **400** mit Grund, keine stille Korrektur.
+- **Im Betrieb und im Test derselbe Handler:** `evidence_report_handler` steht auf Modulebene, die Route registriert ihn; kein zweiter Prüfpfad.
+- Karte im Prüfstand: Knopf „Bericht laden“, Badge mit Schema-Kennung, Kennzahlen je Urteil, unknown-Tabelle, Gleichungen mit ✓/✗, Widerspruchszeile, Bestandszeile. Ist die Warteschlange leer, sagt die Karte **warum** („nicht, weil sie nicht geprüft würde“).
+
+**Echt gemessen (laufender Kernel, PID 8144, `/` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/report` | **HTTP 200**, `schema isaac-evidence-report/1`, `version 1`, `bestand {laeufe 23, gelesen 1093, db_zeilen 1093, cap 50000, gekuerzt false, bestand_von 2026-11-30 04:22:24, bestand_bis 2026-12-04 04:32:57}` |
+| Urteile | `fraglich 5`, `nicht_belegbar 18`, `belegt 0`, `unbekannt 0`, `ohne_behauptung 0`; `mit_behauptung 23`, `quote_belegt 0.0`; `widerspruch_anzahl 23`; `unknown.anzahl 0`; 23 Zeilen |
+| Gleichungen | `23 = 23` ✓ · `0 = 0` ✓ · `23 = 23` ✓ — `abgleich.stimmig true`, 3 Gleichungen |
+| **Nachrechnung aus den Rohdaten** (eigener Prozess, `data/isaac.db` + `data/audit.jsonl`, dokumentierte Smoke-Regel) | `db_zeilen 1093`, echt `23`, Urteile `{nicht_belegbar 18, fraglich 5}`, Behauptungen `23`, ohne Regel `0`, Widerspruch `23` → **GLEICH** mit der HTTP-Antwort. Erster Versuch war falsch (Smoke-Regel zu grob, `belegt` ohne `allowed` gezählt) — korrigiert wurde die Nachrechnung, nicht der Bericht |
+| `?limit=3` | 200, `zeilen 3`, `liste_gekuerzt true`, `bestand.laeufe 23`, `unknown.anzahl 0`, `stimmig true` |
+| `?limit=0` / `?limit=abc` / `?limit=1000` | **400** / **400** / **400** („Liste muss zwischen 1 und 500 Einträgen liegen“, „limit muss eine Zahl sein“) |
+| **unknown-Warteschlange über echtes HTTP** — zweiter Kernel, synthetischer Bestand `/tmp/bestand29` (Ports 3006/3007, `/healthz` 200) | `laeufe 2`, `urteile {unbekannt 1, belegt 1}`, `unknown.anzahl 1` mit `lauf-fremd` · `status partial` · `regel null` · `behauptung null` · `audit: partial (Status ohne Regel)`; Gleichungen `1 = 1`, `1 = 1`, `2 = 2` ✓; `quote_belegt 1.0`. Damit sind **unknown-Liste und R1** über echtes HTTP belegt — auf einem **synthetischen** Bestand, nicht im echten |
+| Zusagen unverändert | `abdeckung`: `echt 23`, `bestand_laeufe 5`, `abgedeckt 5`, `ohne_gate_anzahl 18`, `gelesen 1093`, `db_zeilen 1093`, `gekuerzt false`, `beleg_bis 2026-12-01 16:30:28`, `nach_beleg_anzahl 4`, `zaehlwerk.stimmig true`; `aufbewahrung`: `geprueft 20`, `im_fenster 20`, `ausserhalb 0`, `aeltester_tage 2`; `behauptung`: `23 / 23 / belegt 0 / fraglich 5 / nicht_belegbar 18 / unknown 0 / widerspruch 23`, `abgleich true`; `pruefen`: `ok true`, `10`, `0`, `schwaechste null`; `?md=../../etc/passwd` → **400** (auch auf `report`) |
+| `node --check` (Inline-Skript) | OK, 163 089 Zeichen |
+| Block A / Block B | **442 OK** (249,8 s) / **110 OK** (74,3 s) = **552**, kein Drop-out (+6 Tests) |
+| `data/` (33 Dateien) | vor dem Start `da66e0c5…` → **nach dem Kernelstart** `072fefa9…` (8 Dateien: `audit.jsonl`, `isaac.db` mit drei Boot-Task-Zeilen, `background_state.json`, `decay_state.json`, `goal_digest_state.json`, `instincts.json`, `owner_goals.json`, `task_tool_states.json` — Boot-Schreibvorgänge des Kernels, **nicht** diese Änderung) → nach **beiden** Blöcken unverändert `072fefa9…`, Exit 0 |
+| getrackter Baum | Basisstand `6f3411e4…` **wurde erst nach den Code-Änderungen erfasst** (Reihenfolge-Fehler wie in Zyklus 28, hier benannt); nach beiden Blöcken unverändert `6f3411e4…`, Exit 0. Der Änderungsumfang steht in `git status`/`git diff`: `dashboard.html`, `monitor_evidence.py`, `monitor_server.py`, `tests_dashboard_render.py` (+597/−70) |
+
+Neu: `test_the_report_carries_schema_verdicts_and_an_unknown_queue`, `test_a_cut_report_names_the_complete_numbers`,
+`test_a_report_without_claims_has_no_quote`, `test_the_report_card_shows_schema_and_unknown_queue`,
+`test_an_empty_unknown_queue_says_why_it_is_empty`, `TestReportHTTP.test_the_running_handler_answers_over_real_http`
+(echter aiohttp-Server auf 127.0.0.1:0, echter Handler, echte TCP-Antworten; 200/400, Felder, Gleichungen, unknown).
+Zwei echte Fehlschläge unterwegs: der unbekannte Status wurde zuerst **nicht** als unbekannt erkannt, weil nur der
+abschließende `status` geprüft wurde, nicht `status_letzter` — behoben, ohne `running` (bekannt: „nicht abgeschlossen“)
+in unknown zu schieben; und `unknown.laeufe[]` trug `behauptung` nicht, obwohl genau `null` dort die Aussage ist.
+
+**Was der Bericht im echten Bestand *nicht* zeigt.** `unknown.anzahl 0` heißt hier: kein gespeicherter Status liegt
+außerhalb des gedeuteten Vokabulars — **nicht**, dass alles gedeutet wäre. `belegt` bleibt **0**, weil kein Lauf eine
+erlaubte Gate-Entscheidung besitzt; R1 ist im echten Bestand weiterhin **nicht** erreicht (nur im synthetischen Bestand
+und im Test). Alle 23 echten Läufe tragen als letzten Status `running`/`created` und widersprechen damit ihrer
+Ergebniszeile (23 Widersprüche) — der persistierte Abschlussstatus je Lauf bleibt der offene Kernel-Punkt.
+Der Bestand ist gegenüber Zyklus 28 von 1 090 auf 1 093 Zeilen und von 20 auf 23 echte Läufe gewachsen: die drei
+zusätzlichen Zeilen stammen aus dem Boot des Kernels in diesem Takt, nicht aus dieser Änderung.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten. Der Bericht ist **nicht signiert**: Signatur, Zeitanker und Kette gelten je
+Belegblatt/Manifest, nicht für diese Abfrage. `limit` ist auf 500 begrenzt; wer mehr braucht, liest `bestand` und
+fragt seitenweise — dafür gibt es keinen Cursor, das ist offen benannt und nicht gebaut.
