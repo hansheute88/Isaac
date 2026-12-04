@@ -4481,6 +4481,17 @@ async def main():
     except Exception as e:
         logging.getLogger("Isaac").warning("Secrets/tool-bridge bootstrap skipped: %s", e)
 
+    # Guard-Worker vorwärmen: sonst zahlt der erste MCP-Aufruf mit Regex-Schema
+    # ~320 ms Interpreterstart + jsonschema-Import. Der Start läuft neben dem Boot
+    # (Daemon-Thread), damit er den Kernelstart nicht verlängert; ein Fehlschlag
+    # kippt den Start nicht und der erste Aufruf startet den Worker selbst.
+    try:
+        from tool_argument_guard import warm_worker_async
+
+        warm_worker_async()
+    except Exception as e:
+        logging.getLogger("Isaac").warning("Guard warm-up skipped: %s", e)
+
     # Optional Sentry AI monitoring (no-op without SENTRY_DSN)
     try:
         from isaac_sentry import init_sentry

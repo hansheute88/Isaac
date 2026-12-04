@@ -30,13 +30,18 @@ eine harte Grenze, die ein blockierender Kindprozess nicht umgehen kann. Kompili
 Validatoren werden pro Schema zwischengespeichert (``_VALIDATOR_CACHE_LIMIT``), weil
 ``check_schema`` und der Validator-Aufbau pro Aufruf sonst erneut anfallen. Der
 Bootstrap (Interpreterstart, Import, Warm-up) wird nicht dem Aufruf-Budget
-angelastet; Auswertungen laufen unter ``_WORKER_LOCK`` seriell.
+angelastet; Auswertungen laufen unter ``_WORKER_LOCK`` seriell. ``warm_worker()``
+startet den Prozess bereits beim Kernelstart, damit auch der erste Tool-Aufruf den
+Warmpfad trifft und nicht die ~320 ms Kaltstart zahlt. Der Kernel nimmt dafür
+``warm_worker_async()``: der Start läuft in einem Daemon-Thread neben dem übrigen
+Boot, damit er den Kernelstart nicht um die Startkosten verlängert.
 """
 
 from __future__ import annotations
 
 import atexit
 import json
+import logging
 import os
 import select
 import subprocess
@@ -269,6 +274,48 @@ def _validate_supervised(schema: Any, value: Any, budget: float) -> list[str]:
             _worker_stop()
             return [f"$: schema not checkable: {problem}"]
         return verdict or []
+
+
+def warm_worker() -> bool:
+    """Guard-Worker vorab starten, damit der erste Regex-Aufruf keinen Kaltstart zahlt.
+
+    ``True`` heißt, dass danach ein laufender Worker bereitsteht. Fehler werden nicht
+    geworfen: ein misslungener Vorwärmversuch darf den Kernelstart nicht verhindern —
+    der nächste Aufruf startet dann selbst und blockiert dort wie bisher (fail closed).
+    """
+    global _worker
+    with _WORKER_LOCK:
+        if _worker is not None and _worker.poll() is None:
+            return True
+        _worker_stop()
+        try:
+            _worker = _worker_start()
+        except OSError:
+            return False
+        return True
+
+
+def warm_worker_async() -> threading.Thread:
+    """Startet ``warm_worker()`` in einem Daemon-Thread und kehrt sofort zurück.
+
+    Der Kernel ruft das beim Start auf: der Boot wartet nicht auf die ~350 ms
+    Prozessstart. Ein Tool-Aufruf, der den Thread überholt, wartet an ``_WORKER_LOCK``
+    höchstens so lange wie dieser Start und trifft danach denselben Warmpfad; ein
+    zweiter Prozess entsteht dabei nicht.
+    """
+
+    def _start_and_log() -> None:
+        started = time.perf_counter()
+        ready = warm_worker()
+        logging.getLogger("Isaac").info(
+            "Tool-Argument-Guard %s (%.0f ms)",
+            "vorgewärmt" if ready else "nicht vorgewärmt",
+            (time.perf_counter() - started) * 1000.0,
+        )
+
+    thread = threading.Thread(target=_start_and_log, name="isaac-guard-warmup", daemon=True)
+    thread.start()
+    return thread
 
 
 def validate_arguments(schema: Any, value: Any) -> list[str]:

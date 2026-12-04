@@ -4938,6 +4938,50 @@ class TestToolArgumentGuard(unittest.TestCase):
         self.assertIn("budget", failures[0])
         self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
 
+    def test_warm_worker_serves_the_first_call_without_a_cold_start(self):
+        """Ein beim Kernelstart vorgewärmter Worker trägt den ersten Regex-Aufruf."""
+        import tool_argument_guard as guard_module
+
+        guard_module._worker_stop()
+        started = time.monotonic()
+        self.assertTrue(guard_module.warm_worker())
+        self.assertLess(time.monotonic() - started, 10.0)
+        prepared = guard_module._worker
+        self.assertIsNotNone(prepared, "warm_worker muss einen Prozess bereitstellen")
+        self.assertTrue(guard_module.warm_worker(), "zweiter Warm-up ist ein No-Op")
+        self.assertIs(guard_module._worker, prepared, "Warm-up darf keinen zweiten Prozess starten")
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        started = time.monotonic()
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        elapsed = time.monotonic() - started
+
+        self.assertIs(
+            guard_module._worker,
+            prepared,
+            "erster Aufruf nach dem Warm-up darf keinen neuen Prozess starten",
+        )
+        self.assertLess(elapsed, 0.5, elapsed)
+
+    def test_kernel_start_warm_up_runs_off_the_boot_path(self):
+        """Der Kernelstart startet den Guard nebenläufig und blockiert nicht darauf."""
+        import tool_argument_guard as guard_module
+
+        guard_module._worker_stop()
+        started = time.monotonic()
+        thread = guard_module.warm_worker_async()
+        self.assertLess(time.monotonic() - started, 0.1, "Start darf den Boot nicht aufhalten")
+        self.assertTrue(thread.daemon, "Aufwärm-Thread darf den Prozess nicht am Ende hindern")
+
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNotNone(guard_module._worker, "nach dem Thread muss ein Worker bereitstehen")
+        self.assertIsNone(guard_module._worker.poll())
+
     def test_dead_guard_process_is_replaced_on_the_next_call(self):
         """Ein abgestürzter Worker darf den Guard nicht dauerhaft blockieren."""
         import tool_argument_guard as guard_module
