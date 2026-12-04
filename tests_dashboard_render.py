@@ -2320,6 +2320,56 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertNotIn("pruef-report-weiter", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_names_the_snapshot_and_a_changed_bestand(self):
+        """Zyklus 32: die Karte sagt, welcher Bestand gerechnet wurde — und ob er sich änderte."""
+        basis = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+            "generiert_um": "2026-12-04 11:02:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+            "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None,
+                        "bestand_von": "2026-12-01 10:00:00",
+                        "bestand_bis": "2026-12-01 12:00:00"},
+            "urteile": {"unbekannt": 0, "fraglich": 3, "nicht_belegbar": 0,
+                        "belegt": 0, "ohne_behauptung": 0},
+            "mit_behauptung": 3, "mit_regel": 3, "ohne_regel": 0,
+            "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+            "widerspruch_anzahl": 0,
+            "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                     "abschließender Status in audit.jsonl",
+            "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne deckende Regel",
+                        "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+            "zeilen": [], "liste_obergrenze": 3, "liste_gekuerzt": False,
+            "gleichungen": [{"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                             "formel": "3 = 3", "ok": True}],
+            "abgleich": {"stimmig": True, "geprueft": 3},
+        }
+        erster = dict(basis)
+        erster["snapshot"] = {"id": "a" * 64, "bei_cursor": None, "gleich": None,
+                             "regel": "snapshot.id = SHA-256 …",
+                             "bedeutung": "Der Bestand … benannt, nicht eingefroren"}
+        erster["seite"] = {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 3, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True}
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": erster})
+        self.assertIn("pruef-report-snapshot", view)
+        self.assertIn("aaaaaaaaaaaa…", view)
+        self.assertIn("erster Abruf, kein Vergleich", view)
+        self.assertIn("benannt, nicht eingefroren", view)
+        self.assertNotIn("undefined", view)
+
+        geaendert = dict(erster)
+        geaendert["snapshot"] = {"id": "b" * 64, "bei_cursor": "a" * 64,
+                                 "gleich": False, "regel": "snapshot.id = SHA-256 …",
+                                 "bedeutung": "Der Bestand … benannt, nicht eingefroren"}
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": geaendert})
+        self.assertIn("geändert seit der letzten Seite", view)
+        self.assertIn("die Zahlen dieser Seite gelten für den Bestand von jetzt", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -2957,6 +3007,76 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertNotIn("neu-9", seite2, "der neue Lauf liegt vor der Position, nicht darin")
         self.assertTrue(p2["seite"]["stimmig"])
 
+    def test_the_snapshot_names_the_bestand_and_is_recomputable(self):
+        """Zyklus 32: die Snapshot-Id ist aus der Antwort selbst nachrechenbar."""
+        import hashlib
+        import monitor_evidence as me
+        ids = [f"lauf-{i}" for i in range(4)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)])
+        res = me.report(limit=50)
+        snap = res["snapshot"]["id"]
+        self.assertEqual(len(snap), 64)
+        self.assertEqual(snap, me.snapshot_id([
+            {"id": z["id"], "erstellt": z["erstellt"], "status": z["status"],
+             "urteil": z["urteil"], "erlaubt": z["erlaubt"],
+             "pruefungen": z["pruefungen"], "widerspruch": z["widerspruch"]}
+            for z in res["zeilen"]]), "die Id folgt aus den gelieferten Zeilen")
+        # Dieselbe Rezeptur von Hand, ohne die Funktion: beweist die Regel im Feld.
+        zeilen = []
+        for z in sorted(res["zeilen"], key=lambda x: (x["id"] or "")):
+            status = z["status"]
+            zeilen.append("|".join([
+                str(z["id"] or ""), str(z["erstellt"] or ""),
+                "" if status is None else str(status), str(z["urteil"] or ""),
+                str(int(z["erlaubt"] or 0)), str(int(z["pruefungen"] or 0)),
+                "1" if z["widerspruch"] else "0"]))
+        hand = hashlib.sha256(("isaac-evidence-snapshot/1\n" + "\n".join(zeilen)).encode()).hexdigest()
+        self.assertEqual(snap, hand)
+        self.assertIsNone(res["snapshot"]["gleich"], "erster Abruf: kein Vergleich, kein Urteil")
+        self.assertIsNone(res["snapshot"]["bei_cursor"])
+        self.assertIn("nicht eingefroren", res["snapshot"]["bedeutung"])
+
+    def test_the_snapshot_changes_when_the_bestand_changes(self):
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        eins = self.me.report()["snapshot"]["id"]
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00"),
+                       (self.ids[1], "2026-12-01T11:00:00")])
+        zwei = self.me.report()["snapshot"]["id"]
+        self.assertNotEqual(eins, zwei, "ein neuer Lauf ändert den Bestand, also die Id")
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        self.assertEqual(self.me.report()["snapshot"]["id"], eins,
+                         "gleicher Bestand → gleiche Id, keine Zufallskomponente")
+
+    def test_a_page_after_a_new_run_names_the_changed_bestand(self):
+        ids = [f"alt-{i}" for i in range(4)]
+        eintraege = [(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)]
+        self._bestand(eintraege)
+        p1 = self.me.report(limit=2)
+        self.assertIsNone(p1["snapshot"]["gleich"])
+        p1b = self.me.report(limit=2, after=p1["seite"]["naechster_cursor"])
+        self.assertIs(p1b["snapshot"]["gleich"], True, "unveränderter Bestand: gleich true")
+        self._bestand(eintraege + [("neu-7", "2026-12-02T08:00:00")])
+        p2 = self.me.report(limit=2, after=p1["seite"]["naechster_cursor"])
+        self.assertIs(p2["snapshot"]["gleich"], False)
+        self.assertEqual(p2["snapshot"]["bei_cursor"], p1["snapshot"]["id"])
+        self.assertNotEqual(p2["snapshot"]["id"], p1["snapshot"]["id"])
+        self.assertEqual(p2["bestand"]["laeufe"], 5, "die Zahlen gelten für den Bestand von jetzt")
+        self.assertTrue(p2["seite"]["stimmig"], p2["seite"]["pruefungen"])
+
+    def test_a_cursor_of_the_old_version_is_refused(self):
+        import base64 as b64
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        alt = b64.urlsafe_b64encode(json.dumps(
+            {"v": 1, "rang": 0, "erstellt": "", "id": "x"}).encode()).decode().rstrip("=")
+        with self.assertRaises(ValueError) as err:
+            self.me.report(after=alt)
+        self.assertIn("Version", str(err.exception))
+        ohne = b64.urlsafe_b64encode(json.dumps(
+            {"v": 2, "rang": 0, "erstellt": "", "id": "x"}).encode()).decode().rstrip("=")
+        with self.assertRaises(ValueError) as err:
+            self.me.report(after=ohne)
+        self.assertIn("Snapshot", str(err.exception))
+
     def test_a_report_without_claims_has_no_quote(self):
         """Kein Nenner → keine Quote; die Gleichungen bleiben stimmig."""
         self._bestand([(self.ids[0], "2026-12-01T10:00:00")],
@@ -3145,6 +3265,16 @@ class TestReportHTTP(unittest.TestCase):
                 if token:
                     async with session.get(base + f"?limit=1&cursor={token}") as res:
                         aus["seite2"] = (res.status, await res.json())
+                    # Zyklus 32: den Bestand zwischen zwei Seiten verändern — wie ein
+                    # echter neuer Lauf, nur direkt in der Test-DB.
+                    con = sqlite3.connect(self.tmp / "isaac.db")
+                    con.execute("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)",
+                                ("lauf-neu", "2026-12-01T13:00:00", "Testlauf", "",
+                                 1.0, 1, "groq"))
+                    con.commit()
+                    con.close()
+                    async with session.get(base + f"?limit=1&cursor={token}") as res:
+                        aus["drift"] = (res.status, await res.json())
         finally:
             await runner.cleanup()
         return aus
@@ -3212,3 +3342,17 @@ class TestReportHTTP(unittest.TestCase):
         self.assertFalse(seite2["seite"]["hat_mehr"])
         self.assertTrue(seite2["seite"]["stimmig"])
         self.assertEqual(seite2["bestand"]["laeufe"], 2, "die Zahlen gelten für den ganzen Bestand")
+        # Snapshot-Id: benannt, nicht eingefroren.
+        self.assertIsNone(klein["snapshot"]["gleich"])
+        self.assertIsNone(klein["snapshot"]["bei_cursor"])
+        self.assertEqual(len(klein["snapshot"]["id"]), 64)
+        self.assertEqual(seite2["snapshot"]["gleich"], True)
+        self.assertEqual(seite2["snapshot"]["id"], klein["snapshot"]["id"])
+
+        status, drift = aus["drift"]
+        self.assertEqual(status, 200, "eine geänderte Bestandslage ist kein Fehler")
+        self.assertEqual(drift["snapshot"]["gleich"], False)
+        self.assertEqual(drift["snapshot"]["bei_cursor"], klein["snapshot"]["id"])
+        self.assertNotEqual(drift["snapshot"]["id"], klein["snapshot"]["id"])
+        self.assertEqual(drift["bestand"]["laeufe"], 3, "jetzt drei Läufe, nicht zwei")
+        self.assertTrue(drift["seite"]["stimmig"], drift["seite"]["pruefungen"])

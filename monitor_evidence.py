@@ -1385,18 +1385,52 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
 # wird bei jedem Fehler abgelehnt (HTTP 400), nie stillschweigend als „Anfang“
 # gedeutet. Die Reihenfolge ist total: Rang, dann Zeit absteigend, dann Id —
 # Gleichstand in Rang und Zeit ist damit auflösbar statt zufällig.
-CURSOR_VERSION = 1
+CURSOR_VERSION = 2          # 2 trägt zusätzlich die Snapshot-Id (Zyklus 32)
 CURSOR_REGEL = (
-    "Cursor = Position (Rang, Zeit, Id der letzten Zeile), kein Zeilenindex; "
-    "ungültige Cursor werden abgelehnt (400), nie als Anfang gedeutet; die "
-    "Zahlen des Berichts werden auf jeder Seite neu über den ganzen Bestand "
-    "gerechnet")
+    "Cursor = Position (Rang, Zeit, Id der letzten Zeile) **und** die Snapshot-Id "
+    "des Bestands, über den die Zeile gerechnet wurde; kein Zeilenindex; "
+    "ungültige Cursor oder eine unbekannte Version werden abgelehnt (400), nie "
+    "als Anfang gedeutet; die Zahlen des Berichts werden auf jeder Seite neu "
+    "über den ganzen Bestand gerechnet")
+
+# ── Snapshot-Id (Zyklus 32) ─────────────────────────────────────────────
+# Der Bericht **benennt** den Bestand, über den er gerechnet wurde — er friert
+# ihn nicht ein. Die Id ist über die Rohdaten nachrechenbar: SHA-256 über eine
+# kanonische Zeilenliste (je Lauf `id|erstellt|status|urteil|erlaubt|pruefungen|"
+# "widerspruch`, nach Id sortiert, UTF-8, mit \n verbunden, Präfix unten).
+# Ändert sich der Bestand zwischen zwei Seiten, sagt `snapshot.gleich: false`
+# genau das — statt eine Seite zu liefern, die aussieht wie die vorige.
+SNAPSHOT_PREFIX = "isaac-evidence-snapshot/1\n"
+SNAPSHOT_REGEL = (
+    "snapshot.id = SHA-256 über 'isaac-evidence-snapshot/1\\n' + je Lauf "
+    "'id|erstellt|status|urteil|erlaubt|pruefungen|widerspruch' (status null als "
+    "leeres Feld, widerspruch 1/0), sortiert nach Id, UTF-8, Zeilen mit \\n "
+    "verbunden. Die Id benennt den Bestand einer Antwort; sie friert nichts ein, "
+    "sie macht Änderungen zwischen zwei Seiten sichtbar")
 
 
-def _cursor_bauen(rang_index: int, eintrag: dict) -> str:
+def snapshot_id(urteile: list[dict]) -> str:
+    """Stabile Id des Bestands, über den gerechnet wurde — nachrechenbar aus Rohdaten."""
+    zeilen = []
+    for e in sorted(urteile, key=lambda x: str(x.get("id") or "")):
+        status = e.get("status")
+        zeilen.append("|".join([
+            str(e.get("id") or ""),
+            str(e.get("erstellt") or ""),
+            "" if status is None else str(status),
+            str(e.get("urteil") or ""),
+            str(int(e.get("erlaubt") or 0)),
+            str(int(e.get("pruefungen") or 0)),
+            "1" if e.get("widerspruch") else "0",
+        ]))
+    return hashlib.sha256((SNAPSHOT_PREFIX + "\n".join(zeilen)).encode("utf-8")).hexdigest()
+
+
+def _cursor_bauen(rang_index: int, eintrag: dict, snap: str) -> str:
     roh = json.dumps({"v": CURSOR_VERSION, "rang": int(rang_index),
                       "erstellt": str(eintrag.get("erstellt") or ""),
-                      "id": str(eintrag.get("id") or "")},
+                      "id": str(eintrag.get("id") or ""),
+                      "snapshot": str(snap or "")},
                      separators=(",", ":"), ensure_ascii=False)
     return base64.urlsafe_b64encode(roh.encode("utf-8")).decode("ascii").rstrip("=")
 
@@ -1419,6 +1453,10 @@ def _cursor_lesen(token: str) -> dict:
         raise ValueError("cursor ohne gültigen Rang")
     if not isinstance(daten.get("erstellt"), str) or not isinstance(daten.get("id"), str):
         raise ValueError("cursor ohne gültige Position")
+    snap = daten.get("snapshot")
+    if not isinstance(snap, str) or len(snap) != 64 or any(
+            c not in "0123456789abcdef" for c in snap):
+        raise ValueError("cursor ohne gültige Snapshot-Id")
     return daten
 
 
@@ -1479,9 +1517,19 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
             return i > position["id"]
 
         ab = next((i for i, e in enumerate(urteile) if _nach(e)), len(urteile))
+    snap = snapshot_id(urteile)
     zeilen = urteile[ab:ab + limit]
-    naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)), zeilen[-1])
+    naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)), zeilen[-1], snap)
                         if zeilen and ab + len(zeilen) < len(urteile) else None)
+    snapshot = {
+        "id": snap,
+        "regel": SNAPSHOT_REGEL,
+        "bei_cursor": (position.get("snapshot") if position is not None else None),
+        "gleich": (None if position is None else position.get("snapshot") == snap),
+        "bedeutung": ("Der Bestand, über den diese Antwort gerechnet wurde — benannt, "
+                      "nicht eingefroren: ändert er sich zwischen zwei Seiten, sagt "
+                      "`gleich: false` das, statt es zu verschweigen"),
+    }
     seite = {
         "cursor_ist_position": True,
         "position": ab,
@@ -1498,6 +1546,9 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         ("hat_mehr = (Position + Zeilen dieser Seite < Läufe)",
          int(naechster_cursor is not None),
          int(ab + len(zeilen) < len(urteile))),
+        ("snapshot.gleich = (Snapshot beim Cursor == Snapshot jetzt)",
+         int(snapshot["gleich"] is True),
+         int(position is not None and position.get("snapshot") == snap)),
     ):
         seite["pruefungen"].append({"name": name, "links": links, "rechts": rechts,
                                     "ok": links == rechts, "formel": f"{links} = {rechts}"})
@@ -1587,6 +1638,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
             "verweigert": e["verweigert"], "widerspruch": e["widerspruch"],
             "quelle": e["quelle"], "trace_quelle": e["trace_quelle"],
         } for e in zeilen],
+        "snapshot": snapshot,
         "seite": seite,
         "liste_obergrenze": limit,
         "liste_gekuerzt": seite["hat_mehr"],

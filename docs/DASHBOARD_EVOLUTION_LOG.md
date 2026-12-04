@@ -3283,3 +3283,96 @@ Node-Harness und echte HTTP-Antworten; ein Blättern, das *während* eines Seite
 im Test (mit echtem Zwischenstand) belegt, nicht am laufenden Kernel; Signatur des Berichts; `belegt`/R1.
 
 **Commit dieses Zyklus:** `eb136a4` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt. Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 32 · 04.12.2026 · Der Bericht nennt seinen Bestand — und sagt, wenn er sich zwischen zwei Seiten geändert hat
+
+**Recherche (neu seit Liste Rev 41, keine Dublette; Datum = Veröffentlichung/Stand im Index)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| GISCollab, *Audit Paginated Feature Exports Before Sharing a GIS Snapshot* — https://giscollab.com/blog/paginated-feature-export-completeness-audit-tutorial/ | 15.11.2026 | „Establish what snapshot consistency can be claimed“: gibt die Quelle einen Snapshot-Token, ihn mitführen; gibt sie keinen, **das Abrufintervall und die Grenze der Konsistenz notieren**; gleiche Endsumme beweist nichts | Genau Isaacs Fall: kein Snapshot-Token vom Kernel → die Grenze benennen, nicht behaupten. „Do not replace an unknown total with the number already downloaded“ |
+| machinoai, *How can dataset snapshots be made reproducible across training runs* — https://www.machinoai.in/concepts/mlops/how-can-dataset-snapshots-be-made-reproducible-across-training-runs | 01.11.2026 | unveränderliche Snapshot-Id statt Pfad `latest`; Manifest mit Zeilenzahl/Digests; **„a timestamp alone is useful context but not proof of content identity“** | Die Id muss aus dem Inhalt folgen, nicht aus der Uhr |
+| DEV, *Versioned Scoring Rules for a Reproducible Published Index* — https://dev.to/jeremy_longshore/versioned-scoring-rules-for-a-reproducible-published-index-2ngm | 23.11.2026 | privater Roh-Snapshot als **kanonisches JSON** (sortierte Schlüssel, keine Leerzeichen) je Datum, veröffentlicht wird nur dessen **SHA-256**; Regelwerk über den Hash seiner Fassung gepinnt | Isaacs Rezeptur: kanonische Zeilenliste, sortiert, SHA-256 — nachrechenbar ohne die Datei zu teilen |
+| rdrr.io, *DSIR: vignettes/data-snapshots.Rmd* — https://rdrr.io/cran/DSIR/f/vignettes/data-snapshots.Rmd | 23.11.2026 | zwei Snapshots sind nur vergleichbar, wenn Quell-, Backend-, Indikator- und **Identitätsspezifikation** übereinstimmen; doppelte Schlüssel sind ein Fehler, keine Zeilennummer als Krücke | Eine Snapshot-Id ohne genannte Identitätsregel ist nicht vergleichbar — die Regel muss im Feld stehen |
+| Dapr Docs, *How-To: Build a stateful service* — https://docs.dapr.io/developing-applications/building-blocks/state-management/howto-stateful-service | 24.11.2026 („Last modified“) | ETag kommt mit der Antwort; stimmt er beim Schreiben nicht, **Fehler statt stiller Überschreiben**; danach neu lesen | Ein mitgelieferter Bestands-Token gehört in die Antwort, nicht in die Doku |
+| Google Cloud, *Use entity tags for optimistic concurrency control* — https://docs.cloud.google.com/secret-manager/docs/etags | 10.11.2026 („Last updated“) | ETag ist die Inhaltsidentität eines Objekts; `If-Match`/`If-None-Match` machen Änderungen sichtbar, ohne sie zu verhindern | „Geändert“ ist eine Aussage über Inhalt, nicht über Zeit |
+
+Nicht aufgenommen, weil **kein Datum im Index** belegbar war: `ncecere/grounded` *signed-daily-audit-export*,
+`poppycoderr/grounded-access` *ADR 0013*, `open-mcp-portal` *audit-streaming v2* (zwei Fassungen),
+Braintrust *List dataset snapshots*, OpenLineage *Version Facet*, `ericflo/durable-db` *api.md*,
+`Paca-AI/paca` *doc-change-feed*, `open-agentic-catalog` *api*. Sie sind inhaltlich nah dran (Repeatable-Read,
+Manifest mit SHA-256, Seiten-Cursor), aber ohne belegbares Datum gilt die Regel aus Zyklus 31: nicht eintragen.
+
+**Der geschlossene Punkt: „Snapshot-Id je Seite — damit ein Export wiederholbar wird“ (Rev 41, Punkt 5).**
+Die anderen offenen Punkte aus Rev 41 sind heute **nicht** schließbar und deshalb nicht gewählt: R/W/X-Erteilung und
+Provider sind Nutzerentscheidungen; „Bericht signieren“ hängt an Schlüssel- **und** Zeitanker-Politik (der Zeitanker
+ist ausdrücklich eine Nutzerentscheidung, eine Signatur ohne ihn wäre die Hälfte einer Zusage); „Alarm ab Schwelle“
+braucht einen Zustellweg (Owner); „Evidenz-Schema-Export nach OWASP evidence/v0.1“ braucht eine externe Spec, die ich
+heute nicht belegen kann, und würde eine Zuordnung behaupten, die das Repo nicht weiß; „Aufbewahrung je Klasse“ ist
+Policy. Punkt 5 braucht nur den vorhandenen Bestand und eine Rechnung, die ein anderer Prozess wiederholen kann.
+
+**Gebaut.** `monitor_evidence.snapshot_id(urteile)` und der neue Antwortblock `snapshot` mit `id`, `regel`,
+`bei_cursor`, `gleich` und `bedeutung`. Die Id ist **aus den Rohdaten nachrechenbar**: SHA-256 über
+`isaac-evidence-snapshot/1\n` + je Lauf `id|erstellt|status|urteil|erlaubt|pruefungen|widerspruch`, sortiert nach Id,
+UTF-8, Zeilen mit `\n` verbunden. `status` ist dabei der **letzte gespeicherte** Status (bei den vier alten Läufen
+also `running`), `widerspruch` als 1/0. Der Cursor trägt die Id jetzt mit (`CURSOR_VERSION = 2`); ein Cursor der alten
+Version 1 wird **abgelehnt** (400 „cursor hat eine unbekannte Version“), ebenso einer ohne gültige Snapshot-Id —
+kein stiller Rückfall. Die Seite hat eine **dritte** Seitenprüfung: `snapshot.gleich = (Snapshot beim Cursor ==
+Snapshot jetzt)`; `abgleich.geprueft` bleibt **3**, die Berichtsgleichungen sind unverändert. Die Prüfstand-Karte
+zeigt die ersten 12 Zeichen der Id und den Satz „erster Abruf, kein Vergleich“ / „unverändert seit der letzten
+Seite“ / **„geändert seit der letzten Seite … die Zahlen dieser Seite gelten für den Bestand von jetzt“**.
+Was die Id **nicht** ist: eine Einfrierung. Der Bericht rechnet weiter über den ganzen Bestand von jetzt; die Id
+macht eine Änderung sichtbar, statt eine Seite zu liefern, die aussieht wie die vorige.
+
+**Echt gemessen am laufenden Kernel (PID 25917, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Seite 1 `?limit=10` | **HTTP 200**, `bestand.laeufe 31`, `snapshot.id 2fe73f5d…`, `gleich null`, `bei_cursor null`, Cursor `eyJ2Ijoy…` |
+| echter Lauf dazwischen | WS-Chat → Task `4de277ba` `running` → **`failed`** („[RELAY] Alle Provider fehlgeschlagen.“), also ein echter neuer Bestand, **keine** Zeile von Hand |
+| Seite 2 mit dem Cursor von Seite 1 | **HTTP 200**, `bestand.laeufe 32`, `snapshot.bei_cursor 2fe73f5d…`, `snapshot.id 96c9d4f9…`, **`gleich false`**; Seitenprüfungen `20 = 20` · `1 = 1` · `0 = 0`, `stimmig true` |
+| Zahlen auf Seite 2 (Bestand von jetzt) | `urteile {fraglich 5, nicht_belegbar 22, ohne_behauptung 5, belegt 0}`, `widerspruch_anzahl 27`, `unknown 0`; Gleichungen `27 = 27` · `0 = 0` · **`32 = 32`**, `abgleich.stimmig true` |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db` + `audit.jsonl` ro) | `db 1102 · echt 32 · {nicht_belegbar 22, fraglich 5, ohne_behauptung 5} · 0 ohne Regel · 27 Widersprüche`; eigener SHA-256 mit derselben Rezeptur → **`96c9d4f9…` = HTTP-Wert**, `laeufe`, `db_zeilen`, `urteile`, `widerspruch`, **snapshot** je **GLEICH** |
+| ungültige Parameter | `?cursor=abc` **400** („kein gültiger Positions-Token“) · `?cursor=` **400** („cursor ist leer“) · Cursor der **Version 1** **400** („unbekannte Version“) · `?limit=0` **400** · `?limit=1000` **400** · `?limit=500` **200** |
+
+**Eine ehrliche Korrektur an meiner eigenen Nachrechnung.** Der erste Nachrechen-Lauf meldete `ABWEICHUNG`: die
+Zahlen stimmten (`32`, `1102`, `27`, Urteile), aber mein Nachbau setzte `status` für die vier alten `running`-Läufe
+auf ein leeres Feld. Der Bericht führt dort den **letzten gespeicherten** Status (`running`) — `urteil_fuer_lauf` gibt
+`status or letzter` zurück. Der Fehler lag im Nachbau, nicht im Bericht; mit dem richtigen Feld ist die Id gleich.
+Genau dafür ist die Rezeptur im Feld `snapshot.regel` abgelegt: sie muss ohne den Code reproduzierbar sein.
+
+**Was sich gegenüber Zyklus 31 geändert hat — und warum.** Der Bestand ist von 31 auf **32** Läufe und von 1101 auf
+**1102** Zeilen gewachsen: der WS-Chat dieses Takts legte **einen echten Lauf** an (`4de277ba`), der `failed` endet —
+geschrieben vom Kernel, nicht von Hand. Deshalb `ohne_behauptung 4 → 5`; `widerspruch_anzahl` bleibt **27**, weil die
+vier Läufe von vor der Zyklus-30-Korrektur (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) unverändert `running`
+bleiben. `belegt` bleibt **0**, R1 ist im echten Bestand weiter **nicht** erreicht (kein Provider, keine
+`data/rwx_policies.json` → implicit-deny). Der Sprung der Seitenprüfungen von **2 auf 3** ist additiv; die Zusage
+`abgleich.geprueft 3` und die drei Berichtsgleichungen sind unverändert. **Bruch:** Cursor der Version 1 werden
+abgelehnt — der Token ist undurchsichtig und kurzlebig, ein stiller Rückfall wäre die schlechtere Wahl.
+
+**Prüfungen.** Block A **452 OK** (273,0 s, +5 neue Tests), Block B **114 OK** (92,3 s) = **566**, kein Verlust
+(447/114 → 452/114). `sanity_check.py` → `Ergebnis: OK` (weiter mit dem bekannten `[WARN] .env fehlt`);
+`node --check` → OK (1 Scriptblock, 165 561 Zeichen). `data/`-Basis `/tmp/data32_vor.json` wurde **vor** dem
+Kernelstart genommen (`938aeab3…`, 33 Dateien) — Reihenfolge diesmal richtig; nach dem Stopp `48025b73…` und nach
+Block A **und** B unverändert (Exit 0). Boot-/Lauf-Schreibvorgänge des Kernels separat: 13 Dateien — `audit.jsonl`,
+`isaac.db` (+1 Lauf), `background_state.json`, `decay_state.json`, `empathie_modell.json`, `instincts.json`,
+`learning_events.jsonl`, `meaning.json`, `memory_usage.jsonl`, `neural_weights.json`, `self_model.json`,
+`task_tool_states.json`, `values.json`. Getrackter Baum (`/tmp/tree32_vor.json`, ebenfalls vor dem Kernelstart):
+`dashboard.html`, `monitor_evidence.py`, `tests_dashboard_render.py` — nach den Blöcken unverändert
+(`c828dd2e…`, 822 Dateien); `git status` zeigt genau diese drei plus die untracked `artifacts/`, `workspace/`.
+
+Neu: `test_the_snapshot_names_the_bestand_and_is_recomputable` (Id 64 Hex, gleich der Funktion **und** von Hand
+nachgebaut), `test_the_snapshot_changes_when_the_bestand_changes` (gleicher Bestand → gleiche Id, neuer Lauf → andere),
+`test_a_page_after_a_new_run_names_the_changed_bestand` (`gleich true` ohne Änderung, `gleich false` mit, Zahlen für
+den Bestand von jetzt, `stimmig`), `test_a_cursor_of_the_old_version_is_refused` (v1 → „Version“, v2 ohne Id →
+„Snapshot“), `test_the_report_card_names_the_snapshot_and_a_changed_bestand`; `TestReportHTTP` prüft zusätzlich
+`gleich` auf Seite 2 (**true**) und nach einem **echten Zwischenstand** in der Test-DB (**false**, `laeufe 3`,
+`stimmig`).
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; das Blättern *über* eine Änderung am laufenden Kernel ist **einmal** belegt
+(Seite 1 → echter Lauf → Seite 2), nicht als Dauerbetrieb; Signatur des Berichts und Zeitanker (Nutzerentscheidung);
+`belegt`/R1; Provider; R/W/X-Erteilung; zweites Backup-Medium; Keyset/Rotation; EU-AI-Act-Fenster.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt.
