@@ -2101,6 +2101,47 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_counting_works_is_shown_in_the_card(self):
+        base = {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                           "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                "md": "beleg-20261203-042131.md", "ok": True, "vollstaendig": True,
+                "beleg_laeufe": 5, "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                "fehlt_anzahl": 0, "nicht_im_bestand": [], "gelesen": 1090,
+                "db_zeilen": 1090, "cap": 50000, "gekuerzt": False, "smoke": 1070,
+                "echt": 20, "ohne_gate_anzahl": 15, "ohne_gate": [],
+                "beleg_bis": "2026-12-03 04:21:31",
+                "bestand_von": "2026-11-30 22:41:28", "bestand_bis": "2026-12-04 01:13:59",
+                "nach_beleg_anzahl": 0, "nach_beleg": [], "veraltet": False, "alter_s": 7200,
+                "gemessen_um": "2026-12-04 06:21:31"}
+        import monitor_evidence as me
+        gut = dict(base, zaehlwerk=me._zaehlwerk(dict(base, echt=20)))
+        view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG, "abdeckung": gut})
+        self.assertIn("pruef-zaehlwerk", view)
+        self.assertIn("Zählwerk ✓", view)
+        self.assertIn("4 Gleichungen aus den angezeigten Zahlen", view)
+        self.assertNotIn("Nicht stimmig", view)
+        self.assertNotIn("undefined", view)
+
+    def test_a_broken_counting_works_is_spoken_out_in_the_card(self):
+        base = {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                           "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                "md": "beleg-20261203-042131.md", "ok": True, "vollstaendig": True,
+                "beleg_laeufe": 5, "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                "fehlt_anzahl": 2, "nicht_im_bestand": [], "gelesen": 1090,
+                "db_zeilen": 1090, "cap": 50000, "gekuerzt": False, "smoke": 1070,
+                "echt": 20, "ohne_gate_anzahl": 15, "ohne_gate": [],
+                "beleg_bis": "2026-12-03 04:21:31",
+                "bestand_von": "2026-11-30 22:41:28", "bestand_bis": "2026-12-04 01:13:59",
+                "nach_beleg_anzahl": 0, "nach_beleg": [], "veraltet": False, "alter_s": 7200,
+                "gemessen_um": "2026-12-04 06:21:31"}
+        import monitor_evidence as me
+        kaputt = dict(base, zaehlwerk=me._zaehlwerk(base))
+        view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG, "abdeckung": kaputt})
+        self.assertIn("Zählwerk stimmt nicht", view)
+        self.assertIn("Nicht stimmig: abgedeckt + fehlt = mit Gate", view)
+        self.assertNotIn("Zählwerk ✓", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_window_after_the_leaf_is_shown_in_the_card(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": self.PRUEFUNG,
@@ -2341,6 +2382,33 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIn("Obergrenze 2", res["hinweis"])
         self.assertIn("GEKÜRZT", res["quelle"])
         self.assertIn("2 von 3", res["quelle"])
+
+    def test_the_counting_works_reconciles_the_tiles(self):
+        """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        z = res["zaehlwerk"]
+        self.assertTrue(z["stimmig"])
+        self.assertEqual(z["geprueft"], 4)
+        self.assertEqual(len(z["gleichungen"]), 4)
+        for g in z["gleichungen"]:
+            self.assertTrue(g["ok"], g["name"])
+            self.assertIn("nenner", g)
+            self.assertIn("zeitraum", g)
+        self.assertEqual(z["quelle"], "angezeigte Zahlen dieses Blattes")
+
+    def test_a_broken_count_is_caught_by_the_works_check(self):
+        """Der Abgleich darf nicht vakuum-grün sein: eine falsche Kachel fällt auf."""
+        z = self.me._zaehlwerk({"abgedeckt": 5, "fehlt_anzahl": 2, "bestand_laeufe": 5,
+                                "ohne_gate_anzahl": 15, "echt": 20, "beleg_laeufe": 5,
+                                "nicht_im_bestand": [], "fehlt": [{"id": "a"}, {"id": "b"}],
+                                "bestand_von": "2026-11-30 04:22:24",
+                                "bestand_bis": "2026-12-01 21:04:58"})
+        self.assertFalse(z["stimmig"])
+        kaputt = [g["name"] for g in z["gleichungen"] if not g["ok"]]
+        self.assertEqual(kaputt, ["abgedeckt + fehlt = mit Gate"])
+        self.assertEqual(z["gleichungen"][0]["links"], 7)
+        self.assertEqual(z["gleichungen"][0]["rechts"], 5)
 
     def test_the_leaf_ends_before_newer_runs_and_says_so(self):
         """Zyklus 24: ein grüner Beleg ist ein Schnappschuss, kein Stand von jetzt."""

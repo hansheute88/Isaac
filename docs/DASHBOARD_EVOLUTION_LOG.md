@@ -2788,3 +2788,55 @@ Shell-Zeile und beendete die Kommando-Shell (Exit −1). Seither nur noch das en
 sind Markup im Node-Harness und echte HTTP-Antworten. Die Zeitangaben beziehen sich auf die
 **gespeicherten** Zeitstempel (`task_results.ts`, `manifest.laeufe[].ts`), nicht auf
 Empfangszeiten; `alter_s` ist die Differenz zur Serveruhr, keine garantierte Wanduhr-Genauigkeit.
+
+### Zyklus 25 · 04.12.2026 · Die Kacheln rechnen sich selbst nach
+
+**Recherche (neu seit Liste Rev 32; Datum = Veröffentlichung im Index, „kein Datum im Index“ heißt genau das)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Agentrail, *What belongs on an agent-user dashboard* — https://www.agentrail.com/blog/agent-user-analytics | 12.11.2026 | „Finished plus unfinished equals started … If the tiles don't reconcile, one of them is counting a different unit. Fix that unit before you talk about a trend.“ | Bauauftrag für diesen Zyklus |
+| dev.to/arsentev, *Recount your AI agent's report before you act on it* — https://dev.to/arsentev/recount-your-ai-agents-report-before-you-act-on-it-153d | 23.11.2026 | drei Fragen je Behauptung: Formel, Nenner, Zeitraum — dann selbst nachrechnen; vier Urteile; Tool `agentrecount` (MIT) | Form der Gleichungen (Nenner + Zeitraum) |
+| Neens, *Eval scores pass, KPI stays flat* — https://neens.ai/learn/agent-kpis-business-outcomes/ | 11.11.2026 | Score und Ergebnis sind verschiedene Messungen; „the coverage behind every number“ und ein Vorher/Nachher je Fix | Abdeckung je Zahl bleibt Pflicht |
+| orbytlabs, *Agent Observability: Tracing Actions to Verifiable Outcomes* — https://www.orbytlabs.ai/research/agent-observability | 14.11.2026 | Neun-Achsen-Puls, vier Achsen rot (u. a. „Did the org produce anything“, „Does the record still reproduce“) | Rot muss sichtbar sein, nicht nur grün |
+| dsstream, *AI Agent Observability: Traces, Evals and Production Alerts* — https://www.dsstream.com/post/ai-agent-observability | 23.11.2026 | Aufbewahrung ist auch Rechtsfrage: EU AI Act Art. 26(6) sechs Monate für Hochrisiko-Logs (Art. 113: ab 02.12.2027) | Aufbewahrungsfenster bleibt offener Punkt |
+| decentralised.news, *AI Agent Observability 2027* — https://decentralised.news/ai-agent-observability-logs-traces-alerts-2027 | 16.11.2026 | Dashboard von Outcomes/Risiko her, Drilldown Metrik → Workflow → Trace → Span → Receipt; Retention-Matrix | Reihenfolge der Karten, später |
+| Microsoft waza, *Explore the Dashboard* — https://microsoft.github.io/waza/guides/dashboard-explore | **kein Datum im Index** | sechs KPI-Karten über einer sortierbaren Lauf-Tabelle | Vergleichsbild, kein Bauauftrag |
+
+**Gebaut: `zaehlwerk` — der Abgleich der Kacheln gegen sich selbst.** Die Karte zeigte fünf Zahlen,
+deren Zusammenhang der Leser selbst prüfen musste. Neu rechnet `_zaehlwerk()` vier Gleichungen
+**aus den angezeigten Zahlen** (keine zweite Lesung des Bestands) und nennt je Gleichung Formel,
+Nenner (Bezugseinheit) und Zeitraum:
+
+1. `abgedeckt + fehlt_anzahl = bestand_laeufe` — Nenner: Läufe mit Gate-Event im gelesenen Bestand
+2. `bestand_laeufe + ohne_gate_anzahl = echt` — Nenner: echte Läufe ohne Smoke
+3. `abgedeckt + nicht_im_bestand = beleg_laeufe` — Nenner: Läufe, die das Manifest nennt
+4. `len(fehlt) = min(fehlt_anzahl, 50)` — Nenner: Liste gedeckelt bei `FEHLT_CAP = 50`, die Zahl daneben ist vollständig
+
+`zaehlwerk.stimmig` ist nur wahr, wenn alle vier stimmen; die Karte schreibt „Zählwerk ✓: 5 + 0 = 5 ✓
+· 5 + 15 = 20 ✓ · 5 + 0 = 5 ✓ · 0 = min(0, 50) ✓ — 4 Gleichungen aus den angezeigten Zahlen, Zeitraum
+…“, bei Abweichung „Zählwerk stimmt nicht ✗“ plus „Nicht stimmig: <Gleichung> — eine Kachel zählt
+eine andere Einheit.“ Die Ehrlichkeitszahlen (`gelesen`, `db_zeilen`, `gekuerzt`, `cap`) und das
+Zeitfenster bleiben unverändert daneben stehen.
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` | `zaehlwerk.stimmig: true`, `geprueft: 4`, `quelle: "angezeigte Zahlen dieses Blattes"`; Gleichungen `5 + 0 = 5 ✓`, `5 + 15 = 20 ✓`, `5 + 0 = 5 ✓`, `0 = min(0, 50) ✓` |
+| Kacheln unverändert | `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `echt: 20`, `ohne_gate_anzahl: 15`, `bestand_laeufe: 5`, `abgedeckt: 5`, `fehlt_cap: 50`, `beleg_bis: 2026-12-01 16:30:28`, `bestand_bis: 2026-12-01 21:04:58`, `nach_beleg_anzahl: 1`, `veraltet: true` |
+| `?md=../../etc/passwd` | HTTP 400 |
+| getrackter Baum (822 Dateien) vor/nach | `e4046355…` → `e4046355…`, Exit 0 |
+| `data/` (33 Dateien) vor/nach | `694ec605…` → `694ec605…`, Exit 0 |
+| Block A / Block B | **418 OK** (190,8 s) / **110 OK** (78,2 s) = **528**, kein Drop-out (+4 Tests) |
+
+Neu: `test_the_counting_works_reconciles_the_tiles`,
+`test_a_broken_count_is_caught_by_the_works_check` (beweist, dass der Abgleich **nicht** vakuum-grün
+ist: eine falsche Kachel liefert `stimmig: false` und nennt genau die eine gebrochene Gleichung),
+`test_the_counting_works_is_shown_in_the_card`,
+`test_a_broken_counting_works_is_spoken_out_in_the_card`.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind
+Markup im Node-Harness und echte HTTP-Antworten. Das Zählwerk prüft die **Arithmetik der Karte**,
+nicht die Wahrheit der Daten: stimmt die Lesung falsch, stimmen die Gleichungen trotzdem — genau
+deshalb bleiben `gelesen`, `db_zeilen` und `gekuerzt` daneben stehen.

@@ -887,6 +887,60 @@ def _ts_text(wert: datetime | None) -> str | None:
     return wert.strftime("%Y-%m-%d %H:%M:%S") if wert else None
 
 
+FEHLT_CAP = 50
+
+
+def _zaehlwerk(werte: dict) -> dict:
+    """Die Kacheln der Abdeckung nachrechnen — Formel, Nenner, Zeitraum.
+
+    Zwei Quellen (Zyklus 25): Agentrail, *What belongs on an agent-user
+    dashboard* (12.11.2026): „Finished plus unfinished equals started … If the
+    tiles don't reconcile, one of them is counting a different unit.“ Und
+    dev.to/arsentev, *Recount your AI agent's report before you act on it*
+    (23.11.2026): jede Behauptung braucht Formel, Nenner und Zeitraum, dann wird
+    nachgerechnet.
+
+    Gerechnet wird ausschließlich mit den **angezeigten** Zahlen, nicht mit einer
+    zweiten Lesung des Bestands — sonst prüfte die Karte sich selbst mit sich
+    selbst. Jede Gleichung nennt Nenner (Bezugseinheit) und Zeitraum; die
+    Listenlänge wird gegen `fehlt_anzahl` geprüft **mit** ihrer Obergrenze.
+    """
+    abgedeckt = int(werte.get("abgedeckt") or 0)
+    fehlt = int(werte.get("fehlt_anzahl") or 0)
+    bestand = int(werte.get("bestand_laeufe") or 0)
+    ohne_gate = int(werte.get("ohne_gate_anzahl") or 0)
+    echt = int(werte.get("echt") or 0)
+    beleg = int(werte.get("beleg_laeufe") or 0)
+    stale = len(werte.get("nicht_im_bestand") or [])
+    gelistet = len(werte.get("fehlt") or [])
+    zeitraum = f"{werte.get('bestand_von') or '—'} bis {werte.get('bestand_bis') or '—'}"
+    gleichungen = [
+        {"name": "abgedeckt + fehlt = mit Gate",
+         "formel": f"{abgedeckt} + {fehlt} = {bestand}",
+         "links": abgedeckt + fehlt, "rechts": bestand,
+         "nenner": "Läufe mit Gate-Event im gelesenen Bestand",
+         "zeitraum": zeitraum, "ok": abgedeckt + fehlt == bestand},
+        {"name": "mit Gate + ohne Gate = echt",
+         "formel": f"{bestand} + {ohne_gate} = {echt}",
+         "links": bestand + ohne_gate, "rechts": echt,
+         "nenner": "echte Läufe im gelesenen Bestand (ohne Smoke)",
+         "zeitraum": zeitraum, "ok": bestand + ohne_gate == echt},
+        {"name": "abgedeckt + nicht im Bestand = Beleg",
+         "formel": f"{abgedeckt} + {stale} = {beleg}",
+         "links": abgedeckt + stale, "rechts": beleg,
+         "nenner": "Läufe, die das Manifest nennt",
+         "zeitraum": zeitraum, "ok": abgedeckt + stale == beleg},
+        {"name": "gelistete fehlen = min(fehlt, Obergrenze)",
+         "formel": f"{gelistet} = min({fehlt}, {FEHLT_CAP})",
+         "links": gelistet, "rechts": min(fehlt, FEHLT_CAP),
+         "nenner": f"Liste gedeckelt bei {FEHLT_CAP}; die Zahl daneben ist vollständig",
+         "zeitraum": zeitraum, "ok": gelistet == min(fehlt, FEHLT_CAP)},
+    ]
+    return {"stimmig": all(g["ok"] for g in gleichungen),
+            "gleichungen": gleichungen, "geprueft": len(gleichungen),
+            "zeitraum": zeitraum, "quelle": "angezeigte Zahlen dieses Blattes"}
+
+
 def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
     """Was der Beleg zeigt — und was der Bestand kennt: die Vollständigkeitsfrage.
 
@@ -907,7 +961,8 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "md": roh, "manifest": man_file.name, "zeit": _stempel(roh),
         "ok": False, "vollstaendig": False, "fehler": None,
         "beleg_laeufe": 0, "bestand_laeufe": 0, "abgedeckt": 0,
-        "fehlt": [], "fehlt_anzahl": 0, "nicht_im_bestand": [],
+        "fehlt": [], "fehlt_anzahl": 0, "fehlt_cap": FEHLT_CAP,
+        "nicht_im_bestand": [], "zaehlwerk": None,
         "gescannt": 0, "smoke": 0, "echt": 0, "db_zeilen": None,
         "gelesen": 0, "cap": int(cap), "gekuerzt": False, "hinweis": None,
         "ohne_gate_anzahl": 0, "ohne_gate": [],
@@ -972,8 +1027,9 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "beleg_laeufe": len(beleg_ids),
         "bestand_laeufe": len(bestand_ids),
         "abgedeckt": len(beleg_set & bestand_ids),
-        "fehlt": fehlt[:50],
+        "fehlt": fehlt[:FEHLT_CAP],
         "fehlt_anzahl": len(fehlt),
+        "fehlt_cap": FEHLT_CAP,
         "nicht_im_bestand": nicht_im_bestand,
         "ohne_gate_anzahl": len(ohne_gate),
         "ohne_gate": [{"id": str(r.get("id")),
@@ -1003,6 +1059,8 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "alter_s": int((jetzt - beleg_bis).total_seconds()) if beleg_bis else None,
         "gemessen_um": jetzt.strftime("%Y-%m-%d %H:%M:%S"),
     })
+    # Zyklus 25: die Kacheln rechnen sich selbst nach (Formel, Nenner, Zeitraum).
+    ergebnis["zaehlwerk"] = _zaehlwerk(ergebnis)
     return ergebnis
 
 

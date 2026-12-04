@@ -2898,6 +2898,7 @@ function abdeckungBlock() {
       ${a.beleg_bis ? `<div class="origin-pfad" id="pruef-fenster">Zeitfenster: Beleg endet ${esc(a.beleg_bis)}${typeof a.alter_s === 'number' ? ' (vor ' + (a.alter_s / 3600).toFixed(1) + ' Std)' : ''} · gelesener Bestand ${esc(a.bestand_von || '—')} bis ${esc(a.bestand_bis || '—')} · ${a.nach_beleg_anzahl
         ? `<strong>${esc(a.nach_beleg_anzahl)} Lauf/Läufe nach dem Beleg</strong> — nicht in ihm enthalten; seine Zahlen sind ein Schnappschuss, kein Stand von jetzt.`
         : 'keine Läufe nach dem Beleg — die Zahlen reichen bis zum jüngsten Lauf.'}</div>` : ''}
+      ${a.zaehlwerk ? `<div class="origin-pfad" id="pruef-zaehlwerk" ${a.zaehlwerk.stimmig ? '' : 'style="font-weight:600;"'}>Zählwerk ${a.zaehlwerk.stimmig ? '✓' : 'stimmt nicht ✗'}: ${(a.zaehlwerk.gleichungen || []).map(g => `${esc(g.formel)} ${g.ok ? '✓' : '✗'}`).join(' · ')} — ${esc(a.zaehlwerk.geprueft)} Gleichungen aus den angezeigten Zahlen, Zeitraum ${esc(a.zaehlwerk.zeitraum)}.${a.zaehlwerk.stimmig ? '' : ' Nicht stimmig: ' + (a.zaehlwerk.gleichungen || []).filter(g => !g.ok).map(g => esc(g.name)).join(', ') + ' — eine Kachel zählt eine andere Einheit.'}</div>` : ''}
       <div class="origin-pfad">Quelle: ${esc(a.quelle)}</div>
     </div>`;
 }
