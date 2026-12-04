@@ -1444,6 +1444,31 @@ CURSOR_REGEL = (
 # Lesung, dieselben Regeln, dieselbe Snapshot-Id. Unbekannte Id → 400 statt eines
 # leeren Ergebnisses, das wie „nicht gefunden“ aussieht; `run` mit `limit` oder
 # `cursor` → 400, damit keine der beiden Angaben stillschweigend gewinnt.
+class LaufNichtImBestand(ValueError):
+    """`run=<id>` traf keinen geurteilten Lauf — mit **Grund**, nicht nur 400.
+
+    Zyklus 40: eine Id, die in `task_results` steht, aber kein echter Lauf ist
+    (Smoke-Zeile), ist etwas anderes als eine Id, die es gar nicht gibt. Beides
+    ist ein Aufruffehler (400), aber „nicht im Bestand“ wäre für den ersten Fall
+    falsch — die Zeile ist da, sie wird nur nicht gezählt.
+    """
+
+    def __init__(self, nachricht: str, grund: str, im_bestand: bool = False,
+                 db_zeile: bool = False, smoke_grund: str | None = None):
+        super().__init__(nachricht)
+        self.grund = grund
+        self.im_bestand = im_bestand
+        self.db_zeile = db_zeile
+        self.smoke_grund = smoke_grund
+
+    def details(self) -> dict:
+        aus = {"grund": self.grund, "im_bestand": self.im_bestand,
+               "db_zeile": self.db_zeile}
+        if self.smoke_grund:
+            aus["smoke_grund"] = self.smoke_grund
+        return aus
+
+
 FOKUS_REGEL = (
     "`run=<id>` wählt genau einen Lauf aus demselben Bestand — dieselbe Zeile wie "
     "im vollen Bericht, unverändert (kein neues Urteil, keine zweite Lesung); "
@@ -1662,7 +1687,23 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         traf = next((i for i, e in enumerate(urteile)
                      if str(e.get("id") or "") == fokus_id), None)
         if traf is None:
-            raise ValueError(f"Lauf nicht im Bestand: {fokus_id}")
+            # Erst nachsehen, ob die Zeile gelesen wurde, aber kein echter Lauf ist.
+            roh = next((r for r in list(_CACHE.get("runs") or [])
+                        if str(r.get("id") or "") == fokus_id), None)
+            if roh is not None and roh.get("smoke"):
+                grund = str(roh.get("smoke_grund") or "ohne_grund")
+                raise LaufNichtImBestand(
+                    f"Lauf ist eine Smoke-Zeile, kein echter Lauf: {fokus_id} "
+                    f"(Grund: {grund}) — er wird nicht geurteilt; die Regel steht in "
+                    f"`bestand.smoke_regel`",
+                    grund="smoke", im_bestand=False, db_zeile=True, smoke_grund=grund)
+            if roh is not None:
+                raise LaufNichtImBestand(
+                    f"Lauf gelesen, aber nicht geurteilt: {fokus_id} — keine Regel dieses "
+                    f"Repos deckt ihn; er steht nicht in `zeilen`",
+                    grund="nicht_geurteilt", im_bestand=False, db_zeile=True)
+            raise LaufNichtImBestand(f"Lauf nicht im Bestand: {fokus_id}",
+                                     grund="unbekannt")
         fokus = {
             "id": fokus_id,
             "im_bestand": True,

@@ -30,6 +30,7 @@ from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
     persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
     beleg_abdeckung, aufbewahrung, behauptung, report, REPORT_SCHEMA,
+    LaufNichtImBestand as _LaufNichtImBestand,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -226,6 +227,11 @@ async def evidence_report_handler(request):
                     and _etag_wert(request.headers.get("If-None-Match")) in (snap, "*")):
                 return web.Response(status=304, headers=kopf)
         return web.json_response(daten, headers=kopf)
+    except _LaufNichtImBestand as e:
+        # Zyklus 40: 400 bleibt 400 — aber mit Grund, damit „gibt es nicht" und
+        # „ist eine Smoke-Zeile" nicht dieselbe Antwort bekommen.
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": str(e)}, status=400)

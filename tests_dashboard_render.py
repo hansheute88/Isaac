@@ -2623,6 +2623,39 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("ladeReportRun", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_error_card_names_why_the_id_is_not_a_run(self):
+        """Zyklus 40: „gibt es nicht" und „ist eine Smoke-Zeile" sind zwei Antworten.
+
+        Die Karte zeigt den Grund neben dem Satz — samt der zwei Tatsachen, die
+        den Unterschied ausmachen: Zeile in der Datenbank ja/nein und im
+        geurteilten Bestand ja/nein.
+        """
+        report = {
+            "schema": "isaac-evidence-report/1", "ok": False,
+            "fehler": "Lauf ist eine Smoke-Zeile, kein echter Lauf: 23393acc "
+                      "(Grund: provider:benchmark-provider) — er wird nicht geurteilt",
+            "grund": "smoke", "smoke_grund": "provider:benchmark-provider",
+            "im_bestand": False, "db_zeile": True,
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-grund", view)
+        self.assertIn("Grund <code>smoke</code>", view)
+        self.assertIn("Zeile in der Datenbank: ja", view)
+        self.assertIn("im geurteilten Bestand: nein", view)
+        self.assertIn("provider:benchmark-provider", view)
+        self.assertIn("zählt nicht als Lauf", view)
+
+        unbekannt = dict(report, fehler="Lauf nicht im Bestand: gibtsnicht",
+                         grund="unbekannt", im_bestand=False, db_zeile=False)
+        unbekannt.pop("smoke_grund")
+        view2 = self._run({"paare": self.PAARE, "pruefung": None,
+                           "abdeckung": None, "report": unbekannt})
+        self.assertIn("Grund <code>unbekannt</code>", view2)
+        self.assertIn("Zeile in der Datenbank: nein", view2)
+        self.assertIn("weder als Lauf noch als Smoke-Zeile", view2)
+        self.assertNotIn("undefined", view + view2)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -4039,3 +4072,134 @@ class TestReportHTTP(unittest.TestCase):
         self.assertNotEqual(drift["snapshot"]["id"], klein["snapshot"]["id"])
         self.assertEqual(drift["bestand"]["laeufe"], 3, "jetzt drei Läufe, nicht zwei")
         self.assertTrue(drift["seite"]["stimmig"], drift["seite"]["pruefungen"])
+
+
+class TestFokusGrund(unittest.TestCase):
+    """Zyklus 40: eine Id, die es nicht gibt, ist nicht dasselbe wie eine Smoke-Zeile.
+
+    Beide bleiben Aufruffehler (400) — aber „nicht im Bestand“ wäre für die
+    Smoke-Zeile falsch: die Zeile steht in `task_results`, sie wird nur nicht
+    geurteilt. Geprüft über den echten Handler (echtes HTTP) und über `report()`
+    direkt, mit einem eigenen Bestand aus einer Smoke-Zeile und einem echten Lauf.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="report40_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        import monitor_evidence as me
+        self.me = me
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _bestand(self):
+        """Eine Smoke-Zeile (Benchmark-Provider) und ein echter Lauf (`done`)."""
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("lauf-smoke", "2026-12-04T09:00:00", "Testlauf", "", 1.0, 1,
+                 "benchmark-provider"),
+                ("lauf-echt", "2026-12-04T09:10:00", "Auftrag", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "lauf-echt", "status": "done",
+             "ts": "2026-12-04T09:10:00"},
+            {"typ": "capability", "task_id": "lauf-echt", "allowed": True,
+             "resource": "tool:x", "policy_source": "declared", "reason": "test",
+             "ts": "2026-12-04T09:10:01"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    async def _probe(self) -> dict:
+        from aiohttp import ClientSession, web
+        import monitor_server as ms
+        app = web.Application()
+        app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        base = f"http://127.0.0.1:{port}/api/evidence/report"
+        aus: dict = {}
+        try:
+            async with ClientSession() as session:
+                for name, query in (("smoke", "?run=lauf-smoke"),
+                                    ("unbekannt", "?run=gibtsnicht"),
+                                    ("echt", "?run=lauf-echt")):
+                    async with session.get(base + query) as res:
+                        aus[name] = (res.status, res.headers.get("ETag"), await res.json())
+        finally:
+            await runner.cleanup()
+        return aus
+
+    def test_a_smoke_row_is_not_reported_as_missing(self):
+        """Der Grund steht in der Antwort — 400 bleibt 400, aber nicht stumm."""
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, tag, body = aus["smoke"]
+        self.assertEqual(status, 400)
+        self.assertEqual(body["grund"], "smoke")
+        self.assertEqual(body["smoke_grund"], "provider:benchmark-provider")
+        self.assertFalse(body["im_bestand"])
+        self.assertTrue(body["db_zeile"], "die Zeile steht in der Datenbank")
+        self.assertIn("Smoke-Zeile, kein echter Lauf", body["fehler"])
+        self.assertIn("provider:benchmark-provider", body["fehler"])
+        self.assertNotIn("nicht im Bestand", body["fehler"])
+        self.assertIsNone(tag)
+
+        status, _, body = aus["unbekannt"]
+        self.assertEqual(status, 400)
+        self.assertEqual(body["grund"], "unbekannt")
+        self.assertFalse(body["db_zeile"])
+        self.assertNotIn("smoke_grund", body)
+        self.assertIn("nicht im Bestand", body["fehler"])
+
+        status, tag, body = aus["echt"]
+        self.assertEqual(status, 200, "ein echter Lauf bleibt 200")
+        self.assertEqual(body["fokus"]["id"], "lauf-echt")
+        self.assertTrue(body["fokus"]["im_bestand"])
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+
+    def test_the_claim_of_the_error_is_recountable_from_the_rows(self):
+        """Unabhängig von der Antwort: Smoke-Grund und Fehlen aus den Rohdaten."""
+        self._bestand()
+        con = sqlite3.connect(f"file:{self.tmp / 'isaac.db'}?mode=ro", uri=True)
+        try:
+            zeilen = con.execute("SELECT id, description, provider FROM task_results").fetchall()
+        finally:
+            con.close()
+        roh = {i: (d, p) for i, d, p in zeilen}
+        self.assertIn("lauf-smoke", roh, "die Smoke-Id existiert wirklich")
+        self.assertIn("benchmark-provider", roh["lauf-smoke"][1])
+        self.assertNotIn("gibtsnicht", roh)
+
+        with self.assertRaises(self.me.LaufNichtImBestand) as ctx:
+            self.me.report(run="lauf-smoke")
+        self.assertEqual(ctx.exception.grund, "smoke")
+        self.assertEqual(ctx.exception.details()["smoke_grund"], "provider:benchmark-provider")
+        self.assertTrue(ctx.exception.details()["db_zeile"])
+
+        with self.assertRaises(self.me.LaufNichtImBestand) as ctx:
+            self.me.report(run="gibtsnicht")
+        self.assertEqual(ctx.exception.grund, "unbekannt")
+        self.assertFalse(ctx.exception.details()["db_zeile"])
+
+        bericht = self.me.report(run="lauf-echt")
+        self.assertEqual(bericht["fokus"]["id"], "lauf-echt")
+        self.assertEqual(bericht["bestand"]["smoke"], 1)
+        self.assertEqual(bericht["bestand"]["laeufe"], 1)

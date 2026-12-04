@@ -2984,9 +2984,19 @@ function reportBlock() {
   const r = STATE.report;
   if (!r) return '';
   if (r.fehler) {
+    // Zyklus 40: der Grund steht neben dem Satz — „gibt es nicht" und „ist eine
+    // Smoke-Zeile" sind verschiedene Antworten, auch wenn beide 400 sind.
+    const grundSatz = r.grund === 'smoke'
+      ? `Die Id steht in der Datenbank, ist aber eine Smoke-Zeile (Grund: ${r.smoke_grund || '—'}) — sie wird nicht geurteilt und zählt nicht als Lauf.`
+      : r.grund === 'nicht_geurteilt'
+        ? 'Die Id wurde gelesen, aber keine Regel dieses Repos urteilt sie — sie steht nicht in den Zeilen des Berichts.'
+        : r.grund === 'unbekannt'
+          ? 'Die Id kommt in den gelesenen Zeilen nicht vor — weder als Lauf noch als Smoke-Zeile.'
+          : '';
     return `<div class="origin-card warn" id="pruef-report" role="alert" data-zustand="fehler">
         <div class="origin-head"><span class="badge badge-rose">Bericht nicht lesbar</span>
         <span class="origin-satz">${esc(r.fehler)}</span></div>
+        ${r.grund ? `<div class="origin-pfad" id="pruef-report-grund">Grund <code>${esc(r.grund)}</code>${typeof r.db_zeile === 'boolean' ? ` · Zeile in der Datenbank: ${r.db_zeile ? 'ja' : 'nein'}` : ''}${typeof r.im_bestand === 'boolean' ? ` · im geurteilten Bestand: ${r.im_bestand ? 'ja' : 'nein'}` : ''} — ${esc(grundSatz)}</div>` : ''}
       </div>`;
   }
   const u = (r.unknown && Array.isArray(r.unknown.laeufe)) ? r.unknown.laeufe : [];

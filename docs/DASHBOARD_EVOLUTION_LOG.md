@@ -4023,3 +4023,101 @@ Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7b
 **Commit dieses Zyklus:** `6f4c9d2` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **49** im Artifact (9 neue datierte Fundstellen,
 1 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 40 · 04.12.2026 · Eine Smoke-Zeile ist nicht „nicht im Bestand"
+
+**Prüfung des Ist-Stands aus Zyklus 39 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `6f4c9d2` und `50137ab` im Verlauf, `HEAD = 50137ab` |
+| Remote-Verweis | identisch mit `HEAD` (`50137abe52a7…`) |
+| Kernel | lief (PID 569), `GET /` **200**, `/healthz` **200** |
+| `/api/evidence/report` | **57 / 1127**, `smoke 1070`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 30`, 4 Gleichungen, `abgleich {geprueft 4, stimmig true}`, letzte `1127 = 1127`, `snapshot **c9292b12**…` |
+| `/api/evidence/behauptung` | **57 / 1127**, `smoke 1070`, **dieselbe** `snapshot_id`, **derselbe** `ETag`, `no-store` |
+| `If-None-Match` | **304** ohne Body — auf beiden Endpunkten |
+| Abweichung | **keine.** Die Vorgabezahlen stimmten Zeile für Zeile (57/1127 = 54/1124 + die drei Goal-Läufe des Endstarts aus Zyklus 39; `ohne_behauptung 30` = 27 + 3) |
+
+**Kandidatenprüfung — was zuerst geprüft und verworfen wurde** (in dieser Reihenfolge)
+
+1. **Browser-Optik** („einzigartige Optik"): die Preview verlangt weiter „Sign-in required" — ohne Browser kein Beleg, also heute nicht schließbar.
+2. **Provider, R/W/X-Erteilung, Aufbewahrungspolicy, Berichtssignatur mit zweitem Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act-Fenster:** Nutzerentscheidung.
+3. **`belegt 0` / R1:** im echten Bestand nicht erreichbar (implicit-deny); „belegen" hiesse hier erfinden.
+4. **Die vier alten `running`-Läufe** (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`): ausdrücklich unangetastet.
+5. **Trace je Lauf / Gate-Zustand „held" / `record_*`:** kernel-blockiert, ohne Änderung an Kernel-Code nicht belegbar.
+6. **OWASP-Export / Spec-Behauptung:** Spec nicht belegbar — keine Quelle mit Datum im Quelltext.
+7. **`unknown`-Listenobergrenze sichtbar machen:** im echten Bestand stehen **0** Läufe in der unknown-Warteschlange — eine Kürzung wäre nur synthetisch vorführbar, also nicht belegbar. Verworfen.
+8. **Snapshot-/ETag-Punkt:** in Zyklus 39 geschlossen — nicht erneut bearbeitet.
+
+**Gefunden und geschlossen: der Fokus-Fehler nennt den falschen Grund.**
+
+`?run=<id>` antwortete für **jede** Id, die nicht geurteilt wird, mit „Lauf nicht im Bestand: <id>" und `400`.
+Am laufenden Kernel nachgemessen: die Id `23393acc` steht in `task_results` (provider `benchmark-provider`) — sie
+**existiert**, sie wird nur nach der Smoke-Regel nicht als Lauf gezählt. Die Antwort sagte trotzdem „nicht im Bestand".
+Bei **1 070 Smoke-Zeilen** im Bestand ist das kein Randfall: wer eine Id aus dem Protokoll nachschlägt, bekommt eine
+falsche Auskunft über die Datenbank.
+
+- `LaufNichtImBestand` trägt jetzt `grund` (`smoke` / `nicht_geurteilt` / `unbekannt`), `db_zeile`, `im_bestand` und bei
+  Smoke zusätzlich `smoke_grund` (die Regel, die gegriffen hat).
+- Der Handler liefert diese Felder im 400-Body mit; **400 bleibt 400** — eine abgelehnte Anfrage wird nicht still zur
+  leeren Liste. `unbekannt` heisst weiter „nicht im Bestand", `smoke` heisst „Zeile da, kein echter Lauf, Grund X".
+- Prüfstand-Karte `#pruef-report-grund`: „Grund `smoke` · Zeile in der Datenbank: ja · im geurteilten Bestand: nein —
+  Die Id steht in der Datenbank, ist aber eine Smoke-Zeile (Grund: …) — sie wird nicht geurteilt und zählt nicht als Lauf."
+
+**Am laufenden Kernel gemessen (PID 2089, `GET /` und `/healthz` je 200)**
+
+| Anfrage | Antwort |
+|---|---|
+| `?run=087b5aa2` (echter Lauf aus `zeilen`) | **200**, genau 1 Zeile, `fokus.id = 087b5aa2` |
+| `?run=23393acc` (Benchmark-Zeile) | **400** · `grund: smoke` · `smoke_grund: provider:benchmark-provider` · `db_zeile: true` · `im_bestand: false` · Satz: „Lauf ist eine Smoke-Zeile, kein echter Lauf: 23393acc (Grund: provider:benchmark-provider) — er wird nicht geurteilt; die Regel steht in `bestand.smoke_regel`" |
+| `?run=gibtsnicht` | **400** · `grund: unbekannt` · `db_zeile: false` · „Lauf nicht im Bestand: gibtsnicht" |
+| `report` / `behauptung` (unverändert) | 200 / 200 · **57 / 1127** · `smoke 1070` · `snapshot c9292b12…` · derselbe `ETag` |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, ohne Berichts-Code)**
+
+`1127` Zeilen; `23393acc` **existiert** dort mit provider `benchmark-provider`; `gibtsnicht` **existiert nicht** (0 Treffer);
+`1127 − 57 = 1070` = `smoke` des Berichts; Benchmark-Provider-Zeilen 949, mock 38 (die Gründe aus Zyklus 38 bleiben
+unverändert). Die Aussage „Zeile in der Datenbank: ja/nein" ist damit aus den Rohdaten reproduzierbar, nicht aus der Antwort.
+
+**Recherche (neu seit Liste Rev 49, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| quantaintelligence.ai, *What an Agent Sees When a Query Returns Null* — https://quantaintelligence.ai/blog/what-an-agent-sees-when-a-query-returns-null | 20.10.2026 | Ein Agent, der „absence" und „out of reach" nicht unterscheiden kann, meldet „nothing found" für Daten, die es gibt |
+| restfulapi.net, *HTTP Status 404 (Not Found)* — https://restfulapi.net/http-status-404-not-found/ | 01.10.2026 („Last Updated") | 404 sagt nicht, ob das Fehlen vorübergehend oder endgültig ist — der Grund gehört in die Antwort |
+| habil.mx, *HTTP status codes in a business API* — https://www.habil.mx/en/blog/http-status-codes-business-api | 20.10.2026 | 404 vs. 410: „existed and was permanently withdrawn" — Status allein trägt den Grund nicht |
+| ones.com, *How Teams Should Document HTTP Status-Code Behavior* — https://ones.com/blog/how-teams-should-document-http-status-code-behavior-in-multi-team-api-specifications | 28.10.2026 | „Be precise about tradeoffs … rather than implying every 404 has one cause" |
+| safeguard.sh, *Should an API return 403 or 404 for another tenant's object?* — https://safeguard.sh/resources/blog/should-an-api-return-403-or-404-for-another-tenants-object | 19.10.2026 | Eine Regel, überall gleich, und die Antworten unterscheidbar halten |
+| safeguard.sh, *What should an API error response include and hide?* — http://safeguard.sh/resources/blog/api-error-responses-what-to-return-and-what-to-hide | 18.10.2026 („Last reviewed: 19 October 2026") | Feldgenaue Gründe helfen echten Clients; nur Interna bleiben draussen |
+| axonbuild.com, *API Error Handling Best Practices: One Shape, Right Codes* — https://axonbuild.com/blog/api-error-handling-best-practices | 04.10.2026 | „The single resource the URL names does not exist" ist **ein** Fall — nicht der einzige |
+| dev.to/davidrewrites, *I pulled 4 real error messages from live APIs today* — https://dev.to/davidrewrites/i-pulled-4-real-error-messages-from-live-apis-today-here-is-what-each-one-gets-wrong-2o9j | 17.10.2026 | GitHub: „two different problems, one identical message" — genau unser Fehler |
+
+Bewusst ausgelassen (kein Datum im Quelltext): quantaintelligence.ai, *Writing API Error Responses That Clients Can Act On*
+(Text ohne Veröffentlichungsdatum). Ebenfalls nicht eingetragen, weil **Dublette**: voxgig.com, *How to choose the HTTP
+status for each error* (30.11.2026) — steht bereits in Liste 36.
+
+**Prüfungen.** Block A **474 OK** (328,7 s; 471 + 3 neue Tests), Block B **114 OK** (72,2 s) = **588**, kein Verlust
+(471/114 → 474/114). Beide mit **gestopptem** Kernel; `data/` danach **unverändert `56474e60…`** (33 Dateien).
+Der Endstart (PID 4218) schrieb **3 Dateien**: `audit.jsonl`, `background_state.json`, `decay_state.json` —
+**kein** `isaac.db`, also keine neuen Läufe (57/1127 bleibt). `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK
+(1 Scriptblock, 216 158 Zeichen). Baum (`c0f6a57a…`, 822 Dateien) unverändert bis auf `dashboard.html`,
+`monitor_evidence.py`, `monitor_server.py`, `tests_dashboard_render.py`.
+
+Neu: `test_a_smoke_row_is_not_reported_as_missing` (HTTP: 400 mit `grund`/`smoke_grund`/`db_zeile`, echter Lauf
+weiter 200 mit `ETag`), `test_the_claim_of_the_error_is_recountable_from_the_rows` (Grund und Fehlen aus den Rohzeilen,
+`report(run=…)` direkt) und `test_the_error_card_names_why_the_id_is_not_a_run` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py` (Ausnahme + Grund), `monitor_server.py` (400-Body),
+`dashboard.html` (Karte), `tests_dashboard_render.py`; Kernel, Executor, Memory, Governance nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — geprüft sind Node-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1. Die vier alten `running`-Läufe
+(`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
+`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **50** im Artifact.
