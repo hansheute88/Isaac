@@ -36,6 +36,21 @@ Env (Defaults sicher): `ISAAC_REPO_MAP`, `ISAAC_CODE_EDIT`, `ISAAC_CODE_EDIT_DRY
 
 **Do-NOT (Coding):** Aider wholesale · Fuzzy-Apply · CHAT→Repo-Write · force-push · ungebundene Auto-Commits.
 
+### Start (Cloud-Vorschau)
+
+```bash
+sh run_isaac.sh preview [PORT]    # Default 3000: Dashboard + WebSocket (/ws) auf einem Port, 0.0.0.0
+                                  # baut .venv nach einem Restore aus requirements-free.txt neu auf
+                                  # prüft OPENROUTER_MODEL vor dem Start (toter Slug → Exit 3)
+ISAAC_REQUIREMENTS=requirements.txt sh run_isaac.sh preview   # volle Requirements
+ISAAC_PREVIEW_BROWSER=1 sh run_isaac.sh preview               # + Playwright/Chromium
+                                                                  #   (holt fehlende System-Libs ohne root nach runtime/syslibs;
+                                                                  #    ldd-Check: fehlt danach noch eine Lib → Exit 1)
+```
+
+`sh run_isaac.sh` ohne Argument bleibt der normale Start (Termux → `start_termux.sh`, sonst `start_alpine.sh`).
+Stop: `kill "$(cat runtime/isaac.pid)"`.
+
 ### Validierung (Pflicht vor „fertig“)
 
 ```bash

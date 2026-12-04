@@ -4,5 +4,8 @@
 aiohttp>=3.9.0
 websockets>=12.0
 python-dotenv>=1.0.0
+
+# Dashboard/API + Validierung (sanity_check.py importiert monitor_api)
+Flask>=3.0.0
 # JSON-Schema-Prüfung der MCP-Tool-Argumente (tool_argument_guard.py)
 jsonschema>=4.18.0
