@@ -3374,5 +3374,6 @@ Node-Harness und echte HTTP-Antworten; das Blättern *über* eine Änderung am l
 (Seite 1 → echter Lauf → Seite 2), nicht als Dauerbetrieb; Signatur des Berichts und Zeitanker (Nutzerentscheidung);
 `belegt`/R1; Provider; R/W/X-Erteilung; zweites Backup-Medium; Keyset/Rotation; EU-AI-Act-Fenster.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
-(`tests_dashboard_render.py`) und dieser Log-Abschnitt.
+**Commit dieses Zyklus:** `e35ee51` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; gepusht als `e03a30e..e35ee51`. Der Hash-Nachtrag ist ein
+eigener, zweiter Commit. Listenrevision **42** steht im Artifact (6 neue datierte Fundstellen, 8 verworfene ohne Datum).
