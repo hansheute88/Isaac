@@ -4604,6 +4604,6 @@ Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` un
 Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` selbst ist ein offener Punkt für einen
 späteren Takt (Kernel-Schreibpfad, nicht Dashboard).
 
-**Commit dieses Zyklus:** siehe Hash-Nachtrag unten — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+**Commit dieses Zyklus:** `0aab727` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **54** im Artifact (9 neue datierte Fundstellen,
-1 Dublette bewusst ausgelassen).
+1 Dublette bewusst ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
