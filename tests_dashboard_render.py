@@ -2234,6 +2234,57 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertLess(view.index("f74bee3e"), view.index("abc12345"))
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_names_the_row_contract(self):
+        """Zyklus 48: die Karte sagt, was eine Berichtszeile trägt — und rechnet es nach."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 10:30:00",
+                "generiert_um_iso": "2026-12-04T10:30:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 0, "widerspruch": [], "widerspruch_gezeigt": 0,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [{"id": "7c2624d4", "erstellt": "2026-12-01 11:00:00",
+                            "status": "running", "behauptung": True,
+                            "behauptung_quelle": "task_results-Zeile", "urteil": "fraglich",
+                            "regel": "R2", "satz": "jede Prüfung wurde verweigert",
+                            "erlaubt": 0, "pruefungen": 3, "verweigert": 3,
+                            "widerspruch": True, "provider": "none",
+                            "quelle": "task_results+audit.jsonl", "trace_quelle": "audit.jsonl"}],
+                "zeilen_felder": ["id", "erstellt", "status", "behauptung", "behauptung_quelle",
+                                  "urteil", "regel", "satz", "erlaubt", "pruefungen",
+                                  "verweigert", "widerspruch", "provider", "quelle",
+                                  "trace_quelle"],
+                "zeilen_regel": "Jede Zeile nennt Id, Zeit, Status, Urteil, Regel und den Satz",
+                "zeilen_pruefungen": [{"name": "jede Zeile mit Regel trägt den Satz",
+                                       "formel": "1 = 1", "ok": True}],
+                "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-report-zeilen"', view)
+        self.assertIn("dieselbe Id trägt hier dieselben Werte", view)
+        self.assertIn("<strong>Satz</strong>", view)
+        self.assertIn("1 = 1 ✓", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_cut_claim_list_names_count_and_place(self):
         """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
         view = self._run({
@@ -4819,3 +4870,74 @@ class TestBehauptungListeIstGekuerztUndSagtEs(unittest.TestCase):
         self.assertEqual(genau["liste_nicht_gezeigt"], 0)
         self.assertTrue(genau["liste_stimmig"])
         self.assertEqual(len(genau["liste"]), 3)
+
+
+class TestBerichtszeileTraegtDasUrteilMitSatz(unittest.TestCase):
+    """Zyklus 48: Eine Zeile des Berichts sagt dasselbe wie dieselbe Id in der Liste.
+
+    Zyklus 47 verweist für die gekürzten Zeilen auf den Bericht. Dort standen Urteil
+    und Regel, aber nicht der Satz, warum das Urteil gilt (`satz`) und nicht der
+    Provider — die Behauptungsliste hatte beides. Zwei Darstellungen desselben Laufs
+    müssen denselben Lauf beschreiben.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="zeile48_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("z-done", "2026-12-03T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("z-fail", "2026-12-03T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("z-offen", "2026-12-03T12:00:00", "Testlauf", "", 1.0, 1, "weather_api")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "z-done", "status": "done", "ts": "2026-12-03T10:00:00"},
+            {"typ": "capability", "task_id": "z-done", "allowed": True, "resource": "tool:x",
+             "policy_source": "declared", "reason": "test", "ts": "2026-12-03T10:00:01"},
+            {"typ": "task", "task_id": "z-fail", "status": "failed", "ts": "2026-12-03T11:00:00"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_a_report_row_carries_judgement_rule_and_reason(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        self.assertTrue(rpt["zeilen_stimmig"])
+        self.assertEqual(len(rpt["gleichungen"]), 4, "die vier Zahlen-Gleichungen bleiben")
+        for z in rpt["zeilen"]:
+            self.assertIn("satz", z, "jede Zeile nennt den Satz der Regel")
+            self.assertIn("provider", z)
+            if z["regel"] is not None:
+                self.assertTrue(str(z["satz"] or "").strip(),
+                                f"{z['id']}: Regel ohne Satz")
+            self.assertIn(z["id"], [u["id"] for u in me.behauptung(limit=10)["liste"]])
+        self.assertEqual(rpt["zeilen_felder"], sorted(rpt["zeilen"][0].keys()),
+                         "die Feldliste beschreibt genau die Zeile")
+
+    def test_the_same_id_says_the_same_in_both_endpoints(self):
+        import monitor_evidence as me
+        rpt = {z["id"]: z for z in me.report(limit=10)["zeilen"]}
+        lst = {z["id"]: z for z in me.behauptung(limit=10)["liste"]}
+        gemeinsam = set(rpt) & set(lst)
+        self.assertTrue(gemeinsam)
+        for i in gemeinsam:
+            self.assertEqual((rpt[i]["urteil"], rpt[i]["regel"], rpt[i]["satz"]),
+                             (lst[i]["urteil"], lst[i]["regel"], lst[i]["satz"]),
+                             f"{i}: Bericht und Liste widersprechen sich")
+            self.assertEqual(rpt[i]["provider"], lst[i]["provider"])
+            self.assertEqual(rpt[i]["behauptung"], lst[i]["behauptet"])

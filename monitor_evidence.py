@@ -1660,6 +1660,12 @@ def _liste_zaehlwerk(liste: list[dict], laeufe: int, limit: int) -> dict:
     }
 
 
+ZEILEN_REGEL = (
+    "Jede Zeile nennt Id, Zeit, Status, Behauptung samt Quelle, Urteil, Regel, den "
+    "Satz, warum dieses Urteil gilt, die Prüfzahlen, den Widerspruch und den Provider — "
+    "dieselbe Id trägt hier dieselben Werte wie in der Liste von "
+    "`/api/evidence/behauptung`; `satz` ist der Text der Regel, keine neue Bewertung")
+
 SNAPSHOT_WIEDERHOLUNG = (
     "Der Bericht ist wiederholbar: `etag` = W/\"<snapshot.id>\" benennt den Bestand, "
     "nicht die Seite (er ändert sich nicht mit `limit` oder `cursor`). Ein Abruf mit "
@@ -1882,6 +1888,29 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)),
                                          zeilen[-1], snap, filter_wert)
                             if zeilen and ab + len(zeilen) < len(liste) else None)
+    # Zyklus 48: was eine Zeile verspricht, wird in der Antwort selbst geprüft.
+    mit_regel = [e for e in zeilen if e.get("regel") is not None]
+    bestand_ids = {str(e.get("id") or "") for e in liste}
+    zeilen_pruefungen = [
+        {"name": "jede Zeile mit Regel trägt den Satz der Regel",
+         "links": sum(1 for e in mit_regel if str(e.get("satz") or "").strip()),
+         "rechts": len(mit_regel),
+         "ok": all(str(e.get("satz") or "").strip() for e in mit_regel),
+         "formel": (f"{sum(1 for e in mit_regel if str(e.get('satz') or '').strip())}"
+                    f" = {len(mit_regel)}")},
+        {"name": "Seitenfenster = min(limit, von − position)",
+         "links": len(zeilen),
+         "rechts": (1 if fokus is not None else min(limit, len(liste) - ab)),
+         "ok": len(zeilen) == (1 if fokus is not None else min(limit, len(liste) - ab)),
+         "formel": (f"{len(zeilen)} = "
+                    f"{1 if fokus is not None else min(limit, len(liste) - ab)}")},
+        {"name": "jede Zeile stammt aus der Liste dieser Abfrage",
+         "links": sum(1 for e in zeilen if str(e.get("id") or "") in bestand_ids),
+         "rechts": len(zeilen),
+         "ok": all(str(e.get("id") or "") in bestand_ids for e in zeilen),
+         "formel": (f"{sum(1 for e in zeilen if str(e.get('id') or '') in bestand_ids)}"
+                    f" = {len(zeilen)}")},
+    ]
     snapshot = {
         "id": snap,
         "regel": SNAPSHOT_REGEL,
@@ -2048,11 +2077,22 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "zeilen": [{
             "id": e["id"], "erstellt": e["erstellt"], "status": e["status"],
             "behauptung": e["behauptet"], "behauptung_quelle": e["behauptung_quelle"],
-            "urteil": e["urteil"], "regel": e["regel"],
+            "urteil": e["urteil"], "regel": e["regel"], "satz": e.get("satz"),
             "erlaubt": e["erlaubt"], "pruefungen": e["pruefungen"],
             "verweigert": e["verweigert"], "widerspruch": e["widerspruch"],
+            "provider": e.get("provider"),
             "quelle": e["quelle"], "trace_quelle": e["trace_quelle"],
         } for e in zeilen],
+        # Zyklus 48: die Zeile trägt jetzt denselben Satz und denselben Provider wie
+        # dieselbe Id in der Behauptungsliste — der Bericht ist der Ort, an dem die
+        # übrigen Zeilen stehen (Zyklus 47), also muß er sie auch erklären können.
+        "zeilen_felder": sorted([
+            "id", "erstellt", "status", "behauptung", "behauptung_quelle", "urteil",
+            "regel", "satz", "erlaubt", "pruefungen", "verweigert", "widerspruch",
+            "provider", "quelle", "trace_quelle"]),
+        "zeilen_regel": ZEILEN_REGEL,
+        "zeilen_pruefungen": zeilen_pruefungen,
+        "zeilen_stimmig": all(p["ok"] for p in zeilen_pruefungen),
         "snapshot": snapshot,
         "seite": seite,
         "fokus": fokus,

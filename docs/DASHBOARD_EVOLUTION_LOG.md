@@ -5051,3 +5051,126 @@ offen; aufgeblähter `data/`-Bestand (1 154 Zeilen) ist Besitzerentscheidung.
 **Commit dieses Zyklus:** `5ae75ac` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **57** im Artifact (6 neue datierte
 Fundstellen, 4 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 48 · 04.12.2026 · Dieselbe Id, zwei Antworten — jetzt derselbe Satz
+
+**Prüfung des Ist-Stands aus Zyklus 47 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `5ae75ac` (Code/Tests/Log) und `fcce63c` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `fcce63cca0449f3b6d77366fbc686f1777086541` — **HEAD = REMOTE** |
+| Kernel | lief, PID 5071, `/` und `/healthz` je **200** |
+| `report` | **84 / 1154**, `smoke 1070`, `echt 84`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 57`, Gleichungen `27 = 27 · 0 = 0 · 84 = 84 · 1154 = 1154`, `snapshot 22d0bcbc…`, `2026-12-04T10:26:57+00:00` + `+0000` |
+| `behauptung` | **84 / 1154**, `liste_gezeigt 50` / `liste_nicht_gezeigt 34` / `liste_stimmig true`, **derselbe `ETag`**, derselbe Augenblick |
+| Prüfstände (47) | 492 OK / 114 OK |
+| Abweichung | **keine** — alle Zahlen, beide Listenwerte, `snapshot`, `ETag` und Zeitangaben stimmen |
+
+Nachgemessen und unberührt: **304** ohne Body + `Vary: Accept` (auch 200); **406** mit `angeboten ["application/json"]`
+für `application/xml`, `text/csv`, `application/xml, */*;q=0`; **200** für `*/*` und `application/json`; **400** für
+unbekannte/doppelte Parameter und für `limit=0/-1/abc/10000/501`; Zeit mit Zone/Offset in beiden Endpunkten, deckungsgleich
+mit `date -u`; Filter-Seite 2 Position 5 von 27 mit `stimmig true` und `snapshot.gleich true`; Cursor-Wechsel beide
+Richtungen **400**, unbekannter Filter im Token **400**, `nur` leer/`nur`+`run` **400**.
+
+**Kandidatenprüfung für Zyklus 48**
+
+1. **Offset in `audit.jsonl`** — Kernel-Schreibpfad (`audit.py`): nur durch Eingriff am Protokoll belegbar. **Fällt weg.**
+2. **Cursor-Signatur/HMAC** — braucht einen Schlüssel (Nutzerentscheidung wie Keyset/Rotation). **Fällt weg.**
+3. **Browser-Optik** — Preview verlangt „Sign-in required". **Fällt weg.**
+4. **Provider, R/W/X, Policy, zweiter Zeitanker, Backup-Medium, EU-AI-Act** — Nutzerentscheidung.
+5. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — nicht erreichbar/kernel-blockiert.
+6. **`data/`-Bestand (1 154 Zeilen)**, unversionierte Schreiber außerhalb `data/` — Besitzerentscheidung bzw. nicht über HTTP belegbar.
+7. **Eine Zeile im Bericht sagt weniger als dieselbe Zeile in der Liste** — **genommen.**
+
+**Gefunden und geschlossen: der Bericht nannte Urteil und Regel, aber nicht den Grund.**
+
+Zyklus 47 schickt Leser für die gekürzten 34 Zeilen in den Bericht. Dort stand je Lauf: `urteil`, `regel`, Prüfzahlen,
+`widerspruch` — **nicht** der Satz, warum das Urteil gilt (`satz`), und **nicht** der Provider. Die Behauptungsliste
+hatte beides. Zwei Darstellungen desselben Laufs müssen denselben Lauf beschreiben, sonst ist „die übrigen stehen im
+Bericht" nur halb wahr: man findet die Zeile, aber nicht ihre Begründung.
+
+**Umgesetzt (Code, Tests, Karte):**
+
+- `report.zeilen[]` trägt jetzt `satz` und `provider` — aus **derselben** Funktion (`urteil_fuer_lauf`), keine zweite
+  Bewertung, kein abgeleiteter Text.
+- `ZEILEN_REGEL` im Klartext (was eine Zeile verspricht; „dieselbe Id trägt hier dieselben Werte wie in der Liste"),
+  `zeilen_felder` (die 15 Feldnamen, sortiert) und drei in der Antwort nachgerechnete Prüfungen:
+  „jede Zeile mit Regel trägt den Satz" (`50 = 50`), „Seitenfenster = min(limit, von − position)" (`50 = 50`),
+  „jede Zeile stammt aus der Liste dieser Abfrage" (`50 = 50`).
+- Die vier Zahlen-Gleichungen bleiben **unverändert** (27/0/84/1154) — die Zeilenprüfungen sind ein eigener Block
+  (`zeilen_pruefungen`, `zeilen_stimmig`), damit die bestehende Baseline nicht umgedeutet wird.
+- Karte `#pruef-report-zeilen`: nennt die Zeilenfelder, den Satz als Pflichtteil, den Kreuzverweis auf die
+  Behauptungsliste und die drei Formeln mit ✓.
+
+**Am laufenden Kernel gemessen**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /report` (10:29, PID 6240) | **200** · **84 / 1154** · `zeilen_stimmig true` · Prüfungen `50 = 50`, `50 = 50`, `50 = 50` · 15 Felder |
+| Seiten-Walk (`limit=50` + Cursor) | **84 Zeilen**, jede Zeile mit Regel trägt einen nicht-leeren `satz` |
+| Kreuzvergleich Bericht ↔ Liste | **50 gemeinsame Ids**, `urteil`/`regel`/`satz`/`provider`/`behauptung` **alle gleich** |
+| Nach Endstart (10:38, PID 8362) | **84 / 1154** · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 57` · `snapshot 22d0bcbc…` · beide Endpunkte derselbe `ETag`, dieselbe Zeit `2026-12-04T10:38:00+00:00` · `UTC` / `+0000` |
+| 304 / 406 / 400 | **304** + `Vary` · **406** mit `angeboten ["application/json"]` · **400** ×6 (unbekannt, doppelt, `nur=quatsch`, `nur=`, `nur`+`run`) |
+| Filter / Cursor | Seite 2 Position 5 von 27, `stimmig true`, `snapshot.gleich true` / Wechsel **400** |
+
+**Unabhängige Nachrechnung (rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).** **1154** Zeilen, Smoke **1070**,
+echt **84**, `1154 = 84 + 1070`, **27** Widersprüche (`running 27` / `failed 57`). Die neue Zusicherung selbst: der
+Bericht liefert im Seiten-Walk genau **84** Zeilen (= Zahl der echten Läufe aus SQL), jede Zeile mit Regel hat einen
+Satz, und für die 50 Ids, die in beiden Antworten stehen, sind Urteil, Regel, Satz, Provider und Behauptung identisch —
+die Gleichheit ist über die Rohzeilen-Zahl gedeckt, nicht behauptet.
+
+**Lauf-Differenz.** **Keine.** Die Zählung steht seit dem Start 10:24 (Gruppe `10:24:29`, 3 Zeilen) bei 84 / 1154; der
+Start 10:24 und der Endstart 10:37 haben je **keine** Goal-Zeile erzeugt (gemessen: `laeufe 84` vor den Prüfblöcken,
+`84` danach, `snapshot 22d0bcbc…` unverändert). Goal-Gruppen im Bestand: `09:28:08` (1), `09:53:38` (3), `10:24:29` (3)
+— je Ausschüttung drei Zeilen, nicht je Start.
+
+**Recherche (neu seit Liste 57, keine Dublette zu Rev 39–57; Datum = publishDate/Angabe der Seite)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [dev.to (lukman-ss) — API Versioning with Separate Invoice Contracts](https://dev.to/lukman-ss/api-versioning-with-separate-invoice-contracts-42cg) | 30.09.2026 | „One domain model, two response models": getrennte Mapper je Vertrag, gleiche Repository-Quelle — Divergenz ist eine bewusste Entscheidung, nicht ein Nebeneffekt |
+| [apicomparator.com — How to Compare Two API Responses](https://www.apicomparator.com/guides/compare-api-responses) | 03.09.2026 | Fünf Vergleichsebenen (Status, Header, Struktur, Werte, Typen); „Do equivalent requests return equivalent information?" |
+| [nashtechglobal — Exploratory Data Consistency Testing](https://blog.nashtechglobal.com/exploratory-data-consistency-testing) | 26.11.2026 | „Do these two representations preserve the same business meaning?" — nicht Byte-Gleichheit, sondern Bedeutung |
+| [Kattiell/parity-gate](https://github.com/Kattiell/parity-gate) | 12.09.2026 | Vertrag hält Typen/Requiredness/Statuscodes, „never values"; Shape-Drift getrennt von Wert-Drift |
+| [mehdi.cz — Contract Tests That Detect Provider Drift](https://www.mehdi.cz/blog/contract-tests-that-detect-provider-drift-before-production) | 25.09.2026 | Vier Vertragsebenen: transport, structure, **behaviour**, **semantics** — ein Schema beweist keine Bedeutung |
+| [restfulapi.net — Contract Testing REST APIs with Pact](https://restfulapi.net/contract-testing-rest-apis-with-pact) | 30.09.2026 | „Leave out every field the consumer ignores" — und was ein Vertrag festhält, wenn ein Feld dazukommt |
+| [yashkapure.com — API Contracts Between Frontend and Backend](https://www.yashkapure.com/en/blog/api-contracts-between-frontend-and-backend) | 23.05.2026 | Geteilte Schemas als eine Quelle; Vertragstests prüfen die echte Antwort gegen das Schema |
+
+Bewusst ausgelassen (kein Datum belegbar): [docs.pact.io — Consumer Tests (Go)](https://docs.pact.io/implementation_guides/go/docs/consumer),
+[Data Contract CLI — HTTP API](https://cli.datacontract.com/testing/api) und
+[arn0ld87/agora — api-contracts.md](https://github.com/arn0ld87/agora/blob/main/docs/api-contracts.md) (dort steht die
+Regel „Pydantic-Vertrag + Serialisierung + Zod-Spiegel + Regressionstests in einem Slice" sogar im Klartext).
+
+**Prüfungen.** Block A **495 OK** (382,8 s; 492 + 3 neue Tests), Block B **114 OK** (76,8 s) = **609**, kein Verlust
+gegenüber 492/114. Beide mit **gestopptem** Kernel; `data/` davor und danach **unverändert `b930198be2…`** (33 Dateien),
+`--vergleich` Exit 0. `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (175 517 Zeichen).
+
+Ein Zwischenlauf war rot und ist im Log, weil er echt war: der neue Karten-Test behauptete, der Satz stehe **in der
+Karte** — dort steht er nicht (die Karte nennt den Vertrag, die Zeile steht im Payload). Die Erwartung ist auf das
+korrigiert, was die Karte wirklich zeigt (`<strong>Satz</strong>`, den Kreuzverweis und die Formel), nicht die Prüfung
+entfernt. Außerdem brach die Shell zweimal ab (Verbindung), der B-Block wurde deshalb neu gestartet; das Ergebnis steht
+mit eigener Log-Datei.
+
+Boot-Schreibvorgänge: der Endstart 10:37 schrieb **3 Dateien** — `audit.jsonl`, `background_state.json`,
+`decay_state.json`; `isaac.db` blieb unverändert, weil **keine** Goal-Zeile dazukam (84 vor und nach dem Start).
+
+Neu: `TestBerichtszeileTraegtDasUrteilMitSatz` (2 Tests: jede Zeile mit Regel trägt einen Satz und die Feldliste
+beschreibt die Zeile; dieselbe Id sagt in beiden Endpunkten dasselbe) und
+`test_the_report_card_names_the_row_contract` (Karte) — dazu `satz`/`provider` je Zeile, `zeilen_felder`,
+`zeilen_regel`, `zeilen_pruefungen`, `zeilen_stimmig`.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind Render-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1; Cursor-Signatur nicht umgesetzt.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker, Backup auf
+ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0`/R1; die vier alten `running`-Läufe; Trace je Lauf und
+Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); Cursor-Signatur (Schlüssel);
+`data/`-Bestand (1 154 Zeilen, Besitzerentscheidung).
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **58** im Artifact (7 neue datierte Fundstellen,
+3 undatierte namentlich ausgelassen).
