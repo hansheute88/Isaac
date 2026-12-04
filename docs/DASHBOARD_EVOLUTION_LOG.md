@@ -3201,3 +3201,5 @@ Neu: `TestTerminalStatusIsPersisted` mit `test_a_failed_run_persists_failed_and_
 Node-Harness und echte HTTP-Antworten; ein realer Lauf mit `done` und erlaubter Entscheidung (kein Provider, keine
 Policy — beides Nutzerentscheidung); Signatur des Berichts; das Verhalten unter `ISAAC_RWX_ENFORCE=1` in einem echten
 Lauf (nur im Test bestanden).
+
+**Commit dieses Zyklus:** `f83f3d2` — Code (`executor.py`), Tests (`tests_isaac_runtime_audit.py`) und dieser Log-Abschnitt; gepusht auf `fix/kernel-rwx-contract-and-guardrail-recovery`. Der Hash-Nachtrag selbst ist ein eigener, zweiter Commit.
