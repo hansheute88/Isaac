@@ -170,8 +170,15 @@ expect_clean_tree "mixed feed: clean working tree"
 # ── Run 4: missing remote -> soft push failure ──────────────────────────────
 git remote set-url origin "$SCRATCH/does-not-exist.git"
 run_collector "$FIX/run3.json"
+cat > "$SCRATCH/gh-stub" <<'SH'
+#!/usr/bin/env bash
+printf 'unexpected PR invocation\n' >> "$PR_SENTINEL"
+exit 0
+SH
+chmod +x "$SCRATCH/gh-stub"
+export PR_SENTINEL="$SCRATCH/failed-push-pr"
 set +e
-PUSH_OUT="$(bash scripts/publish_research_watch.sh --publish 2>&1)"
+PUSH_OUT="$(RESEARCH_WATCH_OPEN_PR=1 GH_TOKEN=scratch-token GH_BIN="$SCRATCH/gh-stub" bash scripts/publish_research_watch.sh --publish 2>&1)"
 PUSH_CODE=$?
 set -e
 printf '%s\n' "$PUSH_OUT" >"$SCRATCH/publish4.log"
@@ -180,6 +187,11 @@ expect_contains "missing remote: clear not-published message" "$SCRATCH/publish4
 expect_eq "missing remote: bare remote unchanged" "2" "$(remote_ahead)"
 expect_eq "missing remote: local commit exists (not lost)" "3" "$(local_ahead)"
 expect_clean_tree "missing remote: clean working tree"
+if [ -e "$PR_SENTINEL" ]; then
+  bad "failed push attempted a PR"
+else
+  ok "failed push skips PR invocation"
+fi
 git remote set-url origin "$REMOTE"
 
 # ── Run 5: missing token -> soft PR skip ────────────────────────────────────
@@ -342,6 +354,34 @@ for invalid_dir in . ../outside /tmp/out research_digests/../scripts; do
     ok "invalid output directory '$invalid_dir' refused"
   fi
 done
+
+# ── Run 13: default worktree and literal directory names ────────────────────
+mkdir "$SCRATCH/default-repo"
+(
+  cd "$SCRATCH/default-repo"
+  git init -q -b main
+  git config user.name scratch-agent
+  git config user.email scratch@example.invalid
+  printf 'baseline\n' > README.md
+  git add README.md
+  git commit -qm baseline
+  unset RESEARCH_WATCH_WORKTREE
+  bash "$REPO/scripts/publish_research_watch.sh" --prepare
+  default_worktree="$(git rev-parse --path-format=absolute --git-common-dir)/research-watch-worktree"
+  mkdir "$default_worktree/digests[1]" "$default_worktree/digests1"
+  printf 'allowed\n' > "$default_worktree/digests[1]/report.md"
+  printf 'unrelated\n' > "$default_worktree/digests1/other.md"
+  RESEARCH_WATCH_DIR='digests[1]' bash "$REPO/scripts/publish_research_watch.sh" --publish
+  expect_eq "literal directory: only requested output committed" "digests[1]/report.md" "$(git show --format= --name-only research-watch)"
+  expect_eq "default worktree: source stays main" "main" "$(git branch --show-current)"
+) >"$SCRATCH/default-worktree.log" 2>&1 || { cat "$SCRATCH/default-worktree.log"; exit 1; }
+# Assertions in the subshell must propagate failures as well as print their results.
+expect_contains "default worktree and literal output verified" "$SCRATCH/default-worktree.log" "PASS  literal directory"
+if grep -q '^FAIL ' "$SCRATCH/default-worktree.log"; then
+  bad "default-worktree regression"; cat "$SCRATCH/default-worktree.log"
+else
+  ok "default-worktree assertions passed"
+fi
 
 echo
 if [ "$FAIL" -ne 0 ]; then

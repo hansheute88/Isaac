@@ -159,10 +159,10 @@ publish() {
   done < <(git -C "$WORKTREE" diff --cached --name-only -z)
 
   if [ -d "$WORKTREE/$DIR" ]; then
-    git -C "$WORKTREE" add -- "$DIR" || hard "cannot stage digest output"
-  elif ! git -C "$WORKTREE" diff --quiet HEAD -- "$DIR"; then
+    git -C "$WORKTREE" --literal-pathspecs add -- "$DIR" || hard "cannot stage digest output"
+  elif ! git -C "$WORKTREE" --literal-pathspecs diff --quiet HEAD -- "$DIR"; then
     # Include removal of previously tracked digest files.
-    git -C "$WORKTREE" add -u -- "$DIR" || hard "cannot stage digest removals"
+    git -C "$WORKTREE" --literal-pathspecs add -u -- "$DIR" || hard "cannot stage digest removals"
   fi
 
   if git -C "$WORKTREE" diff --cached --quiet; then
