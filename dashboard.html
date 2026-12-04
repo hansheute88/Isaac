@@ -2882,13 +2882,17 @@ function abdeckungBlock() {
         <span class="badge ${a.ok ? 'badge-emerald' : 'badge-rose'}">${a.vollstaendig
           ? 'Beleg deckt den Bestand'
           : esc(a.fehlt_anzahl) + ' Lauf/Läufe fehlen im Beleg'}</span>
+        ${a.gekuerzt ? '<span class="badge badge-amber">Ausschnitt</span>' : ''}
         <span class="origin-satz">Beleg ${esc(a.beleg_laeufe)} Läufe · Bestand ${esc(a.bestand_laeufe)} mit Gate · abgedeckt ${esc(a.abgedeckt)}</span>
       </div>
       ${fehlt.length
         ? `<table class="pruef-checks"><thead><tr><th>Fehlt im Beleg</th><th>Zeit</th><th>Status</th><th class="n">Verweigert</th></tr></thead><tbody>${rows}</tbody></table>`
         : '<div class="why" style="margin-top:6px;">Kein Lauf mit Gate-Event fehlt — der Beleg ist für den gelesenen Bestand vollständig.</div>'}
       ${stale.length ? `<div class="origin-pfad">Im Beleg, aber nicht mehr im Bestand: ${esc(stale.join(' · '))}</div>` : ''}
-      <div class="origin-pfad">Bestand: ${esc(a.gescannt)} Zeilen gelesen (${esc(a.smoke)} Smoke-/Testartefakte, ${esc(a.echt)} echte Läufe) — bewusst kein 200-Zeilen-Fenster. Quelle: ${esc(a.quelle)}</div>
+      ${a.gekuerzt
+        ? `<div class="origin-pfad" id="pruef-abdeckung-gekuerzt" style="color:var(--accent-rose);font-weight:600;">Ausschnitt: ${esc(a.gelesen)} von ${esc(a.db_zeilen !== null && a.db_zeilen !== undefined ? a.db_zeilen : '—')} Zeilen gelesen (Obergrenze ${esc(a.cap)}) — die Aussage gilt nur für diesen Ausschnitt, nicht für den ganzen Bestand.</div>`
+        : `<div class="origin-pfad">Bestand: ${esc(a.db_zeilen !== null && a.db_zeilen !== undefined ? a.db_zeilen : a.gescannt)} Zeilen gelesen, nichts abgeschnitten (${esc(a.smoke)} Smoke-/Testartefakte, ${esc(a.echt)} echte Läufe).</div>`}
+      <div class="origin-pfad">Quelle: ${esc(a.quelle)}</div>
     </div>`;
 }
 

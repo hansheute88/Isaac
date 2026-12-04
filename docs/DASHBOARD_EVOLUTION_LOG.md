@@ -2642,3 +2642,42 @@ Schreiber außerhalb `data/`.
 zweiter Zeitanker (OpenTimestamps) · Optik-Prüfung im Browser.
 
 **Kernel-/owner-blockiert:** Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+### Zyklus 22b · 04.12.2026 · „Ganzer Bestand“ heißt ganzer Bestand
+
+Der Einwand war berechtigt: die Abdeckung aus Zyklus 22 schrieb „ganzer Bestand“, las aber
+`persisted_runs(1000)` — das sind höchstens 1 000 echte Läufe aus höchstens 5 000 gescannten
+Zeilen. Bei 1 090 Zeilen fiel das nicht auf; bei größerem Bestand wäre die Aussage „kein Lauf
+fehlt“ still falsch geworden.
+
+**Was geändert wurde**
+
+| Vorher | Jetzt |
+|---|---|
+| `persisted_runs(ABDECKUNG_SCAN)` → `real[:1000]`, Scan max. 5 000 Zeilen | `alle_persisted_runs(cap=ABDECKUNG_MAX)` liest `task_results` **vollständig** (Obergrenze 50 000 Zeilen) |
+| Kürzung unsichtbar | `gekuerzt`, `gelesen`, `db_zeilen`, `cap`, `hinweis` stehen im Ergebnis; `quelle` sagt „ganzer Bestand: N von N Zeilen“ **oder** „GEKÜRZT: N von M Zeilen“ |
+| Karte: „N Zeilen gelesen — kein 200-Zeilen-Fenster“ | Karte: „N Zeilen gelesen, nichts abgeschnitten“ — bei Kürzung ein rotes „Ausschnitt: N von M Zeilen (Obergrenze C) — die Aussage gilt nur für diesen Ausschnitt“ plus Badge |
+| `persisted_gate_summary(ids=…)` (Export) las dasselbe 1 000er-Fenster | liest ebenfalls vollständig und trägt `gekuerzt`/`hinweis` |
+
+`_db_zeilen()` liefert die Bezugsgröße (`SELECT COUNT(*) FROM task_results`), damit „gelesen“
+gegen etwas Echtes verglichen wird und nicht gegen sich selbst.
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` | `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `hinweis: null`, `cap: 50000`; Quelle: „ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster“ |
+| derselbe Aufruf mit gedrosselter Grenze (Test) | `cap=2` → `gekuerzt: true`, `gelesen: 2`, `db_zeilen: 3`, Hinweis „Obergrenze 2 Zeilen: 2 von 3 gelesen…“, Quelle mit „GEKÜRZT“ |
+| Karte mit `gekuerzt` (Harness) | Badge „Ausschnitt“, „1000 von 1200 Zeilen (Obergrenze 1000)“, „nur für diesen Ausschnitt“ — und **nicht** „nichts abgeschnitten“ |
+| getrackter Baum (822 Dateien) vor/nach | `a980edfc…` → `a980edfc…`, Exit 0 |
+| `data/` (33 Dateien) vor/nach | `db5e9baa…` → `db5e9baa…`, Exit 0 |
+| Block A / Block B | **406 OK** (163,0 s) / **110 OK** (76,1 s) = **516**, kein Drop-out (+3 Tests) |
+
+Neu: `test_a_truncated_bestand_is_named_instead_of_silently_cut`,
+`test_the_full_read_names_its_own_cap`, `test_a_truncated_bestand_is_marked_in_the_card`;
+`test_a_complete_evidence_is_reported_as_complete` prüft zusätzlich `gekuerzt: false`,
+`gelesen == db_zeilen` und „ganzer Bestand“ in der Quelle.
+
+**Bewusst nicht geprüft:** die Browser-Optik (Preview verlangt weiter „Sign-in required“);
+die Abdeckung gilt für den **gelesenen** Bestand — bei mehr als 50 000 Zeilen greift die
+Obergrenze, und dann steht das als `gekuerzt` samt Zahlen in Ergebnis und Karte.

@@ -2101,6 +2101,25 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_a_truncated_bestand_is_marked_in_the_card(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                                     "(GEKÜRZT: 1000 von 1200 Zeilen, Obergrenze 1000)",
+                          "md": "beleg-20261203-042131.md", "ok": True,
+                          "vollstaendig": True, "beleg_laeufe": 5,
+                          "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                          "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                          "gelesen": 1000, "db_zeilen": 1200, "cap": 1000,
+                          "gekuerzt": True, "smoke": 950, "echt": 50},
+        })
+        self.assertIn("Ausschnitt", view)
+        self.assertIn("1000 von 1200 Zeilen", view)
+        self.assertIn("Obergrenze 1000", view)
+        self.assertIn("nur für diesen Ausschnitt", view)
+        self.assertNotIn("nichts abgeschnitten", view)
+        self.assertNotIn("undefined", view)
+
     def test_coverage_error_is_spoken_out(self):
         view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG,
                           "abdeckung": {"ok": False, "fehler": "Manifest fehlt: beleg-x.manifest.json"}})
@@ -2211,6 +2230,33 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertEqual(res["abgedeckt"], len(self.ids))
         self.assertEqual(res["bestand_laeufe"], len(self.ids))
         self.assertIn("kein 200-Zeilen-Fenster", res["quelle"])
+        # Zyklus 22b: „ganzer Bestand" ist nur wahr, wenn nichts abgeschnitten wurde.
+        self.assertFalse(res["gekuerzt"])
+        self.assertEqual(res["db_zeilen"], len(self.ids))
+        self.assertEqual(res["gelesen"], len(self.ids))
+        self.assertIn("ganzer Bestand", res["quelle"])
+        self.assertIsNone(res["hinweis"])
+
+    def test_a_truncated_bestand_is_named_instead_of_silently_cut(self):
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md", cap=2)
+        self.assertTrue(res["gekuerzt"])
+        self.assertEqual(res["db_zeilen"], len(self.ids))
+        self.assertEqual(res["gelesen"], 2)
+        self.assertIn("Obergrenze 2", res["hinweis"])
+        self.assertIn("GEKÜRZT", res["quelle"])
+        self.assertIn("2 von 3", res["quelle"])
+
+    def test_the_full_read_names_its_own_cap(self):
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        alle, meta = self.me.alle_persisted_runs()
+        self.assertFalse(meta["gekuerzt"])
+        self.assertEqual(meta["gelesen"], len(self.ids))
+        self.assertEqual(len(alle), len(self.ids))
+        wenig, knapp = self.me.alle_persisted_runs(cap=1)
+        self.assertTrue(knapp["gekuerzt"])
+        self.assertEqual(len(wenig), 1)
+        self.assertEqual(knapp["db_zeilen"], len(self.ids))
 
     def test_targeted_summary_finds_the_runs_by_id(self):
         self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])

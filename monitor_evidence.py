@@ -50,6 +50,13 @@ _CACHE_TTL = 2.0
 
 MAX_MARKDOWN_BYTES = 512 * 1024
 
+# `persisted_runs()` ist eine Anzeige-Funktion: sie scannt höchstens 5 000
+# Zeilen und gibt höchstens `limit` echte Läufe zurück. Für die Aussage „kein
+# Lauf fehlt" ist beides zu klein — die Abdeckung liest deshalb über
+# `alle_persisted_runs()` den ganzen Bestand und **nennt** eine Kürzung, falls
+# die Obergrenze greift (Zyklus 22b).
+ABDECKUNG_MAX = 50_000
+
 
 def _data_dir() -> Path:
     return Path(os.getenv("ISAAC_DATA_DIR") or "data")
@@ -251,6 +258,51 @@ def _read_runs(scan: int) -> None:
         })
 
     _CACHE.update({"runs": runs})
+
+
+def _db_zeilen() -> int | None:
+    """Wie viele Zeilen `task_results` hat — die Bezugsgröße jeder Kürzung."""
+    path = db_path()
+    if not path.exists():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            row = con.execute("SELECT COUNT(*) FROM task_results").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return int(row[0]) if row and row[0] is not None else None
+
+
+def alle_persisted_runs(cap: int = ABDECKUNG_MAX) -> tuple[list[dict], dict]:
+    """Liest den **ganzen** Bestand — oder sagt, dass die Obergrenze gegriffen hat.
+
+    Die Abdeckung darf nicht „ganzer Bestand“ behaupten, während ein Fenster
+    schneidet. Deshalb wird hier bis `cap` gelesen und die Kürzung **im
+    Ergebnis** benannt (`gekuerzt`, `gelesen`, `db_zeilen`, `hinweis`) — nicht
+    stillschweigend. Ist der Bestand kleiner als `cap`, ist `gekuerzt` falsch
+    und `gelesen == db_zeilen`.
+    """
+    gesamt = _db_zeilen()
+    grenze = max(1, min(int(cap), gesamt)) if gesamt is not None else max(1, int(cap))
+    _read_runs(grenze)
+    roh = list(_CACHE.get("runs") or [])
+    echt = [r for r in roh if not r.get("smoke")]
+    gekuerzt = gesamt is not None and gesamt > grenze
+    meta = {
+        "db_zeilen": gesamt,
+        "gelesen": len(roh),
+        "cap": int(cap),
+        "smoke": len(roh) - len(echt),
+        "echt": len(echt),
+        "gekuerzt": bool(gekuerzt),
+        "hinweis": (f"Obergrenze {int(cap)} Zeilen: {grenze} von {gesamt} gelesen — "
+                    "die Abdeckung gilt nur für diesen Ausschnitt"
+                    if gekuerzt else None),
+    }
+    return echt, meta
 
 
 def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], dict]:
@@ -561,8 +613,8 @@ def persisted_gate_summary(limit: int = 30, ids: list[str] | None = None) -> dic
     """
     if ids is not None:
         wanted = {str(i) for i in ids if str(i or "").strip()}
-        runs = [r for r in persisted_runs(ABDECKUNG_SCAN, include_smoke=False)
-                if str(r.get("id")) in wanted]
+        alle, meta = alle_persisted_runs()
+        runs = [r for r in alle if str(r.get("id")) in wanted]
         runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))
         found = {str(r.get("id")) for r in runs}
         checks = sum(len(r.get("decision_trace") or []) for r in runs)
@@ -577,7 +629,9 @@ def persisted_gate_summary(limit: int = 30, ids: list[str] | None = None) -> dic
             "ids_gefragt": sorted(wanted),
             "ids_fehlen": sorted(wanted - found),
             "gezielt": True,
-            "gescannt": scan_stats()["gescannt"],
+            "gescannt": meta["gelesen"],
+            "gekuerzt": meta["gekuerzt"],
+            "hinweis": meta["hinweis"],
         }
 
     runs = [r for r in persisted_runs(200, include_smoke=False)
@@ -736,10 +790,6 @@ def _paare(limit: int = 5) -> list[tuple[Path, Path]]:
 
 
 PRUEFSTAND_LIMIT = 20
-# Der Bestand wird für die Abdeckung ganz gelesen (Scan-Fenster von
-# `persisted_runs` wächst mit; 5 000 Zeilen sind die Obergrenze). Damit gilt die
-# Aussage „kein Lauf fehlt" für den gelesenen Bestand — nicht für ein Fenster.
-ABDECKUNG_SCAN = 1000
 _BELEG_NAME = re.compile(r"beleg-\d{8}-\d{6}\.md\Z")
 
 
@@ -821,7 +871,7 @@ def pruefe_beleg(name: str) -> dict:
     return ergebnis
 
 
-def beleg_abdeckung(name: str) -> dict:
+def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
     """Was der Beleg zeigt — und was der Bestand kennt: die Vollständigkeitsfrage.
 
     Ein Beleg ist ein Ausschnitt. Bisher sagte das Blatt nur, was **drin** ist;
@@ -830,19 +880,20 @@ def beleg_abdeckung(name: str) -> dict:
     Export" als Produzenten-Behauptung beschreibt: Vollständigkeit ist keine
     Eigenschaft des Dokuments, sondern eine Aussage über den Bestand.
 
-    Kategorie D, rein lesend. Gelesen wird der ganze Bestand
-    (`ABDECKUNG_SCAN`), nicht das 200-Zeilen-Fenster des Blattes.
+    Kategorie D, rein lesend. Gelesen wird der ganze Bestand bis `cap`; greift
+    die Obergrenze, steht das als `gekuerzt` samt Zahlen im Ergebnis (und damit
+    in der Karte) — kein stilles Abschneiden.
     """
     roh = _beleg_name(name)
     man_file = evidence_dir() / Path(roh).with_suffix(".manifest.json").name
     ergebnis: dict = {
-        "quelle": ("manifest.laeufe vs. task_results + audit.jsonl "
-                   "(ganzer Bestand, kein 200-Zeilen-Fenster)"),
+        "quelle": "manifest.laeufe vs. task_results + audit.jsonl",
         "md": roh, "manifest": man_file.name, "zeit": _stempel(roh),
         "ok": False, "vollstaendig": False, "fehler": None,
         "beleg_laeufe": 0, "bestand_laeufe": 0, "abgedeckt": 0,
         "fehlt": [], "fehlt_anzahl": 0, "nicht_im_bestand": [],
-        "gescannt": 0, "smoke": 0, "echt": 0, "scan_zeilen": ABDECKUNG_SCAN,
+        "gescannt": 0, "smoke": 0, "echt": 0, "db_zeilen": None,
+        "gelesen": 0, "cap": int(cap), "gekuerzt": False, "hinweis": None,
     }
     if not man_file.is_file():
         ergebnis["fehler"] = f"Manifest fehlt: {man_file.name}"
@@ -856,8 +907,8 @@ def beleg_abdeckung(name: str) -> dict:
     beleg_ids = [str(r.get("id") or "") for r in rows if r.get("id")]
     beleg_set = set(beleg_ids)
 
-    bestand = [r for r in persisted_runs(ABDECKUNG_SCAN, include_smoke=False)
-               if r.get("trace_vorhanden")]
+    alle, meta = alle_persisted_runs(cap)
+    bestand = [r for r in alle if r.get("trace_vorhanden")]
     bestand_ids = {str(r.get("id")) for r in bestand}
 
     fehlt: list[dict] = []
@@ -873,7 +924,11 @@ def beleg_abdeckung(name: str) -> dict:
             "verweigert": sum(1 for g in trace if g.get("allowed") is not True),
         })
     nicht_im_bestand = [i for i in beleg_ids if i not in bestand_ids]
-    stats = scan_stats()
+    zeilen = meta["db_zeilen"] if meta["db_zeilen"] is not None else meta["gelesen"]
+    quelle = (f"manifest.laeufe vs. task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} "
+              f"von {zeilen} Zeilen, Obergrenze {meta['cap']})" if meta["gekuerzt"] else
+              f"manifest.laeufe vs. task_results + audit.jsonl (ganzer Bestand: "
+              f"{meta['gelesen']} von {zeilen} Zeilen, kein 200-Zeilen-Fenster)")
 
     ergebnis.update({
         "ok": not fehlt and not nicht_im_bestand,
@@ -884,9 +939,15 @@ def beleg_abdeckung(name: str) -> dict:
         "fehlt": fehlt[:50],
         "fehlt_anzahl": len(fehlt),
         "nicht_im_bestand": nicht_im_bestand,
-        "gescannt": stats["gescannt"],
-        "smoke": stats["smoke"],
-        "echt": stats["echt"],
+        "quelle": quelle,
+        "gescannt": meta["gelesen"],
+        "gelesen": meta["gelesen"],
+        "db_zeilen": meta["db_zeilen"],
+        "cap": meta["cap"],
+        "gekuerzt": meta["gekuerzt"],
+        "hinweis": meta["hinweis"],
+        "smoke": meta["smoke"],
+        "echt": meta["echt"],
     })
     return ergebnis
 
