@@ -36,6 +36,26 @@ REQUIRED_FIELDS = (
     "result_hash",
     "manifest_hash",
 )
+# Laufzeitwerte sind bei jedem Lauf anders. Sie bleiben im Messartefakt, dürfen
+# aber nicht in `result_hash` eingehen, sonst ist derselbe Lauf nie reproduzierbar.
+# `commit_hash` gehört dazu: LearningEngine.commit_candidate() hasht candidate_id
+# (uuid4) und ts (time.time()), trägt also keinen Messinhalt.
+RUNTIME_KEYS = frozenset(
+    {"timestamp", "duration", "total_runtime_seconds", "commit_hash"}
+)
+
+
+def stable_result(value: Any) -> Any:
+    """Kopie eines Runner-Ergebnisses ohne laufzeitabhängige Felder."""
+    if isinstance(value, Mapping):
+        return {
+            key: stable_result(item)
+            for key, item in value.items()
+            if key not in RUNTIME_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [stable_result(item) for item in value]
+    return value
 
 
 def _file_digest(paths: Iterable[Path]) -> str:
@@ -139,7 +159,11 @@ def build_provenance(
     seed: int | None = None,
     deterministic: bool | None = None,
 ) -> dict:
-    """Baut das G1-Manifest um ein Runner-Ergebnis und versiegelt es mit SHA-256."""
+    """Baut das G1-Manifest um ein Runner-Ergebnis und versiegelt es mit SHA-256.
+
+    Erwartet ein Ergebnis, das keine Laufzeitwerte mehr enthält (`stable_result`);
+    sonst unterscheidet sich `result_hash` bei jedem Lauf.
+    """
     manifest = {
         "schema": SCHEMA,
         "source_revision": source_revision(),
