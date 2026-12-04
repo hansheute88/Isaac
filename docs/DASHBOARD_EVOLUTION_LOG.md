@@ -5174,3 +5174,136 @@ Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); 
 **Commit dieses Zyklus:** `1363389` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **58** im Artifact (7 neue datierte Fundstellen,
 3 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 49 · 04.12.2026 · Zwei Antworten, zwei Verträge — und beide sagen, welchen
+
+**Prüfung des Ist-Stands aus Zyklus 48 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `1363389` (Code/Tests/Log) und `32759e3` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `32759e3ada6120735615a27dec86f836bb37024e` — **HEAD = REMOTE** |
+| Kernel | lief, PID 8362, `/` und `/healthz` je **200** (10:40:07) |
+| `behauptung` / `report` (10:40:07) | **87 / 1157** statt 84 / 1154 · `liste_gezeigt 50` / `liste_nicht_gezeigt 37` · `ohne_behauptung 60` · Gleichungen `27 = 27 · 0 = 0 · 87 = 87 · 1157 = 1157` · `snapshot c2525f5d…` |
+| Zeilenvertrag (48) | 15 Felder je Zeile, `zeilen_stimmig true`, Prüfungen `50 = 50` ×3 — unverändert |
+| Prüfstände (48) | 495 OK / 114 OK |
+
+**Die Abweichung, vorgerechnet statt behauptet.** Die erste Messung wich ab (87 / 1157), die zweite nach dem Neustart
+(10:43:12) erneut (90 / 1160). Rohdaten aus `task_results` (ro, ohne Berichts-Code): **sechs** neue Zeilen, alle
+`provider = none`, alle mit `goal:`-Beschreibung, alle im letzten `audit.jsonl`-Status `failed` (terminal):
+
+| Goal-Ausschüttung | Zeilen | Ids | audit-Status | Wirkung |
+|---|---|---|---|---|
+| `2026-12-04 10:39:58` (2) + `10:39:59` (1) — **eine** Ausschüttung, über eine Sekundengrenze verteilt | 3 | `64f0139f`, `74c3959c`, `8209c392` | `failed` ×3 | „Ersten Arbeitsplan" |
+| `2026-12-04 10:42:47` | 3 | `1c50c43b`, `44947d6f`, `8c84cfa1` | `failed` ×3 | „Recovery nach Fail" |
+
+Damit gilt Zeile für Zeile: `84 + 3 + 3 = 90` Läufe, `1154 + 6 = 1160` Zeilen, `smoke 1070` unverändert,
+`1070 + 90 = 1160`, `ohne_behauptung 57 + 6 = 63`, `liste_nicht_gezeigt 34 + 6 = 40`, `belegt 0` unverändert.
+**`widerspruch` bleibt bei 27**: die sechs Zeilen sind terminal (`failed`), also keine Zeile, die einen Abschluss
+behauptet, den der Status nicht bestätigt — sie zählen als „ohne Behauptung", nicht als Widerspruch. `snapshot`
+wechselt mit dem Bestand (`22d0bcbc…` → `c2525f5d…` → `08af5b6a…`), beide Endpunkte tragen ihn weiter gleich.
+Die Zählung ist **je Goal-Ausschüttung** vorgerechnet, nicht je Start: drei Zeilen pro Ausschüttung.
+
+Unberührt nachgemessen (10:43/10:53): **304** ohne Body + `Vary: Accept` (auch auf 200), **406** mit
+`angeboten ["application/json"]` für `application/xml`, `text/csv` und `application/xml, */*;q=0`, **200** für `*/*` und
+`application/json`, **400** ×9 (unbekannter Parameter, doppelter Parameter, `limit=0/501/abc`, `cap`, `nur=quatsch`,
+`nur=`, `nur`+`run`), Zeit mit Zone/Offset in beiden Endpunkten (deckungsgleich mit `date -u`), Filter-Seite 2 Position
+5 von 27 mit `stimmig true` + `snapshot.gleich true`, Filter-Walk **27 eindeutige Zeilen** über alle Seiten,
+Cursor-Wechsel beide Richtungen **400**, Berichts-Walk **90 Zeilen** (deckt alle Läufe), jede Zeile mit Regel hat `satz`
+und `provider`. **Kein Defekt gefunden** — die einzige Abweichung war Lauf-Drift aus zwei Goal-Ausschüttungen.
+
+**Kandidatenprüfung für Zyklus 49**
+
+1. **Offset in `audit.jsonl`** — liegt im Kernel-Schreibpfad; ohne Eingriff am Protokoll nicht ausspielbar. **Fällt weg.**
+2. **Cursor-Signatur/HMAC** — braucht einen Schlüssel (Nutzerentscheidung). **Fällt weg.**
+3. **`data/`-Bestand (1 160 Zeilen)**, unversionierte Schreiber außerhalb `data/` — Besitzerentscheidung / nicht über HTTP belegbar.
+4. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — kernel-blockiert.
+5. **Provider, R/W/X, Policy, zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+6. **Browser-Optik** — Preview verlangt „Sign-in required". **Fällt weg.**
+7. **Eine Antwort mit 57 Feldern ohne Schema-Kennung neben einer, die ihr Schema nennt** — **genommen.**
+
+**Gefunden und geschlossen: die Behauptungsliste antwortete ohne Schema und ohne Feldbestand.**
+
+Der Bericht trägt seit Zyklus 39 `schema: "isaac-evidence-report/1"`, `version: 1` und eine Leseregel. `/behauptung`
+antwortete mit **57** Feldern und **keiner** Kennung. Wer nur diese Antwort in der Hand hat, kann nicht sagen, welchen
+Vertrag er hält, und nicht unterscheiden, ob ein unerwartetes Feld neu (also nach der Leseregel additiv erlaubt) oder ein
+Tippfehler ist. Zwei Antworten auf demselben Bestand, die sich gegenseitig zitieren, müssen auch **sagen**, welcher
+Vertrag sie sind — sonst ist die Gleichheit von Zyklus 47/48 nur für den Leser wahr, der beide Seiten kennt.
+
+**Umgesetzt (Code, Tests, Karte):**
+
+- `BEHAUPTUNG_SCHEMA = "isaac-evidence-behauptung/1"`, `BEHAUPTUNG_VERSION = 1` — bewusst ein **anderer** Name als der
+  Bericht, weil es ein anderer Vertrag ist (andere Felder, andere Bedeutung); der Test hält das fest.
+- `SCHEMA_REGEL` im Klartext: Leser prüfen `schema`/`version`, `schema_felder` nennt den Feldbestand **genau dieser
+  Antwort**, Felder kommen nur hinzu (Version bleibt dann stehen), keines fällt weg.
+- `_mit_schema()` setzt Schema-Kopf und Feldbestand vor **beide** Antworten und rechnet zwei Prüfungen in der Antwort
+  selbst nach: „Feldbestand = Schlüssel dieser Antwort" und „jedes Pflichtfeld steht im Feldbestand".
+- Karte `#pruef-schema-kopf`: nennt Schema, Version, Feldbestand und die Formeln (✓), plus den Verweis auf
+  `isaac-evidence-behauptung/1`; ohne diese Felder rendert sie weiter ohne `undefined`.
+
+**Am laufenden Kernel gemessen (10:53:42, PID 11915)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `report` | **90 / 1160** · `smoke 1070` · `echt 90` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 63` · `27 = 27 · 0 = 0 · 90 = 90 · 1160 = 1160` · `snapshot 08af5b6a…` · `2026-12-04T10:53:42+00:00` + `+0000` |
+| `behauptung` | **90 / 1160** · `liste 50 / 40` `stimmig true` · **derselbe `ETag`** · derselbe Augenblick · `UTC` / `+0000` |
+| **Schema (neu)** | `isaac-evidence-report/1` · **48** Felder · `schema_stimmig true` · `48 = 48` · `6 = 6` |
+| **Schema (neu)** | `isaac-evidence-behauptung/1` · **63** Felder · `schema_stimmig true` · `63 = 63` · `6 = 6` |
+| Zeilenvertrag (48) | 50 Zeilen · 15 Felder · `zeilen_stimmig true` · `50 = 50` ×3 |
+| 304 / 406 / 400 | **304** + `Vary: Accept` · **406** mit `angeboten ["application/json"]` · **400** ×9 |
+| Filter / Cursor / Walk | Seite 2 Position 5/27 `stimmig` + `snapshot.gleich` · **27** eindeutige Zeilen · Wechsel **400** · Walk **90** Zeilen, alle mit `satz` |
+
+**Unabhängige Nachrechnung (rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).** **1160** Zeilen, Smoke **1070**,
+echt **90**, `1160 = 90 + 1070`, Statusverteilung `running 27 / failed 63`; 27 Widersprüche = die 27 nicht-terminalen
+Läufe, 63 = terminal ohne `done` (deckt `ohne_behauptung 63`). Die neue Zusicherung selbst ist über die Antwort prüfbar:
+`len(schema_felder)` **48** bzw. **63** und `sorted(antwort.keys())` sind identisch (Test
+`test_the_field_inventory_is_the_answers_own_keys`), beide Antworten tragen verschiedene Schemata und dieselbe
+Snapshot-Id. Goal-Gruppen: `10:24:29` (3), `10:39:58/59` (3), `10:42:47` (3) — je Ausschüttung drei Zeilen.
+
+**Recherche (neu seit Liste 58, keine Dublette zu Rev 39–58; Datum = im Text der Seite belegt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [arkaitzmolinuevo.com — API Versioning and Backward Compatibility](https://arkaitzmolinuevo.com/posts/api-versioning-backward-compatibility) | 03.12.2026 | Die Version ist eine Kompatibilitätsgrenze, kein Release-Zähler; additive Änderungen brauchen **keine** neue Version (RFC 9110 §2.5); „additive describes your change, not your client's parser" |
+| [kindatechnical.com — What Counts as a Breaking Change](https://kindatechnical.com/api-design-development/api-backward-compatibility.html) | 18.11.2026 | „Additive" ist kein Synonym für „safe": `extra="forbid"` und `FAIL_ON_UNKNOWN_PROPERTIES` lehnen die ganze Antwort ab, wenn ein Feld dazukommt |
+| [tayjava.com — Design API contracts and versioning between services](https://tayjava.com/technologies/design-api-contracts-and-versioning-between-services) | 10.11.2026 | `additionalProperties: false` auf einer wachsenden Antwort heißt „es wird nie ein neues Feld geben" — die Abmachung ist: Client ignoriert Unbekanntes, Server entfernt kein Pflichtfeld |
+| [schemavela.com — Backward Compatibility in APIs](https://schemavela.com/articles/backward-compatibility-in-apis) | 05.11.2026 | AIP-180: neue Felder dürfen in derselben Major-Version hinzukommen; „wenn deine Regel annimmt, dass Clients unbekannte Antwortfelder ignorieren, **publiziere diese Annahme**" |
+| [zof.ai — An API change can be valid and still break its consumers](https://zof.ai/blog/api-consumer-compatibility) | 27.10.2026 | Gültigkeit beantwortet eine andere Frage als Kompatibilität; ein neuer Enum-Wert ist schemakonform und bricht den Consumer |
+| [zenitya.com — Designing JSON schemas that survive change](https://zenitya.com/blog/post/designing-json-schemas-that-last) | 13.05.2026 | Schema als „append-only"; ein `schemaVersion`-Feld, „damit ein Consumer erkennen kann, welche Form er liest" |
+| [katabench.com — API Backward Compatibility During a Rolling Deployment](https://katabench.com/blog/api-backward-compatibility) | 29.09.2026 | Vertrag von Implementierung trennen; „additive does not mean harmless"; die Koexistenz-Matrix aufschreiben |
+
+Bewusst ausgelassen: [restfulapi.net — REST API Deprecation](https://restfulapi.net/breaking-changes-and-api-deprecation/)
+(30.09.2026 — **Dublette**: dieselbe Domain und dasselbe Datum wie der Eintrag in Liste 58), außerdem
+[realtyapi.io — Backward Compatibility](https://www.realtyapi.io/blog/backward-compatibility) und
+[keplaris.com — API Versioning Best Practices](https://keplaris.com/blogs/saas-api-versioning): Datum nur in der
+Suchmaschinen-Angabe gesehen, im Seitentext nicht geprüft — **nicht eingetragen**.
+
+**Prüfungen.** Block A **498 OK** (386,0 s; 495 + 3 neue Tests), Block B **114 OK** (76,7 s) = **612**, kein Verlust
+gegenüber 495/114. Beide mit gestopptem Kernel; `data/` davor und danach **unverändert `688e37b8…`** (34 Dateien).
+`sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (176 104 Zeichen). Kein roter Lauf in diesem Zyklus.
+
+**Kernel-Schreibvorgänge (benannt).** Zwischen Zyklus 48 und 49 hat der Kernel selbst geschrieben: `goal_inquiries.json`
+(**neu im Baum** — daher 34 statt 33 Dateien), `goal_digest_state.json`, `owner_goals.json`, `task_tool_states.json`,
+`isaac.db` (die sechs Goal-Zeilen) und fortlaufend `audit.jsonl`. Der Endstart 10:53 schrieb **3 Dateien**
+(`audit.jsonl`, `background_state.json`, `decay_state.json`) und **keine** Goal-Zeile (`laeufe 90` vor und nach dem
+Start, `snapshot 08af5b6a…` unverändert).
+
+Neu: `TestBeideAntwortenNennenIhrSchema` (2 Tests) und `test_the_schema_card_names_contract_and_inventory` (Karte) —
+dazu `BEHAUPTUNG_SCHEMA`, `BEHAUPTUNG_VERSION`, `SCHEMA_KOPF`, `SCHEMA_REGEL`, `_mit_schema()`, `schema_felder`,
+`schema_pruefungen`, `schema_stimmig` in beiden Endpunkten.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind Render-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1; Cursor-Signatur nicht umgesetzt.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker, Backup auf
+ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0`/R1; die vier alten `running`-Läufe; Trace je Lauf und
+Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); Cursor-Signatur (Schlüssel);
+`data/`-Bestand (1 160 Zeilen, Besitzerentscheidung).
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **59** im Artifact (7 neue datierte Fundstellen,
+3 ausgelassene benannt).

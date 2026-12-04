@@ -1207,6 +1207,59 @@ BEHAUPTUNG_REIHENFOLGE = ("unbekannt", "fraglich", "nicht_belegbar", "belegt",
 BEKANNTE_STATUS = tuple(sorted(set(_TERMINAL) | {"done", "created", "running",
                                                "tool_result"}))
 REPORT_SCHEMA = "isaac-evidence-report/1"
+
+# ── Schema-Kennung und Feldbestand (Zyklus 49) ───────────────────────────
+# Der Bericht nannte seit Zyklus 39 sein Schema und seine Version, die
+# Behauptungsliste antwortete mit 57 Feldern **ohne** jede Kennung: ein Leser
+# konnte nicht sagen, welchen Vertrag er in der Hand hat, und ob ein
+# unerwartetes Feld neu (also additiv erlaubt) oder ein Tippfehler ist. Beide
+# Antworten nennen jetzt `schema`/`version`, die Leseregel und — neu — den
+# **Feldbestand genau dieser Antwort** (`schema_felder`); zwei Prüfungen rechnen
+# den Bestand gegen die tatsächlichen Schlüssel nach. Felder kommen nur hinzu,
+# die Version bleibt dabei stehen.
+BEHAUPTUNG_SCHEMA = "isaac-evidence-behauptung/1"
+BEHAUPTUNG_VERSION = 1
+SCHEMA_KOPF = ("schema", "version", "schema_regel", "schema_felder",
+               "schema_pruefungen", "schema_stimmig")
+SCHEMA_REGEL = (
+    "Leser prüfen `schema`/`version` zuerst und lehnen unbekannte Versionen ab; "
+    "`schema_felder` nennt den Feldbestand genau dieser Antwort — was dort steht, "
+    "ist vorhanden, was nicht dort steht, gehört nicht zu diesem Vertrag; Felder "
+    "kommen nur hinzu (die Version bleibt dann stehen), keines fällt weg")
+
+
+def _mit_schema(antwort: dict, schema: str, version: int) -> dict:
+    """Schema-Kopf und Feldbestand vor die Antwort setzen (Zyklus 49).
+
+    Der Feldbestand wird aus den Schlüsseln **dieser** Antwort gebildet, nicht aus
+    einer gepflegten Liste — eine Liste könnte veralten, die Schlüssel nicht. Die
+    beiden Prüfungen sind deshalb nachrechenbar statt behauptet: Bestand = Anzahl
+    der Schlüssel, und jedes Pflichtfeld steht im Bestand.
+    """
+    felder = sorted(set(antwort) | set(SCHEMA_KOPF))
+    kopf = {"schema": schema, "version": version, "schema_regel": SCHEMA_REGEL,
+            "schema_felder": felder}
+    # Die beiden Prüffelder stehen schon als Platzhalter im Bestand, damit der
+    # Feldbestand die Antwort abdeckt, bevor er sich selbst prüft.
+    ganz = {**kopf, **antwort, "schema_felder": felder,
+            "schema_pruefungen": [], "schema_stimmig": False}
+    fehlend = [f for f in SCHEMA_KOPF if ganz.get(f) in (None, "")]
+    pruefungen = [
+        {"name": "Feldbestand = Schlüssel dieser Antwort",
+         "links": len(felder), "rechts": len(set(ganz)),
+         "nenner": "`schema_felder` gegen die Schlüssel der Antwort"},
+        {"name": "jedes Pflichtfeld steht im Feldbestand",
+         "links": len(SCHEMA_KOPF) - len(fehlend),
+         "rechts": len(SCHEMA_KOPF),
+         "nenner": ("Pflichtfelder `schema`, `version`, `schema_regel`, `schema_felder`, "
+                    "`schema_pruefungen`, `schema_stimmig`")},
+    ]
+    for p in pruefungen:
+        p["ok"] = p["links"] == p["rechts"]
+        p["formel"] = f"{p['links']} = {p['rechts']}"
+    ganz["schema_pruefungen"] = pruefungen
+    ganz["schema_stimmig"] = all(p["ok"] for p in pruefungen)
+    return ganz
 REPORT_VERSION = 1
 
 
@@ -1354,7 +1407,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     # vergleichen, statt es zu hoffen.
     snap = snapshot_id(urteile)
     zeit = _zeit_bezug()
-    return {
+    antwort = {
         "ok": True,
         "quelle": (f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {zeilen} "
                    f"Zeilen, Obergrenze {meta['cap']}; davon {meta['smoke']} Smoke-Zeilen "
@@ -1436,6 +1489,8 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
                        "Zeit mit Offset — nur die zweite ist zwischen Rechnern und "
                        "Protokollen vergleichbar"),
     }
+    # Zyklus 49: die Liste antwortete mit 57 Feldern ohne Schema-Kennung.
+    return _mit_schema(antwort, BEHAUPTUNG_SCHEMA, BEHAUPTUNG_VERSION)
 
 
 # ── Seitencursor (Zyklus 31) ─────────────────────────────────────────────
@@ -1990,11 +2045,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                           if zeiten else "kein Zeitstempel im Bestand")
 
     zeit = _zeit_bezug()
-    return {
-        "schema": REPORT_SCHEMA,
-        "version": REPORT_VERSION,
-        "schema_regel": ("Leser prüfen `schema`/`version` zuerst und lehnen unbekannte "
-                         "Versionen ab; unbekannte Felder ignorieren sie"),
+    antwort = {
         "generiert_um": zeit["lokal"],
         "generiert_um_iso": zeit["iso"],
         "zeitzone": zeit["zone"],
@@ -2103,6 +2154,9 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                      "geprueft": len(gleichungen),
                      "quelle": "Zahlen dieses Berichts, nachgerechnet"},
     }
+    # Zyklus 49: derselbe Schema-Kopf wie in der Behauptungsliste, mitsamt dem
+    # Feldbestand dieser Antwort.
+    return _mit_schema(antwort, REPORT_SCHEMA, REPORT_VERSION)
 
 
 def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:

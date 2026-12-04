@@ -2285,6 +2285,64 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("1 = 1 ✓", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_schema_card_names_contract_and_inventory(self):
+        """Zyklus 49: die Karte nennt Schema-Kennung und Feldbestand — beide Endpunkte."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "schema_felder": ["schema", "version", "zeilen", "zeilen_felder"],
+                "schema_pruefungen": [
+                    {"name": "Feldbestand = Schlüssel dieser Antwort",
+                     "formel": "4 = 4", "ok": True}],
+                "schema_stimmig": True,
+                "generiert_um": "2026-12-04 10:30:00",
+                "generiert_um_iso": "2026-12-04T10:30:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 0, "widerspruch": [], "widerspruch_gezeigt": 0,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [{"id": "7c2624d4", "erstellt": "2026-12-01 11:00:00",
+                            "status": "running", "behauptung": True,
+                            "behauptung_quelle": "task_results-Zeile", "urteil": "fraglich",
+                            "regel": "R2", "satz": "jede Prüfung wurde verweigert",
+                            "erlaubt": 0, "pruefungen": 3, "verweigert": 3,
+                            "widerspruch": True, "provider": "none",
+                            "quelle": "task_results+audit.jsonl", "trace_quelle": "audit.jsonl"}],
+                "zeilen_felder": ["id", "erstellt", "status", "behauptung", "behauptung_quelle",
+                                  "urteil", "regel", "satz", "erlaubt", "pruefungen",
+                                  "verweigert", "widerspruch", "provider", "quelle",
+                                  "trace_quelle"],
+                "zeilen_regel": "Jede Zeile nennt Id, Zeit, Status, Urteil, Regel und den Satz",
+                "zeilen_pruefungen": [{"name": "jede Zeile mit Regel trägt den Satz",
+                                       "formel": "1 = 1", "ok": True}],
+                "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-schema-kopf"', view)
+        self.assertIn("isaac-evidence-report/1", view)
+        self.assertIn("Version 1", view)
+        self.assertIn("4 Felder im Feldbestand", view)
+        self.assertIn("4 = 4 ✓", view)
+        self.assertIn("isaac-evidence-behauptung/1", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_cut_claim_list_names_count_and_place(self):
         """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
         view = self._run({
@@ -4941,3 +4999,78 @@ class TestBerichtszeileTraegtDasUrteilMitSatz(unittest.TestCase):
                              f"{i}: Bericht und Liste widersprechen sich")
             self.assertEqual(rpt[i]["provider"], lst[i]["provider"])
             self.assertEqual(rpt[i]["behauptung"], lst[i]["behauptet"])
+
+
+class TestBeideAntwortenNennenIhrSchema(unittest.TestCase):
+    """Zyklus 49: Die Behauptungsliste antwortete ohne Schema-Kennung.
+
+    Der Bericht nennt seit Zyklus 39 `schema`/`version` und eine Leseregel; die
+    Liste antwortete mit 57 Feldern **ohne** jede Kennung. Ein Leser konnte damit
+    weder sagen, welchen Vertrag er in der Hand hat, noch ob ein unerwartetes Feld
+    neu (also additiv erlaubt) oder ein Tippfehler ist. Beide Antworten tragen jetzt
+    Schema, Version und den Feldbestand genau dieser Antwort — zwei Prüfungen rechnen
+    den Bestand gegen die tatsächlichen Schlüssel nach.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="schema49_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("s-done", "2026-12-04T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("s-fail", "2026-12-04T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("s-offen", "2026-12-04T12:00:00", "Testlauf", "", 1.0, 1, "weather_api")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "s-done", "status": "done", "ts": "2026-12-04T10:00:00"},
+            {"typ": "task", "task_id": "s-fail", "status": "failed", "ts": "2026-12-04T11:00:00"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_both_answers_name_their_schema_and_their_field_inventory(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        lst = me.behauptung(limit=10)
+        self.assertEqual(rpt["schema"], "isaac-evidence-report/1")
+        self.assertEqual(lst["schema"], "isaac-evidence-behauptung/1")
+        self.assertNotEqual(rpt["schema"], lst["schema"],
+                            "zwei Antworten, zwei Verträge — nicht ein Name für beides")
+        for name, antwort in (("report", rpt), ("behauptung", lst)):
+            self.assertEqual(antwort["version"], 1, name)
+            self.assertTrue(antwort["schema_stimmig"], name)
+            self.assertEqual(len(antwort["schema_pruefungen"]), 2, name)
+            for p in antwort["schema_pruefungen"]:
+                self.assertTrue(p["ok"], f"{name}: {p['name']} — {p['formel']}")
+                self.assertIn("=", p["formel"])
+            self.assertTrue(antwort["schema_regel"].strip(), name)
+            self.assertTrue(antwort["schema_felder"], name)
+            for pflicht in me.SCHEMA_KOPF:
+                self.assertIn(pflicht, antwort["schema_felder"],
+                              f"{name}: Pflichtfeld {pflicht} fehlt im Feldbestand")
+        self.assertIn("liste", lst["schema_felder"])
+        self.assertIn("gemessen_um", lst["schema_felder"])
+        self.assertIn("zeilen", rpt["schema_felder"])
+        self.assertIn("gleichungen", rpt["schema_felder"])
+
+    def test_the_field_inventory_is_the_answers_own_keys(self):
+        import monitor_evidence as me
+        for name, antwort in (("report", me.report(limit=10)),
+                              ("behauptung", me.behauptung(limit=10))):
+            self.assertEqual(antwort["schema_felder"], sorted(antwort.keys()), name)
+            self.assertEqual(len(antwort["schema_felder"]), len(set(antwort.keys())), name)
