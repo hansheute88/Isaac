@@ -5761,4 +5761,4 @@ Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff b
 
 Block A **514 OK** (512 + 2 neue Tests), Block B **114 OK** (76,5 s), `sanity_check.py` OK, `node --check` OK (176 067 Zeichen, 1 Script-Block). Ein erster Block-A-Lauf war rot: `test_the_report_carries_schema_verdicts_and_an_unknown_queue` hielt die Zahl der Berichts-Gleichungen (4) fest — sie ist mit der neuen Gleichung 5, und der Test sagt jetzt, welche fünf; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: die 24 Kerndateien blieben unberührt; geschrieben hat nur der Kernel — 16:26 `decay_state.json` (Neustart), 16:34 die Ausschüttung (`isaac.db`, `owner_goals.json`, `task_tool_states.json`, `goal_digest_state.json`), 16:36 `background_state.json`, 16:44 `audit.jsonl` und `instincts.json` (Hintergrund-Tick). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
 
-**Commit dieses Zyklus:** `COMMIT54`
+**Commit dieses Zyklus:** `a434a55` — „Count the ruled runs over the bestand, not over the page“
