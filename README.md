@@ -44,7 +44,8 @@ sh run_isaac.sh preview [PORT]    # Default 3000: Dashboard + WebSocket (/ws) au
                                   # prüft OPENROUTER_MODEL vor dem Start (toter Slug → Exit 3)
 ISAAC_REQUIREMENTS=requirements.txt sh run_isaac.sh preview   # volle Requirements
 ISAAC_PREVIEW_BROWSER=1 sh run_isaac.sh preview               # + Playwright/Chromium
-                                                                  #   (zieht fehlende System-Libs ohne root nach runtime/syslibs)
+                                                                  #   (holt fehlende System-Libs ohne root nach runtime/syslibs;
+                                                                  #    ldd-Check: fehlt danach noch eine Lib → Exit 1)
 ```
 
 `sh run_isaac.sh` ohne Argument bleibt der normale Start (Termux → `start_termux.sh`, sonst `start_alpine.sh`).

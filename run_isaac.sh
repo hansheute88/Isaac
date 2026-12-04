@@ -10,6 +10,7 @@
 # Env (Preview):
 #   ISAAC_REQUIREMENTS=requirements.txt   → volle statt requirements-free.txt
 #   ISAAC_PREVIEW_BROWSER=1               → zusätzlich Playwright + Chromium
+#                                            (bricht laut ab, wenn System-Libs fehlen)
 #   ISAAC_DATA_DIR, ISAAC_LOG             → State-/Log-Pfad
 #
 # Stop (Preview): kill "$(cat runtime/isaac.pid)"
@@ -66,9 +67,15 @@ PY="$SCRIPT_DIR/.venv/bin/python"
 #     nicht in requirements-free.txt, weil die Browser-Binaries nicht archiviert werden.
 if [ "${ISAAC_PREVIEW_BROWSER:-0}" = "1" ]; then
   echo "[Isaac] Browser-Automation: Playwright + Chromium"
-  "$PY" -m pip install --quiet playwright
-  "$PY" -m playwright install chromium >/dev/null 2>&1 \
-    || echo "[Isaac] WARNUNG: Chromium-Install fehlgeschlagen – Rest läuft ohne Browser-Automation"
+  if ! "$PY" -m pip install --quiet playwright; then
+    echo "[Isaac] FEHLER: Playwright-Installation fehlgeschlagen."
+    exit 1
+  fi
+  if ! "$PY" -m playwright install chromium >/dev/null 2>&1; then
+    echo "[Isaac] FEHLER: Chromium-Install (playwright install chromium) fehlgeschlagen."
+    echo "[Isaac]         Ohne Browser-Automation: ISAAC_PREVIEW_BROWSER weglassen."
+    exit 1
+  fi
 
   # Chromium braucht System-Libs, die im Cloud-Image fehlen – ohne root:
   # eigene apt-Listen + --download-only, entpackt nach runtime/syslibs.
@@ -78,17 +85,38 @@ if [ "${ISAAC_PREVIEW_BROWSER:-0}" = "1" ]; then
     mkdir -p "$LIBS" runtime/fontcache /tmp/isaac-apt/lists/partial /tmp/isaac-apt/cache/archives/partial
     cp /var/lib/dpkg/status /tmp/isaac-apt/dpkg-status 2>/dev/null || touch /tmp/isaac-apt/dpkg-status
     APT_OPTS="-o Dir::State::lists=/tmp/isaac-apt/lists -o Dir::Cache=/tmp/isaac-apt/cache -o Dir::State::status=/tmp/isaac-apt/dpkg-status -o Dir::Etc::sourceparts=/etc/apt/sources.list.d -o APT::Get::List-Cleanup=0 -o APT::Sandbox::User=root"
-    if apt-get $APT_OPTS update >/dev/null 2>&1; then
-      # shellcheck disable=SC2086
-      apt-get $APT_OPTS install -y --download-only --no-install-recommends \
-        libglib2.0-0t64 libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
-        libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 \
-        libxcb1 libxkbcommon0 libasound2t64 libdrm2 libexpat1 libpango-1.0-0 libcairo2 \
-        fontconfig fontconfig-config fonts-dejavu-core >/dev/null 2>&1 || true
-      for deb in /tmp/isaac-apt/cache/archives/*.deb; do
-        [ -f "$deb" ] && dpkg-deb -x "$deb" "$LIBS"
-      done
-      cat > runtime/fonts.conf <<EOF
+    APT_LOG="$ISAAC_DATA_DIR/apt-libs.log"
+    : > "$APT_LOG"
+    if ! apt-get $APT_OPTS update >>"$APT_LOG" 2>&1; then
+      echo "[Isaac] FEHLER: apt-Listen nicht abrufbar – System-Libs für Chromium fehlen."
+      tail -5 "$APT_LOG" | sed 's/^/         /'
+      exit 1
+    fi
+    # shellcheck disable=SC2086
+    if ! apt-get $APT_OPTS install -y --download-only --no-install-recommends \
+      libglib2.0-0t64 libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
+      libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 \
+      libxcb1 libxkbcommon0 libasound2t64 libdrm2 libexpat1 libpango-1.0-0 libcairo2 \
+      libcups2t64 fontconfig fontconfig-config fonts-dejavu-core >>"$APT_LOG" 2>&1; then
+      echo "[Isaac] FEHLER: System-Libs nicht ladbar (apt-get --download-only)."
+      tail -5 "$APT_LOG" | sed 's/^/         /'
+      exit 1
+    fi
+    UNPACKED=0
+    for deb in /tmp/isaac-apt/cache/archives/*.deb; do
+      [ -f "$deb" ] || continue
+      if ! dpkg-deb -x "$deb" "$LIBS"; then
+        echo "[Isaac] FEHLER: Entpacken fehlgeschlagen: $(basename "$deb")"
+        exit 1
+      fi
+      UNPACKED=$((UNPACKED + 1))
+    done
+    if [ "$UNPACKED" -eq 0 ]; then
+      echo "[Isaac] FEHLER: keine Pakete unter /tmp/isaac-apt/cache/archives – nichts entpackt."
+      exit 1
+    fi
+    echo "[Isaac] $UNPACKED Pakete entpackt → $LIBS"
+    cat > runtime/fonts.conf <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
@@ -96,14 +124,49 @@ if [ "${ISAAC_PREVIEW_BROWSER:-0}" = "1" ]; then
   <cachedir>$SCRIPT_DIR/runtime/fontcache</cachedir>
 </fontconfig>
 EOF
-    else
-      echo "[Isaac] WARNUNG: apt-Listen nicht abrufbar – Browser ohne System-Libs nicht startbar"
-    fi
   fi
   if [ -d "$LIBS/usr/lib/x86_64-linux-gnu" ]; then
     export LD_LIBRARY_PATH="$LIBS/usr/lib/x86_64-linux-gnu:$LIBS/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export FONTCONFIG_FILE="$SCRIPT_DIR/runtime/fonts.conf"
   fi
+
+  # ldd-Gate: fehlende Libs laut melden statt still ohne Browser zu starten.
+  # Geprüft werden alle installierten Chromium-Binaries (voll + headless-shell).
+  BINS=""
+  for cand in "$HOME"/.cache/ms-playwright/chromium*/chrome-linux*/chrome \
+              "$HOME"/.cache/ms-playwright/chromium*/chrome-linux*/headless_shell \
+              "$HOME"/.cache/ms-playwright/chromium_headless_shell*/chrome-linux*/headless_shell; do
+    if [ -x "$cand" ]; then
+      BINS="$BINS $cand"
+    fi
+  done
+  if [ -z "$BINS" ]; then
+    echo "[Isaac] FEHLER: kein Chromium-Binary unter \$HOME/.cache/ms-playwright gefunden."
+    exit 1
+  fi
+  MISSING=""
+  for bin in $BINS; do
+    LDD_LOG="$ISAAC_DATA_DIR/chromium-ldd-$(basename "$bin").txt"
+    if ! env LD_LIBRARY_PATH="$LIBS/usr/lib/x86_64-linux-gnu:$LIBS/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+             FONTCONFIG_FILE="$SCRIPT_DIR/runtime/fonts.conf" \
+             ldd "$bin" > "$LDD_LOG" 2>&1; then
+      echo "[Isaac] FEHLER: ldd-Check für $bin fehlgeschlagen:"
+      sed 's/^/         /' "$LDD_LOG"
+      exit 1
+    fi
+    for lib in $(awk '/not found/ {print $1}' "$LDD_LOG" | sort -u); do
+      MISSING="$MISSING
+         $(basename "$bin"): $lib"
+    done
+  done
+  if [ -n "$MISSING" ]; then
+    echo "[Isaac] FEHLER: Chromium fehlen System-Libs:"
+    echo "$MISSING"
+    echo "[Isaac]         Logs: $ISAAC_DATA_DIR/chromium-ldd-*.txt"
+    echo "[Isaac]         Kein Browser nötig? Dann ohne ISAAC_PREVIEW_BROWSER=1 starten."
+    exit 1
+  fi
+  echo "[Isaac] ldd-Check ok: keine fehlenden Libs"
 fi
 
 # 2) Modell-Wahl prüfen, BEVOR der Kernel startet.
