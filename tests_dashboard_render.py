@@ -2708,6 +2708,50 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("406 statt JSON", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_states_the_time_with_its_offset(self):
+        """Zyklus 44: „2026-12-04 08:47:33“ nennt keine Zone — die Karte nennt sie."""
+        report = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "generiert_um": "2026-12-04 08:47:33",
+            "generiert_um_iso": "2026-12-04T08:47:33+00:00",
+            "zeitzone": "UTC", "utc_offset": "+0000",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 5 von 5 Zeilen)",
+            "bestand": {"laeufe": 5, "gelesen": 5, "db_zeilen": 5, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None},
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-zeit", view)
+        self.assertIn("2026-12-04T08:47:33+00:00", view)
+        self.assertIn("Zone UTC", view)
+        self.assertIn("Offset +0000", view)
+        self.assertIn("nennt keine Zone", view)
+        self.assertNotIn("undefined", view)
+
+    def test_the_claimment_card_states_the_time_with_its_offset(self):
+        """Zyklus 44: auch die Behauptungs-Karte nennt den Zeitbezug."""
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "behauptung": {
+                              "schema": "isaac-evidence-behauptung/1", "version": 1,
+                              "ok": True, "cap": 50000, "limit": 20,
+                              "laeufe": 2, "mit_behauptung": 2, "belegt": 0,
+                              "fraglich": 1, "nicht_belegbar": 1, "ohne_behauptung": 0,
+                              "offen": 0, "gelesen": 2, "db_zeilen": 2, "gekuerzt": False,
+                              "hinweis": None, "echt": 2, "smoke": 0,
+                              "behauptung_quellen": {"audit": 0, "task_results": 2},
+                              "bestand_von": "2026-12-01 10:00:00",
+                              "bestand_bis": "2026-12-01 12:00:00",
+                              "gemessen_um": "2026-12-04 08:47:33",
+                              "gemessen_um_iso": "2026-12-04T08:47:33+02:00",
+                              "zeitzone": "CET", "utc_offset": "+0200",
+                              "liste": [], "liste_obergrenze": 20,
+                              "liste_gekuerzt": False, "abgleich": None}})
+        self.assertIn("pruef-behauptung-zeit", view)
+        self.assertIn("2026-12-04T08:47:33+02:00", view)
+        self.assertIn("Zone CET", view)
+        self.assertIn("Offset +0200", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -3874,6 +3918,35 @@ class TestReportHTTP(unittest.TestCase):
         finally:
             await runner.cleanup()
         return aus
+
+    def test_the_report_states_its_time_with_a_real_offset(self):
+        """Zyklus 44: die Zeit trägt ihren Bezug — über echtes HTTP am Bericht,
+        und in `behauptung()` für den zweiten Endpunkt derselben Bestandslesung."""
+        import asyncio
+        from datetime import datetime as _dt, timezone as _tz
+        import monitor_evidence as me
+        self._bestand()
+        aus = asyncio.run(self._probe())
+        body = aus["voll"][1]
+
+        iso = body["generiert_um_iso"]
+        geparst = _dt.fromisoformat(iso)
+        self.assertIsNotNone(geparst.tzinfo, "ohne Offset ist die Zeit nicht vergleichbar")
+        self.assertEqual(geparst.strftime("%Y-%m-%d %H:%M:%S"), body["generiert_um"],
+                         "ISO und lesbare Form nennen dieselbe Wanduhr")
+        abstand = abs((_dt.now(_tz.utc) - geparst.astimezone(_tz.utc)).total_seconds())
+        self.assertLess(abstand, 120, "mit Offset gerechnet ergibt die Antwort die echte Uhr")
+        self.assertRegex(body["utc_offset"], r"^[+-]\d{4}$")
+        self.assertEqual(geparst.strftime("%z"), body["utc_offset"])
+        self.assertTrue(body["zeitzone"])
+        self.assertIn("audit.jsonl", body["zeit_regel"])
+
+        b = me.behauptung()
+        b_iso = _dt.fromisoformat(b["gemessen_um_iso"])
+        self.assertIsNotNone(b_iso.tzinfo)
+        self.assertEqual(b_iso.strftime("%Y-%m-%d %H:%M:%S"), b["gemessen_um"])
+        self.assertEqual(b_iso.strftime("%z"), b["utc_offset"])
+        self.assertEqual(b["zeitzone"], body["zeitzone"], "ein Rechner, eine Zone")
 
     def test_the_report_is_repeatable_over_real_http(self):
         """Zyklus 33: unveränderter Bestand → 304 ohne Body; geänderter → 200 + neuer Tag."""

@@ -1350,6 +1350,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     # und dasselbe Rezept gebildet wie im Bericht — zwei Antworten lassen sich damit
     # vergleichen, statt es zu hoffen.
     snap = snapshot_id(urteile)
+    zeit = _zeit_bezug()
     return {
         "ok": True,
         "quelle": (f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {zeilen} "
@@ -1418,7 +1419,13 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         },
         "bestand_von": _ts_text(min(zeiten)) if zeiten else None,
         "bestand_bis": _ts_text(max(zeiten)) if zeiten else None,
-        "gemessen_um": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "gemessen_um": zeit["lokal"],
+        "gemessen_um_iso": zeit["iso"],
+        "zeitzone": zeit["zone"],
+        "utc_offset": zeit["offset"],
+        "zeit_regel": ("`gemessen_um` ist die lesbare Wanduhr, `gemessen_um_iso` dieselbe "
+                       "Zeit mit Offset — nur die zweite ist zwischen Rechnern und "
+                       "Protokollen vergleichbar"),
     }
 
 
@@ -1444,6 +1451,23 @@ CURSOR_REGEL = (
 # Lesung, dieselben Regeln, dieselbe Snapshot-Id. Unbekannte Id → 400 statt eines
 # leeren Ergebnisses, das wie „nicht gefunden“ aussieht; `run` mit `limit` oder
 # `cursor` → 400, damit keine der beiden Angaben stillschweigend gewinnt.
+def _zeit_bezug() -> dict:
+    """Zeit **mit ausdrücklichem Bezug** (Zyklus 44).
+
+    `2026-12-04 08:47:33` allein ist keine Angabe, die man mit einem anderen
+    Rechner oder einem Protokoll vergleichen kann: sie nennt eine Wanduhr ohne
+    Ort. Hier kommen ISO-8601 mit Offset, die Zone und der Offset daneben — die
+    alte, lesbare Form bleibt unverändert daneben stehen.
+    """
+    jetzt = datetime.now().astimezone()
+    return {
+        "lokal": jetzt.strftime("%Y-%m-%d %H:%M:%S"),
+        "iso": jetzt.isoformat(timespec="seconds"),
+        "zone": jetzt.strftime("%Z") or "unbekannt",
+        "offset": jetzt.strftime("%z") or "+0000",
+    }
+
+
 class LaufNichtImBestand(ValueError):
     """`run=<id>` traf keinen geurteilten Lauf — mit **Grund**, nicht nur 400.
 
@@ -1815,12 +1839,19 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         g["zeitraum"] = (f"{_ts_text(min(zeiten))} bis {_ts_text(max(zeiten))}"
                           if zeiten else "kein Zeitstempel im Bestand")
 
+    zeit = _zeit_bezug()
     return {
         "schema": REPORT_SCHEMA,
         "version": REPORT_VERSION,
         "schema_regel": ("Leser prüfen `schema`/`version` zuerst und lehnen unbekannte "
                          "Versionen ab; unbekannte Felder ignorieren sie"),
-        "generiert_um": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "generiert_um": zeit["lokal"],
+        "generiert_um_iso": zeit["iso"],
+        "zeitzone": zeit["zone"],
+        "utc_offset": zeit["offset"],
+        "zeit_regel": ("`generiert_um` ist die lesbare Wanduhr, `generiert_um_iso` dieselbe "
+                       "Zeit mit Offset — nur die zweite ist zwischen Rechnern und "
+                       "Protokollen (audit.jsonl) vergleichbar"),
         "ok": True,
         "quelle": (
             f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {db_zeilen} Zeilen, "

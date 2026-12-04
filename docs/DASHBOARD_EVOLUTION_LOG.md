@@ -4467,3 +4467,143 @@ Gate-Zustand „held" sind kernel-blockiert.
 **Commit dieses Zyklus:** `06931cc` — Code (`monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **53** im Artifact (9 neue datierte Fundstellen,
 1 verworfene ohne Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 44 · 04.12.2026 · Eine Zeit ohne Bezug ist keine Zeitangabe
+
+**Prüfung des Ist-Stands aus Zyklus 43 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `06931cc` und `c6b8ab5` im Verlauf, `HEAD = c6b8ab5` |
+| Remote-Verweis | identisch mit `HEAD` (`c6b8ab54ec0…`) |
+| Kernel | lief (PID 14205), `GET /` und `/healthz` je **200** |
+| `report` / `behauptung` | **66 / 1136**, `smoke 1070`, `echt 66`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 39`, `1136 = 1136`, `snapshot 8dcda072…` in beiden Endpunkten, derselbe `ETag` |
+| `If-None-Match` | **304** ohne Body, `Vary: Accept`; 200 ebenfalls `Vary: Accept` |
+| `Accept` | `application/xml`, `text/csv`, `application/xml, */*;q=0` → **406** mit `angeboten ["application/json"]`; `*/*` und `application/json` → **200** |
+| Prüfungen aus 41/42 | wirksam: `?cap=1` → **400** `unbekannt ["cap"]` + `erlaubt ["limit","cursor","run"]`, `?limit=1&limit=50` → **400** `doppelt` |
+| Abweichung | **keine** — alle Vorgabezahlen stimmen Zeile für Zeile |
+
+**Abweichung danach — vorgerechnet, kein Defekt**
+
+Zwei Messungen später stand der Bestand auf **72 / 1142** (`ohne_behauptung 45`, `snapshot 2048ebfe…`). Die Differenz
+sind zwei Gruppen à drei Zeilen, aus den Rohdaten:
+
+| Gruppe (Sekunde in `task_results`) | Zeilen | Auslöser in `audit.jsonl` | Wirkung |
+|---|---|---|---|
+| `2026-12-04 08:49:18` (`13f621b9`, `42eeb845`, `877c272c`) | 3 | `Motivation tick` **08:49:08** — der laufende Kernel 14205, **kein** Neustart | 66 → 69 Läufe, 1136 → 1139 |
+| `2026-12-04 08:50:04` (`98230a74`, `adc1bd35`, `d5874189`) | 3 | `Kernel startup` **08:50:04** (Kernel 15696) | 69 → **72**, 1139 → **1142** |
+| `2026-12-04 09:07:00` (`494fdd25`, `b81b624e`, `fb03506f`) | 3 | `Kernel startup` **09:06:50** (Kernel 20014) | 72 → **75**, 1142 → **1145** |
+
+Jede Gruppe: gleiche Sekunde, provider `none`, Beschreibung `goal:<id>|…`, Audit-Status `failed` (Relay:
+`local: Local LLM nicht erreichbar` / `Ollama nicht erreichbar`), `smoke 1070` und `widerspruch 27` unverändert,
+`ohne_behauptung` wächst mit (39 → 45 → 48). **Korrektur an der eigenen Erzählung:** die Gruppen aus Zyklus 41–43
+standen zehn Sekunden nach einem `Motivation tick`; bei einem echten Neustart fällt dieser Tick mit dem
+`Kernel startup` in dieselbe Sekunde. Die Zeilen sind also nicht „je Start", sondern „je Goal-Ausschüttung" —
+`08:49:18` lief ohne Neustart. Für die Zählung bleibt es dasselbe: +3 Zeilen, +3 Läufe, keine Aussage über Gelingen.
+Weil jeder Start selbst eine Ausschüttung auslöst, wächst der Bestand bei jedem Neustart um drei Zeilen; das ist die
+ganze „Boot-Differenz", und sie ist an den Zeitpunkten oben nachrechenbar.
+
+**Kandidatenprüfung — in dieser Reihenfolge verworfen**
+
+1. **Browser-Optik** — Preview verlangt „Sign-in required", ohne Browser kein Beleg.
+2. **Provider, R/W/X-Erteilung, Policy, Signatur + zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+3. **`belegt 0` / R1** — im echten Bestand nicht erreichbar (implicit-deny).
+4. **Die vier alten `running`-Läufe** (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) — unangetastet.
+5. **Trace je Lauf / Gate-Zustand „held" / `record_*`** — kernel-blockiert.
+6. **OWASP-Export** — Spec nicht belegbar; **`unknown`-Obergrenze** — 0 Einträge im echten Bestand.
+7. **Snapshot/ETag (39), Fokus-Grund (40), unbekannte Parameter (41), doppelte Parameter (42), 406/`Vary` (43)** — geschlossen, nicht erneut bearbeitet.
+8. **Zeitangaben ohne Bezug** — belegbar, ohne jede Nutzerentscheidung, ohne Browser, ohne feldfüllende Annahme: **genommen**.
+
+**Gefunden und geschlossen: eine Zeitangabe, die ihren Ort nicht nennt, ist nicht vergleichbar.**
+
+`generiert_um: "2026-12-04 08:47:33"` im Bericht, `gemessen_um` in der Behauptung, `bestand_von`/`bestand_bis` — alle
+in derselben Form: Wanduhr ohne Zone. `audit.jsonl` schreibt daneben `2026-12-04T08:45:38` (mit `T`, ebenfalls ohne
+Offset). Wer den Bericht neben ein Protokoll eines anderen Rechners legt, kann nicht entscheiden, welche Zeile zuerst
+war — und genau das ist die Frage, für die es einen Belegbericht gibt. Dazu kommt: ein Bericht, der zwei Zeiten in
+zwei Formen schreibt, lädt zum Vergleichen ein, das nicht trägt.
+
+- `_zeit_bezug()` bildet **eine** Zeit und gibt sie in vier Formen: `lokal` (die alte, unveränderte Form),
+  `iso` (ISO 8601 **mit Offset**), `zone` (`UTC`, `CET`, …), `offset` (`+0000`).
+- Der Bericht trägt neu `generiert_um_iso`, `zeitzone`, `utc_offset` und die Regel im Klartext (`zeit_regel`):
+  „`generiert_um` ist die lesbare Wanduhr, `generiert_um_iso` dieselbe Zeit mit Offset — nur die zweite ist zwischen
+  Rechnern und Protokollen vergleichbar". `generiert_um` selbst bleibt **unverändert** (kein Bruch für Leser).
+- Die Behauptung trägt dieselben vier Felder für `gemessen_um` (`gemessen_um_iso`, `zeitzone`, `utc_offset`, `zeit_regel`).
+- Prüfstand-Karten: `#pruef-report-zeit` und `#pruef-behauptung-zeit` zeigen `2026-12-04T08:47:33+00:00 · Zone UTC ·
+  Offset +0000` und sagen dazu: „‚2026-12-04 08:47:33' allein nennt keine Zone und ist mit einem anderen Rechner oder
+  `audit.jsonl` nicht vergleichbar."
+
+**Am laufenden Kernel gemessen (PID 20014, `GET /` und `/healthz` je 200, 09:07:14)**
+
+| Anfrage | Antwort |
+|---|---|
+| `GET /api/evidence/report` | **200** · `generiert_um 2026-12-04 09:07:14` · `generiert_um_iso 2026-12-04T09:07:14+00:00` · `zeitzone UTC` · `utc_offset +0000` · `75 / 1145` · `1145 = 1145` |
+| `GET /api/evidence/behauptung` | **200** · `gemessen_um 2026-12-04 09:07:14` · `gemessen_um_iso 2026-12-04T09:07:14+00:00` · `zeitzone UTC` · `utc_offset +0000` · **derselbe `ETag`**, dieselbe `snapshot 8db9d1e7…` |
+| `If-None-Match` (Bericht) | **304** · `Vary: Accept` (200 ebenso) |
+| `Accept: application/xml` / `text/csv` | **406** mit `angeboten ["application/json"]` (beide Endpunkte) |
+| `?cap=1` / `?limit=1&limit=50` | **400** `unbekannt` / **400** `doppelt` — unberührt |
+| Rechneruhr daneben | `date -u` → `2026-12-04T09:07:15+00:00`, Zone `UTC +0000` — der Offset ist der des Rechners, nicht geraten |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, eigenes SQL, ohne Berichts-Code)**
+
+| Größe | Eigene Zählung | Bericht |
+|---|---|---|
+| Zeilen | **1145** | 1145 |
+| Smoke (provider-Token · drei Testbeschreibungen) | **1070** | 1070 |
+| echte Läufe | **75** | 75 |
+| vierte Gleichung | `1145 = 75 + 1070` | `1145 = 1145` |
+| Goal-Gruppen ab 08:30 | `08:34:18`, `08:49:18`, `08:50:04`, `09:07:00` je **3**, provider `none`, Status `failed` | — |
+| Offset der Antwort | `+0000`; `date -u` derselbe Tag, dieselbe Sekunde ±1 | `utc_offset +0000` |
+
+Die Nachzählung bestätigt beides: die Zahlen des Berichts stammen aus diesen Zeilen, und der neue Offset ist der des
+Rechners — nicht erfunden, nicht abgeleitet.
+
+**Recherche (neu seit Liste Rev 53, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| safeguard.sh, *Log timestamps: UTC, RFC 3339 and clock sync for incident timelines* — https://safeguard.sh/resources/blog/log-timestamps-utc-and-clock-sync-for-incident-timelines | 18.10.2026 | „Local time with no zone, which becomes ambiguous twice a year"; Zeiten aus mehreren Quellen lassen sich sonst nicht ordnen |
+| safeguard.sh, *Timestamps in logs: use UTC, RFC 3339 and synced clocks* — https://safeguard.sh/resources/blog/utc-timestamps-in-logs-rfc-3339-clock-sync | 18.10.2026 | „A line with an offset still names an exact instant"; ohne Offset bleibt der Ort offen |
+| safeguard.sh, *ASVS 5.0 V16.2.2: Synchronize Clocks and Log in UTC* — https://safeguard.sh/resources/blog/asvs-5-v16-2-2-synchronized-utc-timestamps | 18.10.2026 | Sicherheitsereignisse in UTC **oder mit ausdrücklichem Offset** |
+| safeguard.sh, *NIST 800-53 AU-8 Time Stamps* — https://safeguard.sh/resources/blog/nist-800-53-au-8-time-stamps | 18.10.2026 | AU-8: UTC, fester Offset **oder** Offset im Stempel selbst |
+| safeguard.sh, *Which time zone should audit evidence use* — http://safeguard.sh/resources/blog/which-time-zone-should-audit-evidence-use | 19.10.2026 | Drei Ansichten desselben Ereignisses, drei Uhrzeiten — Zone auf dem Beleg festhalten |
+| W3C, *Working with Time and Timezones* (DNOTE) — https://www.w3.org/TR/2026/DNOTE-timezone-20261120/ | 20.11.2026 | Zeitstempel normalisieren, damit Reihen vergleichbar und zusammenführbar sind |
+| techemvee.eu, *HL7 v2 timestamps without a time zone* — https://techemvee.eu/en/hl7-v2-timestamps-time-zone-fhir | 05.10.2026 | „Ohne Offset ist es die Ortszeit des Absenders" — wer sie umdeutet, entscheidet still |
+| PostgreSQL Docs, *8.5. Date/Time Types* — https://www.postgresql.org/docs/current/datatype-datetime.html | 19.11.2026 | `timestamp` gegen `timestamptz`: ohne Zone wird die Angabe **still ignoriert** |
+| GitHub Docs, *Timezones and the REST API* — https://docs.github.com/en/rest/using-the-rest-api/timezones-and-the-rest-api | Stand 10.03.2026 (API-Version 2026-03-10) | Antwortzeiten „in UTC time, ISO 8601 format" — der Bezug steht in der Antwort, nicht im Kopf des Lesers |
+
+Bewusst ausgelassen: `https://www.w3.org/TR/timezone/` — derselbe Text wie der W3C-Eintrag oben, nur ohne datierte
+Fassung; aufgenommen ist allein die datierte DNOTE-URL. Kein weiterer Fund dieser Runde blieb ohne belegbares Datum.
+
+**Prüfungen.** Block A **483 OK** (361,2 s; 480 + 3 neue Tests), Block B **114 OK** (72,9 s) = **597**, kein Verlust
+(480/114 → 483/114). Beide mit **gestopptem** Kernel; `data/` davor und danach **unverändert `aa753f4d…`** (33 Dateien).
+Ein erster A-Lauf war rot — nicht wegen des Codes: die Kommandozeile nannte `tests_isaac30day_evidence`, das Modul
+heißt `tests_isaac_30day_evidence` (`ModuleNotFoundError`, 478 Tests liefen, 1 Lader-Fehler). Mit richtigem Namen
+483 OK; der Fehlversuch bleibt hier stehen, weil er sonst als „war grün" durchginge.
+
+Der Endstart (PID 20014, `Kernel startup 09:06:50`) schrieb **7 Dateien**: `audit.jsonl`, `isaac.db` (+3 Goal-Läufe →
+**75 / 1145**), `background_state.json`, `decay_state.json`, `goal_digest_state.json`, `owner_goals.json`,
+`task_tool_states.json`; `snapshot 8db9d1e7…`, `ohne_behauptung 48`, beide Endpunkte weiter identisch.
+`sanity_check.py` → `Ergebnis: OK` (Warnung `.env fehlt` wie zuvor); `node --check` → OK (1 Scriptblock,
+171 341 Zeichen).
+
+Neu: `test_the_report_states_its_time_with_a_real_offset` (echtes HTTP auf den Bericht: ISO mit `tzinfo`, gleiche
+Wanduhr wie `generiert_um`, Offset = `%z`, Instant innerhalb 120 s der Rechneruhr; dazu `behauptung()` für den zweiten
+Endpunkt), `test_the_report_card_states_the_time_with_its_offset` und
+`test_the_claimment_card_states_the_time_with_its_offset` (Karten).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.jsonl`-Format nicht angefasst (die Protokollzeilen tragen weiter keinen Offset —
+das ist ein eigener, nicht heute geschlossener Punkt).
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind nur die Karten im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` selbst ist ein offener Punkt für einen
+späteren Takt (Kernel-Schreibpfad, nicht Dashboard).
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag unten — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **54** im Artifact (9 neue datierte Fundstellen,
+1 Dublette bewusst ausgelassen).
