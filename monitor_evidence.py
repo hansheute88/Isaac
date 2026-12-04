@@ -1358,8 +1358,9 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
     rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
-    urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
-    urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
+    # Zyklus 51: derselbe Schlüssel wie im Bericht (Id als letzte Stufe).
+    _sortiere_urteile(urteile)
+    reihenfolge = _reihenfolge_pruefungen(urteile)
     zaehl = {u: sum(1 for e in urteile if e["urteil"] == u) for u in BEHAUPTUNG_REIHENFOLGE}
     mit_behauptung = sum(1 for e in urteile if e["behauptet"])
     widersprueche = [e for e in urteile if e["widerspruch"]]
@@ -1420,6 +1421,10 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         "regeln_sind_setzung": True,
         "reihenfolge": list(BEHAUPTUNG_REIHENFOLGE),
         "reihenfolge_ist_setzung": True,
+        "reihenfolge_schluessel": list(REIHENFOLGE_SCHLUESSEL),
+        "reihenfolge_regel": REIHENFOLGE_REGEL,
+        "reihenfolge_pruefungen": reihenfolge,
+        "reihenfolge_stimmig": all(p["ok"] for p in reihenfolge),
         **zahlen,
         "quote_belegt": (round(zaehl["belegt"] / mit_behauptung, 3)
                          if mit_behauptung else None),
@@ -1685,6 +1690,64 @@ WIDERSPRUCH_ZEILEN_REGEL = (
     "der Liste der Behauptungen")
 
 
+# ── Eine Reihenfolge für beide Antworten (Zyklus 51) ────────────────────
+# Der Bericht und die Behauptungsliste zeigten **dieselben** Läufe, aber bei
+# Gleichstand in Rang und Sekunde löste nur der Bericht den Vergleich über die Id
+# auf; die Liste behielt die Lesereihenfolge. Bei 50 gezeigten von 93 Zeilen fiel
+# dadurch genau eine Zeile anders aus — zwei Antworten auf denselben Bestand
+# zählten nicht dieselben 50 auf. Beide sortieren jetzt über **einen** Schlüssel
+# (Rang, Zeit absteigend, Id aufsteigend), und beide rechnen nach, dass die
+# Reihenfolge total ist.
+REIHENFOLGE_SCHLUESSEL = ("Rang aufsteigend (" + " → ".join(BEHAUPTUNG_REIHENFOLGE)
+                          + ")", "Zeit absteigend", "Id aufsteigend")
+REIHENFOLGE_REGEL = (
+    "Beide Antworten sortieren denselben Bestand mit demselben Schlüssel: Rang "
+    "aufsteigend, dann Zeit absteigend, dann Id aufsteigend. Der Schlüssel ist "
+    "total — zwei verschiedene Zeilen können nicht denselben Rang, dieselbe Zeit "
+    "**und** dieselbe Id haben —, also zeigen Berichtsseite und Liste bei gleicher "
+    "Grenze dieselben Zeilen in derselben Reihenfolge")
+
+
+def _sortiere_urteile(urteile: list[dict]) -> list[dict]:
+    """Der eine Sortierschlüssel, den beide Antworten benutzen (Zyklus 51).
+
+    Drei stabile Durchläufe, von der feinsten zur gröbsten Stufe: Id aufsteigend,
+    dann Zeit absteigend, dann Rang. Das Ergebnis ist Rang → Zeit absteigend → Id
+    aufsteigend — auch bei Gleichstand in Rang und Sekunde.
+    """
+    rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
+    urteile.sort(key=lambda u: str(u.get("id") or ""))
+    urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
+    urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
+    return urteile
+
+
+def _reihenfolge_pruefungen(urteile: list[dict]) -> list[dict]:
+    """Zwei Prüfungen über die Reihenfolge, in der Antwort nachgerechnet.
+
+    „Total" heißt: keine zwei Zeilen teilen Rang, Zeit und Id. „Zeit absteigend"
+    heißt: innerhalb desselben Rangs fällt die Zeit nie nach oben.
+    """
+    rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
+    tripel = [(rang.get(u["urteil"], len(rang)), str(u.get("erstellt") or ""),
+               str(u.get("id") or "")) for u in urteile]
+    paare = list(zip(tripel, tripel[1:]))
+    im_rang = [(a, b) for a, b in paare if a[0] == b[0]]
+    absteigend = sum(1 for a, b in im_rang if a[1] >= b[1])
+    pruefungen = [
+        {"name": "Reihenfolge ist total (kein gleiches Rang·Zeit·Id-Tripel)",
+         "links": len(set(tripel)), "rechts": len(tripel),
+         "nenner": "geurteilte Läufe dieser Antwort"},
+        {"name": "innerhalb desselben Rangs ist die Zeit absteigend",
+         "links": absteigend, "rechts": len(im_rang),
+         "nenner": "aufeinanderfolgende Paare mit gleichem Rang"},
+    ]
+    for p in pruefungen:
+        p["ok"] = p["links"] == p["rechts"]
+        p["formel"] = f"{p['links']} = {p['rechts']}"
+    return pruefungen
+
+
 def _widerspruch_zeilen(widersprueche: list[dict]) -> dict:
     """Die gezeigten Widersprüche als erklärende Zeilen (Zyklus 50).
 
@@ -1924,12 +1987,11 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
     rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
-    # Totale Ordnung: Rang, Zeit absteigend, Id aufsteigend. Vor Zyklus 31 war
-    # die Id kein Sortierkriterium; bei identischem Rang **und** identischer
-    # Sekunde galt die Lesereihenfolge. Das betrifft nur Gleichstände.
-    urteile.sort(key=lambda u: str(u.get("id") or ""))
-    urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
-    urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
+    # Totale Ordnung: Rang, Zeit absteigend, Id aufsteigend. Seit Zyklus 51 über
+    # **eine** Funktion für beide Antworten — vorher löste nur der Bericht den
+    # Gleichstand über die Id auf, die Liste behielt die Lesereihenfolge.
+    _sortiere_urteile(urteile)
+    reihenfolge = _reihenfolge_pruefungen(urteile)
     # Zyklus 45: gefiltert wird **nur die Liste**, nach dem Sortieren — die Zahlen
     # darunter rechnen weiter über `urteile` (den ganzen Bestand).
     liste = [e for e in urteile if e.get("widerspruch")] if filter_wert else urteile
@@ -2144,6 +2206,10 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "regeln_sind_setzung": True,
         "reihenfolge": list(BEHAUPTUNG_REIHENFOLGE),
         "reihenfolge_ist_setzung": True,
+        "reihenfolge_schluessel": list(REIHENFOLGE_SCHLUESSEL),
+        "reihenfolge_regel": REIHENFOLGE_REGEL,
+        "reihenfolge_pruefungen": reihenfolge,
+        "reihenfolge_stimmig": all(p["ok"] for p in reihenfolge),
         "bekannte_status": list(BEKANNTE_STATUS),
         "urteile": {u: zaehl[u] for u in BEHAUPTUNG_REIHENFOLGE},
         "mit_behauptung": mit_behauptung,

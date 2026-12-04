@@ -5447,3 +5447,137 @@ Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); 
 **Commit dieses Zyklus:** `329694a` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **60** im Artifact (7 neue datierte Fundstellen,
 3 ausgelassene benannt). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 51 · 04.12.2026 · Eine Reihenfolge für beide Antworten — und der Gleichstand fällt auf
+
+**Prüfung des Ist-Stands aus Zyklus 50 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `329694a` (Code/Tests/Log) und `82b52e8` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `82b52e8da72009ecc7b3334feb98497df4463f05` — **HEAD = REMOTE** |
+| Kernel | lief, PID 15181, `/` und `/healthz` je **200** (11:09:16) |
+| `report` / `behauptung` | **93 / 1163** · `smoke 1070` · `echt 93` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 66` · `27 = 27 · 0 = 0 · 93 = 93 · 1163 = 1163` · `snapshot 4413ffe1…` · beide derselbe `ETag`, derselbe Augenblick |
+| Liste | **50 / 43 / `stimmig true`** |
+| Schema | 52 Felder `52 = 52` · `6 = 6` und 67 Felder `67 = 67` · `6 = 6`, beide `schema_stimmig true` |
+| Widerspruchszeilen (50) | 20 Zeilen à 9 Felder, `20 = 20` · `20 = 20`, `widerspruch_zeilen_stimmig true` in beiden Antworten |
+| Zeilenvertrag (48) | 50 × 15 Felder, `50 = 50` ×3 |
+| Abweichung | **keine** — jede Zahl der Abschlussmeldung von Zyklus 50 stimmt |
+
+**Der Defekt, den diese Prüfung gefunden hat (kein Boot-Rauschen, sondern eine Endpunkt-Divergenz).**
+
+Der Bericht und die Behauptungsliste zeigen bei `limit=50` dieselben Läufe zeigen zu wollen — die Liste sagt seit
+Zyklus 47 ausdrücklich „die übrigen stehen seitenweise im Bericht". Gemessen am lebenden Bestand:
+
+| Vergleich (11:10) | Ergebnis |
+|---|---|
+| Berichtsseite 1, 50 Ids | `087b5aa2, 8ad93051, 22479fbc, 9213e809, 9468fe11, 7c2624d4, …` |
+| `behauptung.liste`, 50 Ids | `087b5aa2, 8ad93051, 22479fbc, 9468fe11, 9213e809, 7c2624d4, …` |
+| identische Reihenfolge | **False** · gleiche Menge **False** · **49 von 50** gemeinsam |
+
+Ursache: beide sortierten nach Rang und Zeit, aber bei **identischem Rang und identischer Sekunde** löste nur der Bericht
+den Gleichstand über die Id auf (`sort` in drei Durchläufen, Id als letzte Stufe); die Liste machte zwei Durchläufe und
+behielt bei Gleichstand die Lesereihenfolge der Datenbank. Die betroffenen Zeilen tragen beide `erstellt =
+…22:41:28`; an der 50er-Grenze fiel dadurch genau eine Zeile anders aus — zwei Antworten auf denselben Bestand zählten
+nicht dieselben 50 auf. **Repariert vor allem Weiteren** (siehe unten), Befund im Log, keine Prüfung abgeschwächt.
+
+**Kandidatenprüfung für Zyklus 51**
+
+1. **Offset in `audit.jsonl`** — Kernel-Schreibpfad (`audit.py`); ohne Eingriff am Protokoll nicht ausspielbar. **Fällt weg.**
+2. **Cursor-Signatur/HMAC**, **Berichtssignatur** — beide brauchen einen Schlüssel (Nutzerentscheidung wie Keyset/Rotation). **Fällt weg.**
+3. **`data/`-Bestand (1 166 Zeilen)**, unversionierte Schreiber außerhalb `data/` — Besitzerentscheidung / nicht über HTTP belegbar.
+4. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — kernel-blockiert.
+5. **Provider, R/W/X, Policy, zweiter Zeitanker, Backup-Medium, EU-AI-Act** — Nutzerentscheidung.
+6. **Browser-Optik** — Preview verlangt „Sign-in required". **Fällt weg.**
+7. **Zwei Antworten sortieren denselben Bestand mit zwei Sortierschlüsseln** — **genommen** (als Reparatur des oben belegten Defekts, mit Vertrag und Nachrechnung).
+
+**Umgesetzt (Code, Tests, Karte):**
+
+- `_sortiere_urteile()` ist jetzt der **eine** Sortierschlüssel für beide Antworten: Rang aufsteigend → Zeit absteigend →
+  Id aufsteigend, in drei stabilen Durchläufen. `REIHENFOLGE_SCHLUESSEL` und `REIHENFOLGE_REGEL` stehen im Klartext in
+  beiden Antworten.
+- `_reihenfolge_pruefungen()` rechnet zwei Dinge in der Antwort selbst nach: „Reihenfolge ist total (kein gleiches
+  Rang·Zeit·Id-Tripel)" und „innerhalb desselben Rangs ist die Zeit absteigend" — dazu `reihenfolge_stimmig`.
+- Karte `#pruef-reihenfolge`: nennt den Schlüssel, den Satz „tot, also zeigt die Seite bei gleicher Grenze dieselben
+  Zeilen wie die Liste" und die Formeln (✓); ohne diese Felder rendert sie weiter ohne `undefined`.
+
+**Am laufenden Kernel gemessen**
+
+| Prüfung | Ergebnis |
+|---|---|
+| **Nach der Reparatur (11:11:47, PID 16155)** | **Seite = Liste: True** (50/50 identisch, vorher 49/50) · `reihenfolge` `93 = 93` · `90 = 90` in **beiden** Antworten · `reihenfolge_stimmig true` · Felder **56 / 71** |
+| `report` (11:11) | 93 / 1163 · `smoke 1070` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 66` · vier Gleichungen aufgehend · `snapshot 4413ffe1…` · beide derselbe `ETag` |
+| Widerspruchszeilen (50) | 20 × 9 Felder · `widerspruch_zeilen_stimmig true` · `20 = 20` · `20 = 20` |
+| Zeilenvertrag (48) | 50 × 15 Felder · `50 = 50` ×3 |
+| 304 / 406 / 400 | **304** + `Vary: Accept` (auch 200) · **406** ×3 mit `angeboten ["application/json"]` · **200** ×2 · **400** ×9 |
+| Filter / Cursor / Walk | Seite 2 Position 5/27 `stimmig` + `snapshot.gleich` · **27** eindeutige Zeilen · Wechsel **400** · Walk deckt alle Läufe, jede Zeile mit `satz` |
+| **Endstart (11:20:44, PID 18303)** | **96 / 1166** · `widerspruch 27 / 20 / true` · `belegt 0` · `snapshot 9a45a607…` · Felder **56 / 71**, beide `schema_stimmig true` · `reihenfolge` `96 = 96` · `93 = 93` · **Seite = Liste: True** · `20 = 20` · `20 = 20` |
+
+**Lauf-Differenz (je Goal-Ausschüttung, aus `isaac.db`+`audit.jsonl`).** Der Ist-Stand um 11:09 war **exakt** 93 / 1163.
+Danach **eine** Ausschüttung: `2026-12-04 11:20:28` mit **3 Zeilen** (`3886c3b1`, `6f944c1c`, `b2427181`),
+`provider none`, Beschreibung `goal:…|Ersten Arbeitsplan für: …`, letzter audit-Status `failed` (terminal).
+
+| Messung | Läufe | Zeilen | smoke | echt | ohne_behauptung | liste_nicht | widerspruch | snapshot |
+|---|---|---|---|---|---|---|---|---|
+| Zyklus 50 (11:09) | 93 | 1163 | 1070 | 93 | 66 | 43 | 27 | `4413ffe1…` |
+| Zyklus 51 (11:20) | 96 | 1166 | 1070 | 96 | 69 | 46 | 27 | `9a45a607…` |
+
+`93 + 3 = 96`, `1163 + 3 = 1166`, `1070 + 96 = 1166`, `66 + 3 = 69`, `43 + 3 = 46`, `belegt 0` unverändert.
+`widerspruch` bleibt **27** (terminale `failed`-Zeilen behaupten keinen Abschluss; Rohzählung `running 27 / failed 69`).
+Die Feldbestände wachsen mit dem Punkt: **52 → 56** und **67 → 71** (+4 durch `reihenfolge_schluessel`,
+`reihenfolge_regel`, `reihenfolge_pruefungen`, `reihenfolge_stimmig`), beide `schema_stimmig true`.
+
+**Unabhängige Nachrechnung (rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).** **1166** Zeilen, Smoke **1070**,
+echt **96**, `1166 = 96 + 1070`, Status `running 27 / failed 69`; 27 Widersprüche = die 27 nicht-terminalen Läufe.
+Die neue Zusicherung selbst: die 50 Ids der Berichtsseite und der Behauptungsliste sind **identisch und in derselben
+Reihenfolge** (live `True`), die drei neuen Zeilen stehen alle drei in der Liste der Nicht-Gezeigten
+(`43 + 3 = 46`), und die Goal-Gruppe `11:20:28` hat drei Zeilen — je Ausschüttung drei, nicht je Start.
+
+**Recherche (neu seit Liste 60, keine Dublette zu Rev 39–60; Datum = Angabe der Seite)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [blog.duy.dev — Pagination Needs a Consistency Contract](https://blog.duy.dev/pagination-consistency-contract) | 06.11.2026 | „A timestamp alone is rarely a complete ordering key"; Cursorfelder non-null, Richtung und Operator müssen übereinstimmen — sonst fällt es nur auf, wenn mehrere Zeilen eine Grenz-Sekunde teilen |
+| [softwarepatternslexicon — Stable pagination for Python Services](https://softwarepatternslexicon.com/python-systems-design/queries-projections-and-capacity/stable-pagination) | 23.11.2026 | „Give the list a total order"; drei Aufträge mit demselben `created_at`, der Primärschlüssel macht die Position eindeutig |
+| [softwarepatternslexicon — C# Pagination, Streaming and Projections](https://softwarepatternslexicon.com/c-sharp/querying-and-data-boundaries/pagination-streaming-and-projections) | 14.11.2026 | Ein anderer Ausführungsplan kann ändern, welche der gleichzeitigen Zeilen an der Seitengrenze steht; `ThenBy(Id)` behebt es — und ein Snapshot ist es trotzdem nicht |
+| [oneuptime.com — Stable Multi-Field Sorts for Clusterpedia Pagination](https://oneuptime.com/blog/post/2026-11-20-stable-multi-field-sorts-clusterpedia-pagination/view) | 20.11.2026 | Explizite Sortier-Präzedenz plus Identitäts-Tiebreaker; der Tiebreaker muss innerhalb des tatsächlichen Ergebnisraums eindeutig sein |
+| [asyaofficial.com — API Pagination Consistency: Cursors and Snapshots](https://www.asyaofficial.com/research/api-pagination-consistency) | 16.10.2026 | Cursor muss **beide** Werte tragen; nur der Zeitstempel lässt keine Fortsetzung innerhalb einer Gruppe gleicher Zeit zu |
+| [stacktrick.com — SQL Keyset Pagination and Stable Ordering](http://stacktrick.com/notes/sql-keyset-pagination) | 02.10.2026 | Ohne eindeutige letzte Sortierspalte darf die Datenbank Gleichstände bei jeder Abfrage anders ordnen — auch Offset-Seiten überlappen dann |
+| [qaskills.sh — Testing Offset Pagination for Duplicate Records](https://qaskills.sh/blog/testing-offset-pagination-duplicate-records) | 13.07.2026 | Duplikate entstehen deterministisch an der Grenze: die letzte Zeile von Seite 1 rutscht genau auf die Position, an der Seite 2 beginnt |
+
+Bewusst ausgelassen: [oneuptime.com — Test Cursor Pagination for Missing, Duplicate and Reordered Records](https://oneuptime.com/blog/post/2026-08-24-test-cursor-pagination-record-integrity/view)
+(24.08.2026 — **gleiche Domain** wie der Eintrag dieses Zyklus, nicht doppelt geführt), und die beiden
+kindatechnical-Seiten zu Keyset-Pagination (19.11.2026 / 21.11.2026) — **Domain bereits zweimal in 39–60 belegt**.
+
+**Prüfungen.** Block A **504 OK** (398,8 s; 501 + 3 neue Tests), Block B **114 OK** (73,7 s) = **618**, kein Verlust
+gegenüber 501/114. Beide mit gestopptem Kernel; `data/` davor und danach **unverändert `cf05971b…`** (34 Dateien).
+`sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (177 241 Zeichen).
+
+Ein Zwischenlauf war rot, wieder ein eigener Fehler: der neue Test erwartete für die Rang-Prüfung `1 = 1`
+(„ein Paar"), im Fixture haben aber alle vier Zeilen denselben Rang, also drei Paare → `3 = 3`. Korrigiert wurde die
+Erwartung an den Bestand (`rechts == 3`, `ok`), nicht die Prüfung.
+
+**Kernel-Schreibvorgänge (benannt).** Der Endstart 11:20 schrieb **7 Dateien** (`audit.jsonl`,
+`background_state.json`, `decay_state.json`, `goal_digest_state.json`, `isaac.db`, `owner_goals.json`,
+`task_tool_states.json`) — darunter die drei Goal-Zeilen der Ausschüttung `11:20:28`, die der Kernel selbst erzeugt hat.
+Ich habe keine Zeile gesetzt.
+
+Neu: `TestBeideAntwortenSortierenGleich` (2 Tests) und `test_the_order_card_names_the_shared_sort_key` (Karte) — dazu
+`_sortiere_urteile()`, `_reihenfolge_pruefungen()`, `REIHENFOLGE_SCHLUESSEL`, `REIHENFOLGE_REGEL` und die vier neuen
+Felder in beiden Antworten.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind Render-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1; Cursor-Signatur nicht umgesetzt.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker, Backup auf
+ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0`/R1; die vier alten `running`-Läufe; Trace je Lauf und
+Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); Cursor-Signatur (Schlüssel);
+`data/`-Bestand (1 166 Zeilen, Besitzerentscheidung).
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **61** im Artifact (7 neue datierte Fundstellen,
+2 ausgelassene benannt).

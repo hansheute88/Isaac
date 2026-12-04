@@ -2397,6 +2397,50 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("1 = 1 ✓", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_order_card_names_the_shared_sort_key(self):
+        """Zyklus 51: die Karte nennt den gemeinsamen Schlüssel und rechnet ihn nach."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "reihenfolge_schluessel": ["Rang aufsteigend", "Zeit absteigend",
+                                           "Id aufsteigend"],
+                "reihenfolge_regel": "Beide Antworten sortieren mit demselben Schlüssel",
+                "reihenfolge_pruefungen": [
+                    {"name": "Reihenfolge ist total", "formel": "3 = 3", "ok": True}],
+                "reihenfolge_stimmig": True,
+                "generiert_um": "2026-12-04 11:10:00",
+                "generiert_um_iso": "2026-12-04T11:10:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 0, "widerspruch": [], "widerspruch_gezeigt": 0,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [], "zeilen_felder": [], "zeilen_regel": "x",
+                "zeilen_pruefungen": [], "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-reihenfolge"', view)
+        self.assertIn("Rang aufsteigend → Zeit absteigend → Id aufsteigend", view)
+        self.assertIn("dieselben Zeilen wie die Liste", view)
+        self.assertIn("3 = 3 ✓", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_cut_claim_list_names_count_and_place(self):
         """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
         view = self._run({
@@ -5208,3 +5252,74 @@ class TestWiderspruchszeileNenntIhrenGrund(unittest.TestCase):
                               seiten[z["id"]]["satz"], seiten[z["id"]]["provider"]))
             self.assertEqual((z["satz"], z["provider"]),
                              (liste[z["id"]]["satz"], liste[z["id"]]["provider"]))
+
+
+class TestBeideAntwortenSortierenGleich(unittest.TestCase):
+    """Zyklus 51: Bericht und Liste zeigten bei Gleichstand nicht dieselben Zeilen.
+
+    Beide Antworten sortierten nach Rang und Zeit; bei identischem Rang **und**
+    identischer Sekunde löste nur der Bericht den Vergleich über die Id auf, die
+    Liste behielt die Lesereihenfolge. Bei 50 gezeigten von 93 Läufen fiel dadurch
+    genau eine Zeile anders aus — zwei Antworten auf denselben Bestand zählten
+    nicht dieselben 50 auf. Jetzt sortieren beide über einen Schlüssel, und beide
+    rechnen nach, dass die Reihenfolge total ist.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="ord51_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            # Zwei Zeilen mit **derselben** Sekunde und demselben Rang (kein
+            # Abschluss gespeichert), dazu eine davor und eine danach.
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("o-aa", "2026-12-04T09:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("o-zz", "2026-12-04T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("o-mm", "2026-12-04T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("o-11", "2026-12-04T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        (self.tmp / "audit.jsonl").write_text("", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_page_and_list_show_the_same_rows_in_the_same_order(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        lst = me.behauptung(limit=10)
+        seite = [z["id"] for z in rpt["zeilen"]]
+        liste = [z["id"] for z in lst["liste"]]
+        self.assertEqual(len(seite), 4)
+        self.assertEqual(seite, liste, "beide Antworten müssen dieselbe Reihenfolge zeigen")
+        # Gleichstand in Rang und Sekunde wird über die Id aufgelöst.
+        self.assertLess(seite.index("o-mm"), seite.index("o-zz"),
+                        "o-mm vor o-zz: Id aufsteigend bei gleicher Sekunde")
+        for name, antwort in (("report", rpt), ("behauptung", lst)):
+            self.assertEqual(antwort["reihenfolge_schluessel"],
+                             list(me.REIHENFOLGE_SCHLUESSEL), name)
+            self.assertTrue(antwort["reihenfolge_stimmig"], name)
+            pruefungen = antwort["reihenfolge_pruefungen"]
+            self.assertEqual(len(pruefungen), 2, name)
+            self.assertEqual(pruefungen[0]["formel"], "4 = 4", name)
+            # derselbe Rang für alle vier, also drei aufeinanderfolgende Paare
+            self.assertEqual(pruefungen[1]["rechts"], 3, name)
+            self.assertTrue(pruefungen[1]["ok"], f"{name}: {pruefungen[1]}")
+
+    def test_the_same_order_survives_a_cut_at_the_same_limit(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=2)
+        lst = me.behauptung(limit=2)
+        self.assertEqual([z["id"] for z in rpt["zeilen"]],
+                         [z["id"] for z in lst["liste"]],
+                         "auch bei gleicher Grenze dieselben Läufe")
