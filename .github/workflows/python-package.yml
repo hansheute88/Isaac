@@ -69,6 +69,11 @@ jobs:
             tests_infrastructure_expansion \
             tests_memory_provenance_and_fallback
 
+      - name: Verify research publication in scratch repositories
+        run: |
+          bash -n scripts/publish_research_watch.sh scripts/verify_research_watch.sh
+          bash scripts/verify_research_watch.sh
+
       - name: Run eval harness
         run: python -m evals.eval_runner
         continue-on-error: false

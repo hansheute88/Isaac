@@ -261,6 +261,14 @@ class TestMcpSurface(unittest.TestCase):
 
 
 class TestResearchWatch(unittest.TestCase):
+    def setUp(self):
+        clock = patch.object(
+            research_watch, "_now",
+            return_value=datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc),
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
+
     ATOM = """<?xml version="1.0" encoding="UTF-8"?>
     <feed xmlns="http://www.w3.org/2005/Atom">
       <entry>
