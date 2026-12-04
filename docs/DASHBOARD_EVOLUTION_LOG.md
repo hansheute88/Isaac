@@ -3468,5 +3468,6 @@ Node-Harness und echte HTTP-Antworten; die 304-Semantik **im Browser** (HTTP-Cac
 nur serverseitig über echte Clients; Signatur des Berichts und zweiter Zeitanker; `belegt`/R1; Provider; R/W/X-Erteilung;
 zweites Backup-Medium; Keyset/Rotation; EU-AI-Act-Fenster.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
-`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **43** im Artifact.
+**Commit dieses Zyklus:** `3a0e66b` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **43** im Artifact (6 neue datierte Fundstellen,
+12 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
