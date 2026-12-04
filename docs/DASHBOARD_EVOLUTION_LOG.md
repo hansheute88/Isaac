@@ -4119,6 +4119,14 @@ HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `be
 Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
 Gate-Zustand „held" sind kernel-blockiert.
 
+**Nachmessung nach dem Abschluss (Boot-Abweichung, vorgerechnet statt verbucht).** Zwischen dem Endstart und dem
+letzten Abruf legte PID 4218 noch **drei** Goal-Läufe an: **60 / 1130**, `smoke 1070` (unverändert), `ohne_behauptung
+33` (30 + 3), `fraglich 5`, `nicht_belegbar 22`, `belegt 0`, `snapshot c9292b12… → **e8a22ddd…**`, `abgleich
+{geprueft 4, stimmig true}`. Beide Endpunkte tragen auch dort **dieselbe** `snapshot_id` und **denselben** `ETag`
+(`W/"e8a22ddd…"`); der Smoke-Fokus (`?run=23393acc`) antwortet unverändert **400** mit `grund: smoke`. Das ist die in
+jedem Takt erwartete Boot-Abweichung von drei echten Goal-Läufen je Start — kein Defekt, und der Grund, warum die
+Zahlen im Log den Messzeitpunkt nennen.
+
 **Commit dieses Zyklus:** `3e94ec4` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **50** im Artifact (8 neue datierte Fundstellen,
 1 verworfene ohne Datum, 1 Dublette zu Liste 36). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
