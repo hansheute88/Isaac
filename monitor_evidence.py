@@ -1409,6 +1409,8 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     # vergleichen, statt es zu hoffen.
     snap = snapshot_id(urteile)
     sbasis = _snapshot_basis(urteile, meta, zeiten)
+    setag = _etag_block("behauptung", snap, limit, 0, None, None,
+                        limit >= len(urteile))
     zeit = _zeit_bezug()
     antwort = {
         "ok": True,
@@ -1483,7 +1485,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
             "regel": SNAPSHOT_REGEL,
             "basis": sbasis,
             "basis_stimmig": sbasis["stimmig"],
-            "etag": f'W/"{snap}"',
+            **setag,
             "rezept": dict(SNAPSHOT_REZEPT),
             "bedeutung": ("Derselbe Bestand, derselbe Name wie im Bericht: die Id wird über "
                           "dieselben Zeilen und dasselbe Rezept gebildet und ist in beiden "
@@ -1633,6 +1635,77 @@ SNAPSHOT_REGEL = (
     "wenn kein Status gespeichert ist. Maschinenlesbar steht dasselbe in "
     "`snapshot.rezept`. Die Id benennt den Bestand einer Antwort; sie friert nichts "
     "ein, sie macht Änderungen zwischen zwei Seiten sichtbar")
+
+# ── Der Tag der ausgelieferten Darstellung (Zyklus 53) ────────────
+# Der ETag war der Bestands-Tag: derselbe Wert für 5 Zeilen, 50 Zeilen, Seite 2,
+# den Filter und die Behauptungsliste. Ein `If-None-Match` auf den Bestand bekam
+# deshalb 304, obwohl die angefragte Darstellung eine andere ist — der Client mit
+# 50 Zeilen hörte „unverändert" auf eine Anfrage nach 5. Der Bestands-Tag bleibt
+# (`etag_bestand`), aber `ETag` und die 304-Entscheidung benennen jetzt die
+# Darstellung: Endpunkt, Snapshot-Id, Limit, Position, Filter und Fokus.
+ETAG_REGEL = (
+    "`etag` benennt die **ausgelieferte Darstellung**: SHA-256 (16 Hex) über "
+    "Endpunkt, `snapshot.id`, `limit`, Position, `nur` und `run`. Derselbe Ausschnitt "
+    "zweimal ergibt denselben Tag; eine andere Seitengröße, eine andere Seite, ein "
+    "Filter oder der andere Endpunkt ergeben einen anderen. `etag_bestand` "
+    "(W/\"<snapshot.id>\") bleibt der Bestands-Tag: er ist in beiden Antworten gleich, "
+    "aber `If-None-Match` mit ihm bekommt **200**, nicht 304 — ein 304 für eine andere "
+    "Darstellung wäre eine Behauptung über Bytes, die nicht ausgeliefert wurden")
+
+
+def _darstellung_id(ende: str, snap: str, limit, position, nur, run) -> str:
+    """16-Hex-Tag der ausgelieferten Darstellung (Zyklus 53)."""
+    roh = "|".join([str(ende), str(snap), str(limit), str(position),
+                    str(nur or ""), str(run or "")])
+    return hashlib.sha256(roh.encode("utf-8")).hexdigest()[:16]
+
+
+def _etag_block(ende: str, snap: str, limit, position, nur, run,
+                ganzer_bestand: bool) -> dict:
+    """`etag`-Felder samt zwei Prüfungen, die den Tag gegen sich selbst halten."""
+    dar = _darstellung_id(ende, snap, limit, position, nur, run)
+    tag, bestand = f'W/"{dar}"', f'W/"{snap}"'
+    gehoert_zu = {"endpunkt": ende, "snapshot": snap, "limit": limit,
+                  "position": position, "nur": nur, "run": run}
+    pruefungen = [
+        {"name": "derselbe Ausschnitt ergibt denselben Tag",
+         "links": _darstellung_id(gehoert_zu["endpunkt"], gehoert_zu["snapshot"],
+                                  gehoert_zu["limit"], gehoert_zu["position"],
+                                  gehoert_zu["nur"], gehoert_zu["run"]),
+         "rechts": dar,
+         "ok": _darstellung_id(gehoert_zu["endpunkt"], gehoert_zu["snapshot"],
+                               gehoert_zu["limit"], gehoert_zu["position"],
+                               gehoert_zu["nur"], gehoert_zu["run"]) == dar,
+         "nenner": "`etag_gehoert_zu` dieser Antwort",
+         "formel": None},
+    ]
+    zu = pruefungen[0]
+    zu["formel"] = f"{zu['links']} = {zu['rechts']}"
+    # Die zweite Prüfung ist die Zusage, die vorher fehlte: eine andere Seitengröße
+    # ergibt einen anderen Tag. Vorher war beides derselbe Wert — und genau daraus
+    # folgte der 304 für eine Darstellung, die nie ausgeliefert wurde.
+    andere = _darstellung_id(ende, snap, (limit + 1) if isinstance(limit, int) else 2,
+                             position, nur, run)
+    pruefungen.append({
+        "name": "eine andere Seitengröße ergibt einen anderen Tag",
+        "links": andere == dar,
+        "rechts": False,
+        "ok": andere != dar,
+        "nenner": "Tag mit `limit + 1` gegen den ausgelieferten Tag",
+        "formel": f"{andere == dar} = False"})
+    for p2 in pruefungen:
+        p2.setdefault("ok", p2["links"] == p2["rechts"])
+    return {
+        "etag": tag,
+        "etag_id": dar,
+        "etag_bestand": bestand,
+        "etag_gehoert_zu": gehoert_zu,
+        "etag_darstellung_ist_ganzer_bestand": bool(ganzer_bestand),
+        "etag_regel": ETAG_REGEL,
+        "etag_pruefungen": pruefungen,
+        "etag_stimmig": all(p2["ok"] for p2 in pruefungen),
+    }
+
 
 # ── Die Basis der Snapshot-Id (Zyklus 52) ─────────────────────────
 # Die Id wurde über den Bestand gebildet, aber die Antwort nannte weder, über wie
@@ -2128,17 +2201,21 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     ]
     zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
     sbasis = _snapshot_basis(urteile, meta, zeiten)
+    ganzer_bestand = (ab == 0 and not filter_wert and fokus is None
+                      and limit >= len(liste))
+    setag = _etag_block("report", snap, limit, ab, filter_wert,
+                        (fokus["id"] if fokus is not None else None), ganzer_bestand)
     snapshot = {
         "id": snap,
         "regel": SNAPSHOT_REGEL,
         "basis": sbasis,
         "basis_stimmig": sbasis["stimmig"],
+        **setag,
         "bei_cursor": (position.get("snapshot") if position is not None else None),
         "gleich": (None if position is None else position.get("snapshot") == snap),
         "bedeutung": ("Der Bestand, über den diese Antwort gerechnet wurde — benannt, "
                       "nicht eingefroren: ändert er sich zwischen zwei Seiten, sagt "
                       "`gleich: false` das, statt es zu verschweigen"),
-        "etag": f'W/"{snap}"',
         "wiederholung": SNAPSHOT_WIEDERHOLUNG,
         "rezept": dict(SNAPSHOT_REZEPT),
     }

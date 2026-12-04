@@ -5637,3 +5637,66 @@ Bewusst ausgelassen: oneuptime.com 24.08.2026 (schon in 39–61 als ausgelassen 
 Prüfstand: Block A **507 OK** (501 + 3 neue + 3 bestehende Kartentests; ein erster Lauf war rot, weil ich `tests_isaac30day_evidence` statt `tests_isaac_30day_evidence` aufrief — Modulname korrigiert, keine Prüfung abgeschwächt), Block B **114 OK**, `sanity_check.py` OK, `node --check` OK (178 111 Zeichen). `data/`: 24 Kerndateien unberührt; geändert haben nur der Kernel — Goal-Ausschüttungen 11:35:28/11:38:25 (`isaac.db`, `owner_goals.json`, `decay_state.json`, `background_state.json`, `task_tool_states.json`, `goal_digest_state.json`), der Endstart (`isaac.db-wal/-shm`) und ein Hintergrund-Tick 11:40:25 (`audit.jsonl`, `instincts.json`) — kein Test schreibt dorthin. **Nicht geprüft:** Browser-Optik („Sign-in required“), kein Chat-Lauf. Offen bleiben `belegt 0`/R1, die vier alten `running`-Läufe, der Offset in `audit.jsonl`, `data/`-Bestand, Cursor-/Berichtssignatur und alle Nutzerentscheidungen (Provider, R/W/X, zweiter Zeitanker, Backup-Medium, Keyset, EU-AI-Act).
 
 **Commit dieses Zyklus:** `bda22b3` — „Let a snapshot name the rows and the time range it was taken over“.
+
+## Zyklus 53 · 04.12.2026 · Der Tag gehört der Darstellung, nicht nur dem Bestand
+
+**Ist-Stand 52 (11:42:34) exakt bestätigt — keine Abweichung:** `HEAD = REMOTE = 0bd5ae2`, Kernel PID 23505, `/` und `/healthz` 200; `report` 102 / 1172, smoke 1070, echt 102, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 75`, `27 = 27 · 0 = 0 · 102 = 102 · 1172 = 1172`, `snapshot 67c8a3a8…`, `basis` 102 / 1172 / 1172 roh · `2026-11-30 04:22:24 → 2026-12-04 11:38:25` · 7 Felder · `102 = 102` · `1172 = 1172`, Liste 50 / 52, Felder 56 / 71, Zeilenvertrag 50 × 15, Widerspruchszeilen `20 = 20` zweifach, Reihenfolge `102 = 102` · `99 = 99`, Seite = Liste 102/102.
+
+### Der Befund: ein Tag für lauter verschiedene Antworten
+
+Gemessen am laufenden Kernel, ohne jede Änderung:
+
+| Abruf | Vorher |
+|---|---|
+| `GET /report` (50 Zeilen) | `200`, `ETag W/"67c8a3a8…"` |
+| `GET /report?limit=5` (5 Zeilen) | `200`, **derselbe** Tag |
+| `GET /report?limit=5&cursor=…` (Seite 2) | `200`, **derselbe** Tag |
+| `GET /report?nur=widerspruch&limit=5` | `200`, **derselbe** Tag |
+| `GET /report?limit=5` mit `If-None-Match: W/"67c8a3a8…"` | **`304` ohne Body** — obwohl die Antwort 5 Zeilen hätte, der Client aber 50 hält |
+| `GET /behauptung?limit=5` | `200`, **derselbe** Tag wie der Bericht |
+
+Das war seit Zyklus 33 als Grenze dokumentiert („der Tag gilt für den Bestand, nicht für die Seite") — und genau darin liegt der Fehler: ein `304` behauptet, die gespeicherte Darstellung sei die angefragte. Wer 50 Zeilen hat und 5 anfragt, bekam „unverändert" und behielt 50. Zwei Endpunkte mit verschiedener Form trugen denselben Tag.
+
+### Geschlossen (der Punkt dieses Zyklus): der Tag benennt die ausgelieferte Darstellung
+
+`snapshot.etag` ist jetzt `W/"<16 Hex>"` aus SHA-256 über **Endpunkt · Snapshot-Id · `limit` · Position · `nur` · `run`**. `snapshot.etag_bestand` bleibt `W/"<snapshot.id>"` und ist in beiden Antworten gleich; `etag_gehoert_zu` sagt, woraus der Tag gebaut wurde, `etag_regel` im Klartext, `etag_pruefungen` rechnet zweimal nach („derselbe Ausschnitt ergibt denselben Tag", „eine andere Seitengröße ergibt einen anderen"), `etag_stimmig` fasst sie zusammen. `monitor_server` setzt diesen Tag als `ETag` und antwortet **nur** noch auf genau diese Darstellung mit 304; Karte `#pruef-etag-darstellung`, Karte `#pruef-report-wiederholung` sagt es neu.
+
+| Prüfung (echtes HTTP, 11:45:54) | Ergebnis |
+|---|---|
+| dieselbe Darstellung zweimal | **304**, kein Body, `Vary: Accept`, `no-store` |
+| `If-None-Match` (Volltag) auf `?limit=5` | **200** mit 5 Zeilen — vorher 304 |
+| `If-None-Match` (limit=5-Tag) auf `?limit=5` | **304** |
+| Seite 2 | **200**, eigener Tag (≠ Seite 1) |
+| `nur=widerspruch&limit=5` | **200**, eigener Tag (≠ Volltag) |
+| `behauptung` mit Berichts-Tag | **200**; mit eigenem Tag **304** |
+| Fokus `run=<id>` | **200**, eigener Tag; wiederholt **304** |
+| Bericht / Liste | `W/"88f21a7a331f0920"` / `W/"6d40b62fd613b95e"`, Bestands-Tag in beiden `W/"67c8a3a8…"` |
+| Prüfungen im Bericht | `88f21a7a331f0920 = 88f21a7a331f0920` · `False = False`, `etag_stimmig true` (auch in der Liste) |
+
+**Unabhängig nachgerechnet** (eigener HTTP-Client + eigene SQL, kein Import von `monitor_evidence`/`monitor_server`; die Tag-Regel nur aus `etag_regel`/`etag_gehoert_zu` nachgebaut): eigener SHA-256 ergibt `W/"88f21a7a331f0920"` für den Bericht und `W/"6d40b62fd613b95e"` für die Liste — beide **gleich** dem Header und `snapshot.etag`; Bestands-Tag in beiden Antworten gleich und `= W/"<snapshot.id>"`; `1172 = 102 echt + 1070 smoke`, `db-ts max 2026-12-04 11:38:25` = `basis.bis` (der Unterschied zu `basis.von` gegen `db-ts min 03:53:37` sind die Smoke-Zeilen am Anfang, die nicht geurteilt werden).
+
+### Endstand 12:04:50 und die Lauf-Differenz
+
+Endstart 11:45:44 (PID 25741). Zwischen der Mechanik-Messung (11:45:54, **102 / 1172**) und dem Endstand (12:04:50, **105 / 1175**) kam **eine** Goal-Ausschüttung: `11:53:37`/`11:53:38` mit 3 Zeilen (`1862f741`, `8e84eda3`, `e0e88158`, „Recovery nach Fail: Ersten Arbeitsplan", audit `failed`). Damit `102+3 = 105`, `1172+3 = 1175`, `ohne_behauptung 75+3 = 78`, `liste_nicht_gezeigt 52+3 = 55`; `smoke 1070` und `widerspruch 27` unverändert; neue Id `51b19e44…`, Basis `105 / 1175 / 1175` · `bis 2026-12-04 11:53:38`, Reihenfolge `105 = 105` · `102 = 102`. Felder bleiben 56 / 71 (die neuen `etag_*`-Felder liegen **in** `snapshot`, nicht auf oberster Ebene).
+
+### Recherche (neu seit Revision 62)
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [motitory.com — HTTP ETags and Conditional Requests](https://motitory.com/blog/http-etag-conditional-requests) | 13.10.2026 | Ein 304 muss dieselben Header tragen wie das 200 auf dieselbe Anfrage — der Validator gehört zur Anfrage, nicht zum Bestand |
+| [prachub.com — Can a 304 refresh a cached body when the ETag has changed?](https://prachub.com/resources/can-a-304-response-refresh-a-cached-body-when-the-etag-has-changed) | 24.11.2026 | Ein 304 darf nur die gespeicherte Antwort auffrischen, die er identifiziert; „A → B nur durch Tag-Tausch" ist verboten |
+| [voxgig.com — How to invalidate a cached list after a create call](https://www.voxgig.com/howto/invalidate-cached-list-after-create) | 20.11.2026 | Der Listen-Cache hängt an **jedem** Query-String, nicht am ungefilterten Schlüssel; „An ETag on the list is always correct" nur je Ausschnitt |
+| [cloudflew.com — CDN Revalidation Returns 304 but Users Still Get Old Content](https://www.cloudflew.com/article/Network_en/958) | 13.11.2026 | Fehlerbild ausdrücklich: „different response bodies share the same strong ETag" |
+| [victorvalentineromo.com — Use ETags Without Mistaking 304 for Missing Data](https://victorvalentineromo.com/articles/conditional-api-requests-etag-304) | 28.10.2026 | „Keep the validator beside the representation" — Tag und Kopie gehören zusammen, inklusive Query |
+| [learn-api.com — ETag: If-None-Match, 304 and API Caching](https://learn-api.com/rest-api/etag) | 14.09.2026 | Ein anderer Query-String ist ein anderes Request-Target; Revalidierung gilt nur für dieselbe Darstellung |
+| [webdevtoolsbase.com — HTTP ETag: Conditional Requests and Cache Validation](https://webdevtoolsbase.com/blog/eta-tag) | 27.09.2026 | „A tag only has meaning in the context of the selected resource representation" |
+
+Bewusst ausgelassen: qaskills.sh 07.08.2026 (Domain schon 13.07.2026 in Liste 61), refontelearning.com 22.09.2026 (Domain in 39–62 vergeben), nordicfinancialnews.com (Seite ohne belegbares Datum), api-contract.com 31.07.2026 (schon Liste 62).
+
+### Verworfen (mit Grund) — die übrigen offenen Kandidaten
+
+Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff belegbar. Cursor-/Berichtssignatur: braucht einen Schlüssel. Ein `unknown`-Status ohne live belegbaren Lauf: der Bestand führt 0 `unknown`-Läufe, ein Fix wäre nicht am echten Kernel zu zeigen. Die vier alten `running`-Läufe und der `data/`-Bestand: kernel-blockiert. `belegt 0`/R1: nicht erreichbar (implicit-deny). Nutzerentscheidungen (Provider, R/W/X, zweiter Zeitanker, Backup, Keyset, EU-AI-Act): bleiben offen.
+
+### Grenzen
+
+Block A **512 OK** (507 + 4 neue + 1 Kartentest), Block B **114 OK**, `sanity_check.py` OK, `node --check` OK (178 962 Zeichen). Ein erster Block-A-Lauf war rot: drei Tests hielten die **alte** Zusage fest (Header = Bestands-Id; 304 auch bei anderer Seitengröße; Karten-Text). Sie sind auf den neuen Vertrag gezogen — inklusive der Gegenprobe, dass der alte Bestands-Tag jetzt 200 bekommt; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: 24 Kerndateien unberührt; geschrieben hat nur der Kernel (Ausschüttung 11:53:38, Hintergrund-Ticks 11:55:37 und 12:03:37). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.

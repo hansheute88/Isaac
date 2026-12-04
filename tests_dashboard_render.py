@@ -2441,6 +2441,59 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3 = 3 ✓", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_etag_card_names_the_representation(self):
+        """Zyklus 53: die Karte sagt, wozu der Tag gehört — und rechnet ihn nach."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 11:50:00",
+                "generiert_um_iso": "2026-12-04T11:50:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "snapshot": {"id": "a" * 64, "regel": "snapshot.id = SHA-256 …",
+                             "etag": 'W/"0123456789abcdef"',
+                             "etag_id": "0123456789abcdef",
+                             "etag_bestand": 'W/"' + "a" * 64 + '"',
+                             "etag_stimmig": True,
+                             "etag_gehoert_zu": {"endpunkt": "report", "snapshot": "a" * 64,
+                                                 "limit": 50, "position": 0,
+                                                 "nur": None, "run": None},
+                             "etag_regel": "`etag` benennt die ausgelieferte Darstellung",
+                             "etag_pruefungen": [
+                                 {"name": "derselbe Ausschnitt ergibt denselben Tag",
+                                  "formel": "0123456789abcdef = 0123456789abcdef", "ok": True}],
+                             "bedeutung": "Der Bestand, über den diese Antwort gerechnet wurde"},
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-04 10:00:00",
+                            "bestand_bis": "2026-12-04 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 0, "widerspruch": [], "widerspruch_gezeigt": 0,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [], "zeilen_felder": [], "zeilen_regel": "x",
+                "zeilen_pruefungen": [], "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-etag-darstellung"', view)
+        self.assertIn("Der Tag gehört zu: report", view)
+        self.assertIn("Limit 50", view)
+        self.assertIn("Filter —", view)
+        self.assertIn("0123456789abcdef = 0123456789abcdef ✓", view)
+        self.assertIn("nicht für den ganzen Bestand", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_snapshot_basis_card_names_count_and_range(self):
         """Zyklus 52: die Karte nennt die Basis der Snapshot-Id und rechnet sie nach."""
         view = self._run({
@@ -2707,14 +2760,15 @@ class TestPruefstandPanel(unittest.TestCase):
         mit_tag["snapshot"] = {"id": "c" * 64, "bei_cursor": None, "gleich": None,
                                "regel": "snapshot.id = SHA-256 …",
                                "bedeutung": "Der Bestand … benannt, nicht eingefroren",
-                               "etag": 'W/"' + "c" * 64 + '"',
+                               "etag": 'W/"' + "c" * 64 + '"', "etag_id": "c" * 16, "etag_bestand": 'W/"' + "c" * 64 + '"',
                                "wiederholung": "Ein 304 belegt nur, dass der Tag beim Lesen passte"}
         view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
                           "report": mit_tag})
         self.assertIn("pruef-report-wiederholung", view)
         self.assertIn("cccccccccccc", view)
         self.assertIn("304", view)
-        self.assertIn("der Tag gilt für den Bestand, nicht für die Seite", view)
+        self.assertIn("der Tag gilt für die ausgelieferte Darstellung", view)
+        self.assertIn("nicht für den ganzen Bestand", view)
         self.assertNotIn("undefined", view)
 
         ohne = dict(basis)
@@ -2896,7 +2950,7 @@ class TestPruefstandPanel(unittest.TestCase):
                              "formel": "3 = 3", "ok": True}],
             "abgleich": {"stimmig": True, "geprueft": 3},
             "snapshot": {"id": "c" * 64, "bei_cursor": None, "gleich": None,
-                         "regel": "snapshot.id = SHA-256 …", "etag": 'W/"' + "c" * 64 + '"',
+                         "regel": "snapshot.id = SHA-256 …", "etag": 'W/"' + "c" * 64 + '"', "etag_id": "c" * 16, "etag_bestand": 'W/"' + "c" * 64 + '"',
                          "bedeutung": "Der Bestand … benannt, nicht eingefroren"},
             "seite": {"cursor_ist_position": True, "position": 1, "von": 3,
                       "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
@@ -3609,7 +3663,11 @@ class TestBelegAbdeckung(unittest.TestCase):
         behauptung = self.me.behauptung()
         self.assertEqual(behauptung["snapshot"]["id"], bericht["snapshot"]["id"],
                          "zwei Antworten über denselben Bestand tragen denselben Namen")
-        self.assertEqual(behauptung["snapshot"]["etag"], f'W/"{bericht["snapshot"]["id"]}"')
+        # Zyklus 53: der Bestands-Tag bleibt gemeinsam, der ETag benennt die Darstellung.
+        self.assertEqual(behauptung["snapshot"]["etag_bestand"],
+                         f'W/"{bericht["snapshot"]["id"]}"')
+        self.assertNotEqual(behauptung["snapshot"]["etag"], bericht["snapshot"]["etag"],
+                            "zwei Endpunkte sind zwei Darstellungen")
         self.assertEqual(behauptung["snapshot"]["rezept"], bericht["snapshot"]["rezept"])
         self.assertEqual(behauptung["laeufe"], bericht["bestand"]["laeufe"])
         self.assertEqual(behauptung["smoke"], bericht["bestand"]["smoke"])
@@ -3895,7 +3953,7 @@ class TestBelegAbdeckung(unittest.TestCase):
         nachgerechnet = hashlib.sha256(roh.encode(rez["kodierung"])).hexdigest()
         self.assertEqual(nachgerechnet, res["snapshot"]["id"],
                          "das Rezept allein muss die Id ergeben")
-        self.assertEqual(res["snapshot"]["etag"], f'W/"{nachgerechnet}"')
+        self.assertEqual(res["snapshot"]["etag_bestand"], f'W/"{nachgerechnet}"')
 
     def test_the_unnamed_rows_are_named_and_reconcile(self):
         """Zyklus 37: `laeufe + smoke = gelesen` — die Differenz hat einen Grund, aus Rohdaten."""
@@ -4279,7 +4337,10 @@ class TestReportHTTP(unittest.TestCase):
 
         status, tag, cache, body = aus["etag_vor"]
         self.assertEqual(status, 200)
-        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        # Zyklus 53: der Header nennt die Darstellung, `etag_bestand` den Bestand.
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["etag_id"] + '"')
+        self.assertEqual(body["snapshot"]["etag_bestand"],
+                         'W/"' + body["snapshot"]["id"] + '"')
         self.assertEqual(body["snapshot"]["etag"], tag, "Header und Bericht nennen denselben Tag")
         self.assertEqual(cache, "no-store", "Browser fragen nicht selbst bedingt an")
         self.assertIn("nicht, dass der Bestand unverändert bleibt", body["snapshot"]["wiederholung"])
@@ -4290,9 +4351,11 @@ class TestReportHTTP(unittest.TestCase):
         self.assertEqual(tag2, tag)
         self.assertEqual(cache2, "no-store")
 
-        self.assertEqual(aus["wiederholt_limit"][0], 304,
-                         "der Tag gilt für den Bestand, nicht für die Seite")
-        self.assertEqual(aus["wiederholt_limit"][1], b"")
+        # Zyklus 53: derselbe Bestand, andere Seitengröße — das ist eine andere
+        # Darstellung. Vorher kam hier 304 ohne Body, obwohl der Client 1 Zeile wollte.
+        self.assertEqual(aus["wiederholt_limit"][0], 200,
+                         "eine andere Seitengröße ist eine andere Darstellung")
+        self.assertIn(b'"zeilen"', aus["wiederholt_limit"][1])
         self.assertEqual(aus["liste"][0], 304, "Weak comparison: Id ohne W/ trifft ebenfalls")
         status, fremd = aus["fremd"]
         self.assertEqual(status, 200)
@@ -4401,11 +4464,15 @@ class TestReportHTTP(unittest.TestCase):
         aus = asyncio.run(probe())
         status, tag, cache, body = aus["behauptung"]
         self.assertEqual(status, 200)
-        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["etag_id"] + '"')
         self.assertEqual(body["snapshot"]["etag"], tag, "Header und Antwort nennen denselben Tag")
         self.assertEqual(cache, "no-store")
-        self.assertEqual(tag, aus["report"][1],
-                         "Bericht und Behauptung tragen denselben Tag für denselben Bestand")
+        # Zyklus 53: zwei Endpunkte sind zwei Darstellungen — der Bestands-Tag bleibt gleich.
+        self.assertNotEqual(tag, aus["report"][1],
+                            "Bericht und Behauptung sind nicht dieselbe Darstellung")
+        self.assertEqual(body["snapshot"]["etag_bestand"],
+                         aus["report"][2]["snapshot"]["etag_bestand"],
+                         "beide Antworten nennen denselben Bestand")
         self.assertEqual(body["snapshot"]["id"], aus["report"][2]["snapshot"]["id"])
         self.assertEqual(aus["wiederholt"][0], 304)
         self.assertEqual(aus["wiederholt"][1], b"")
@@ -4427,11 +4494,13 @@ class TestReportHTTP(unittest.TestCase):
         self.assertTrue(body["seite"]["stimmig"], body["seite"]["pruefungen"])
         self.assertFalse(body["seite"]["hat_mehr"])
         self.assertEqual(body["bestand"]["laeufe"], 2)
-        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["etag_id"] + '"')
 
         status, roh = aus["fokus_wiederholt"]
-        self.assertEqual(status, 200, "eine Fokus-Antwort wird nicht zu 304")
-        self.assertIn(b'"fokus"', roh)
+        # Zyklus 53: genau diese Fokus-Zeile zweimal → 304 ohne Body, denn der
+        # Client hält sie schon; eine andere Seite hat einen anderen Tag.
+        self.assertEqual(status, 304, "dieselbe Darstellung, kein neuer Body")
+        self.assertEqual(roh, b"")
 
         status, fehler = aus["fokus_unbekannt"]
         self.assertEqual(status, 400)
@@ -4643,7 +4712,7 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(status, 200, "ein echter Lauf bleibt 200")
         self.assertEqual(body["fokus"]["id"], "lauf-echt")
         self.assertTrue(body["fokus"]["im_bestand"])
-        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["etag_id"] + '"')
 
     def test_a_parameter_this_endpoint_does_not_read_is_refused_by_name(self):
         """Zyklus 41: `?cap=1` war 200 mit 50 Zeilen — still verworfen.
@@ -4671,7 +4740,7 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(status, 200, "ein gelesener Parameter bleibt gültig")
         self.assertEqual(len(body["zeilen"]), 1)
         self.assertFalse(body["liste_gekuerzt"], "ein Lauf, eine Zeile — nichts gekürzt")
-        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["etag_id"] + '"')
 
         status, _, body = aus["b_cap"]
         self.assertEqual(status, 400, "auch die Behauptung lehnt Ungelesenes ab")
@@ -5437,3 +5506,90 @@ class TestSnapshotNenntSeineBasis(unittest.TestCase):
         for feld in ("laeufe", "gelesen", "db_zeilen", "von", "bis", "felder"):
             self.assertEqual(rpt["snapshot"]["basis"][feld],
                              lst["snapshot"]["basis"][feld], feld)
+
+class TestEtagNenntDieDarstellung(unittest.TestCase):
+    """Zyklus 53: Der ETag benannte den Bestand, nicht die ausgelieferte Darstellung.
+
+    Gemessen: `?limit=5` antwortete mit demselben Tag wie der volle Bericht und gab
+    auf `If-None-Match: <Bestands-Tag>` **304 ohne Body** — ein Client mit 50 Zeilen
+    hörte „unverändert" auf eine Anfrage nach 5, und Seite 1 und Seite 2 trugen
+    denselben Tag. `etag` ist jetzt der Tag der Darstellung (Endpunkt, Bestand,
+    `limit`, Position, `nur`, `run`); `etag_bestand` bleibt der Bestands-Tag.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="etag53_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                (f"e-{i}", f"2026-12-04T1{i}:00:00", f"Aufgabe {i}", "", 1.0, 1, "groq")
+                for i in range(6)])
+            con.commit()
+        finally:
+            con.close()
+        (self.tmp / "audit.jsonl").write_text("", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_a_smaller_page_gets_its_own_tag(self):
+        import monitor_evidence as me
+        voll = me.report(limit=50)
+        klein = me.report(limit=2)
+        self.assertEqual(voll["snapshot"]["id"], klein["snapshot"]["id"],
+                         "derselbe Bestand, derselbe Name")
+        self.assertEqual(voll["snapshot"]["etag_bestand"], klein["snapshot"]["etag_bestand"])
+        self.assertNotEqual(voll["snapshot"]["etag"], klein["snapshot"]["etag"],
+                            "50 Zeilen und 2 Zeilen sind nicht dieselbe Darstellung")
+        self.assertTrue(voll["snapshot"]["etag_stimmig"])
+        self.assertTrue(klein["snapshot"]["etag_stimmig"])
+        # Bei 6 Läufen und limit=50 ist die Darstellung der ganze Bestand — der Tag
+        # bleibt trotzdem ein Darstellungs-Tag, nie der Bestands-Tag.
+        self.assertTrue(voll["snapshot"]["etag_darstellung_ist_ganzer_bestand"])
+        self.assertNotEqual(voll["snapshot"]["etag"], voll["snapshot"]["etag_bestand"])
+        self.assertEqual([p["formel"] for p in klein["snapshot"]["etag_pruefungen"]],
+                         [f"{klein['snapshot']['etag_id']} = {klein['snapshot']['etag_id']}",
+                          "False = False"])
+
+    def test_same_page_twice_is_the_same_tag_and_page_two_differs(self):
+        import monitor_evidence as me
+        a = me.report(limit=2)
+        b = me.report(limit=2)
+        self.assertEqual(a["snapshot"]["etag"], b["snapshot"]["etag"])
+        seite2 = me.report(limit=2, after=a["seite"]["naechster_cursor"])
+        self.assertNotEqual(a["snapshot"]["etag"], seite2["snapshot"]["etag"])
+        self.assertEqual(a["snapshot"]["etag_bestand"], seite2["snapshot"]["etag_bestand"])
+        gefiltert = me.report(limit=2, nur="widerspruch")
+        self.assertNotEqual(a["snapshot"]["etag"], gefiltert["snapshot"]["etag"])
+        fokus = me.report(run=a["zeilen"][0]["id"])
+        self.assertNotEqual(a["snapshot"]["etag"], fokus["snapshot"]["etag"])
+
+    def test_the_tag_names_what_it_was_built_from(self):
+        import monitor_evidence as me
+        res = me.report(limit=2)
+        zu = res["snapshot"]["etag_gehoert_zu"]
+        self.assertEqual(zu["endpunkt"], "report")
+        self.assertEqual(zu["snapshot"], res["snapshot"]["id"])
+        self.assertEqual(zu["limit"], 2)
+        self.assertEqual(zu["position"], 0)
+        self.assertIsNone(zu["nur"])
+        self.assertIsNone(zu["run"])
+        self.assertEqual(res["snapshot"]["etag_id"],
+                         me._darstellung_id("report", res["snapshot"]["id"], 2, 0, None, None))
+        self.assertIn("ausgelieferte Darstellung", res["snapshot"]["etag_regel"])
+
+    def test_the_conditional_request_helpers_accept_the_representation_tag(self):
+        import monitor_server as ms
+        tag = 'W/"0123456789abcdef"'
+        self.assertEqual(ms._etag_wert(tag), "0123456789abcdef")
+        self.assertIsNone(ms._etag_wert('W/"nicht-hex"'))

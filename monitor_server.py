@@ -238,11 +238,13 @@ async def evidence_behauptung_handler(request):
         daten = behauptung(limit=limit) if limit is not None else behauptung()
         # Zyklus 39: derselbe Bestand trägt denselben Tag — auch hier no-store, und ein
         # If-None-Match auf den unveränderten Bestand bekommt 304 ohne Body.
-        snap = str((daten.get("snapshot") or {}).get("id") or "")
+        snapinfo = daten.get("snapshot") or {}
+        dar = str(snapinfo.get("etag_id") or "")
         kopf = {"Cache-Control": "no-store", "Vary": "Accept"}
-        if snap:
-            kopf["ETag"] = _etag_fuer(snap)
-            if _etag_wert(request.headers.get("If-None-Match")) in (snap, "*"):
+        if dar:
+            kopf["ETag"] = str(snapinfo.get("etag") or _etag_fuer(dar))
+            # 304 nur für genau diese Darstellung — nicht für „Bestand unverändert".
+            if _etag_wert(request.headers.get("If-None-Match")) in (dar, "*"):
                 return web.Response(status=304, headers=kopf)
         return web.json_response(daten, headers=kopf)
     except ValueError as e:
@@ -288,13 +290,14 @@ def _run_aus_query(request) -> str | None:
 
 
 
-# ── Wiederholbarkeit des Berichts (Zyklus 33) ─────────────────
-# Der ETag ist **weak**: er benennt den Bestand (`snapshot.id`), nicht die Bytes der
-# Antwort — die Antwort trägt einen Zeitstempel und ist deshalb nie byte-gleich. Ein
-# `If-None-Match` mit diesem Tag bekommt bei unverändertem Bestand 304 **ohne Body**.
-# Der Tag ändert sich nicht mit `limit`/`cursor`: er beschreibt den Bestand, nicht die
-# Seite. `Cache-Control: no-store` hält Browser davon ab, selbst bedingt anzufragen —
-# die 304-Semantik ist ein Angebot an ausdrückliche Clients, kein Nebeneffekt.
+# ── Wiederholbarkeit des Berichts (Zyklus 33, Zyklus 53) ───────
+# Der ETag ist **weak**: die Antwort trägt einen Zeitstempel und ist nie byte-gleich.
+# Bis Zyklus 52 benannte er nur den Bestand (`snapshot.id`), also galt derselbe Tag
+# für 5 Zeilen, 50 Zeilen, Seite 2, den Filter und die Behauptungsliste — ein Client
+# mit 50 Zeilen hörte „unverändert" auf eine Anfrage nach 5. Seit Zyklus 53 benennt
+# `etag` die **ausgelieferte Darstellung** (Endpunkt, Bestand, `limit`, Position,
+# `nur`, `run`); `snapshot.etag_bestand` bleibt der Bestands-Tag. 304 gibt es nur
+# noch für genau diese Darstellung, `Cache-Control: no-store` bleibt.
 def _etag_fuer(snapshot_id_wert: str) -> str:
     return f'W/"{snapshot_id_wert}"'
 
@@ -316,7 +319,7 @@ def _etag_wert(header: str) -> str | None:
             roh = roh[1:-1]
         if roh == "*":
             return "*"
-        if len(roh) == 64 and all(c in "0123456789abcdef" for c in roh):
+        if len(roh) in (16, 64) and all(c in "0123456789abcdef" for c in roh):
             return roh
     return None
 
@@ -361,15 +364,15 @@ async def evidence_report_handler(request):
         if nur is not None:
             kwargs["nur"] = nur
         daten = report(**kwargs)
-        snap = str((daten.get("snapshot") or {}).get("id") or "")
+        snapinfo = daten.get("snapshot") or {}
+        dar = str(snapinfo.get("etag_id") or "")
         # Zyklus 43: die Antwort hängt jetzt auch von `Accept` ab — Caches müssen das wissen.
         kopf = {"Cache-Control": "no-store", "Vary": "Accept"}
-        if snap:
-            kopf["ETag"] = _etag_fuer(snap)
-            # Kein 304 auf eine Fokus-Antwort: der Client will genau diese Zeile,
-            # nicht „Bestand unverändert, kein Body".
-            if (daten.get("fokus") is None
-                    and _etag_wert(request.headers.get("If-None-Match")) in (snap, "*")):
+        if dar:
+            kopf["ETag"] = str(snapinfo.get("etag") or _etag_fuer(dar))
+            # Zyklus 53: der Tag benennt die Darstellung — auch die Fokus-Zeile hat
+            # einen eigenen, `If-None-Match` trifft nur genau diese Seite.
+            if _etag_wert(request.headers.get("If-None-Match")) in (dar, "*"):
                 return web.Response(status=304, headers=kopf)
         return web.json_response(daten, headers=kopf)
     except _LaufNichtImBestand as e:
