@@ -3649,5 +3649,6 @@ Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt (die Zahlen
 Signatur des Berichts und zweiter Zeitanker; `belegt`/R1; Provider; R/W/X-Erteilung; zweites Backup-Medium;
 Keyset/Rotation; EU-AI-Act-Fenster.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
-(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **45** im Artifact.
+**Commit dieses Zyklus:** `7251c9b` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **45** im Artifact (9 neue datierte Fundstellen,
+10 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
