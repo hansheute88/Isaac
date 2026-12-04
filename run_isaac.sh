@@ -60,6 +60,13 @@ if [ ! -x .venv/bin/python ]; then
   fi
   echo "[Isaac] Abhängigkeiten aus $REQ"
   .venv/bin/python -m pip install --quiet -r "$REQ"
+  # Validierung/Dashboard ist nicht Kernel-Pflicht, wird aber für monitor_api
+  # (sanity_check.py) und den MCP-Argument-Guard (tool_runtime → jsonschema)
+  # gebraucht; ohne diese Datei startet der Preview-Pfad nicht.
+  if [ -f requirements-validation.txt ]; then
+    echo "[Isaac] Validierung/Dashboard aus requirements-validation.txt"
+    .venv/bin/python -m pip install --quiet -r requirements-validation.txt
+  fi
 fi
 PY="$SCRIPT_DIR/.venv/bin/python"
 
