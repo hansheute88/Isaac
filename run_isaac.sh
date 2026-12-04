@@ -7,6 +7,11 @@
 #                                  Port (Default 3000), gebunden an 0.0.0.0,
 #                                  detached, mit Modell-Vorprüfung vor dem Start
 #
+# Env (Preview):
+#   ISAAC_REQUIREMENTS=requirements.txt   → volle statt requirements-free.txt
+#   ISAAC_PREVIEW_BROWSER=1               → zusätzlich Playwright + Chromium
+#   ISAAC_DATA_DIR, ISAAC_LOG             → State-/Log-Pfad
+#
 # Stop (Preview): kill "$(cat runtime/isaac.pid)"
 set -eu
 
@@ -37,14 +42,69 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
-# 1) .venv nach einem Restore neu aufbauen (venv wird nicht archiviert)
+# 1) .venv nach einem Restore neu aufbauen (venv wird nicht archiviert).
+#    Pakete kommen aus einer Requirements-Datei – neue Pflicht-Abhängigkeiten
+#    fehlen damit nach einem Restore nicht still.
 if [ ! -x .venv/bin/python ]; then
   echo "[Isaac] .venv fehlt → baue neu"
   python3 -m venv .venv
   .venv/bin/python -m pip install --quiet --upgrade pip
-  .venv/bin/python -m pip install --quiet aiohttp websockets python-dotenv Flask sentry-sdk
+  REQ="${ISAAC_REQUIREMENTS:-}"
+  if [ -z "$REQ" ]; then
+    if [ -f requirements-free.txt ]; then
+      REQ=requirements-free.txt
+    else
+      REQ=requirements.txt
+    fi
+  fi
+  echo "[Isaac] Abhängigkeiten aus $REQ"
+  .venv/bin/python -m pip install --quiet -r "$REQ"
 fi
 PY="$SCRIPT_DIR/.venv/bin/python"
+
+# 1b) Optional: Browser-Automation (Playwright + Chromium + System-Libs) –
+#     nicht in requirements-free.txt, weil die Browser-Binaries nicht archiviert werden.
+if [ "${ISAAC_PREVIEW_BROWSER:-0}" = "1" ]; then
+  echo "[Isaac] Browser-Automation: Playwright + Chromium"
+  "$PY" -m pip install --quiet playwright
+  "$PY" -m playwright install chromium >/dev/null 2>&1 \
+    || echo "[Isaac] WARNUNG: Chromium-Install fehlgeschlagen – Rest läuft ohne Browser-Automation"
+
+  # Chromium braucht System-Libs, die im Cloud-Image fehlen – ohne root:
+  # eigene apt-Listen + --download-only, entpackt nach runtime/syslibs.
+  LIBS="$SCRIPT_DIR/runtime/syslibs"
+  if [ ! -f runtime/fonts.conf ] || [ ! -d "$LIBS/usr/lib/x86_64-linux-gnu" ]; then
+    echo "[Isaac] System-Libs für Chromium nachziehen (ohne root) …"
+    mkdir -p "$LIBS" runtime/fontcache /tmp/isaac-apt/lists/partial /tmp/isaac-apt/cache/archives/partial
+    cp /var/lib/dpkg/status /tmp/isaac-apt/dpkg-status 2>/dev/null || touch /tmp/isaac-apt/dpkg-status
+    APT_OPTS="-o Dir::State::lists=/tmp/isaac-apt/lists -o Dir::Cache=/tmp/isaac-apt/cache -o Dir::State::status=/tmp/isaac-apt/dpkg-status -o Dir::Etc::sourceparts=/etc/apt/sources.list.d -o APT::Get::List-Cleanup=0 -o APT::Sandbox::User=root"
+    if apt-get $APT_OPTS update >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      apt-get $APT_OPTS install -y --download-only --no-install-recommends \
+        libglib2.0-0t64 libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
+        libdbus-1-3 libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 \
+        libxcb1 libxkbcommon0 libasound2t64 libdrm2 libexpat1 libpango-1.0-0 libcairo2 \
+        fontconfig fontconfig-config fonts-dejavu-core >/dev/null 2>&1 || true
+      for deb in /tmp/isaac-apt/cache/archives/*.deb; do
+        [ -f "$deb" ] && dpkg-deb -x "$deb" "$LIBS"
+      done
+      cat > runtime/fonts.conf <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>$LIBS/usr/share/fonts</dir>
+  <cachedir>$SCRIPT_DIR/runtime/fontcache</cachedir>
+</fontconfig>
+EOF
+    else
+      echo "[Isaac] WARNUNG: apt-Listen nicht abrufbar – Browser ohne System-Libs nicht startbar"
+    fi
+  fi
+  if [ -d "$LIBS/usr/lib/x86_64-linux-gnu" ]; then
+    export LD_LIBRARY_PATH="$LIBS/usr/lib/x86_64-linux-gnu:$LIBS/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export FONTCONFIG_FILE="$SCRIPT_DIR/runtime/fonts.conf"
+  fi
+fi
 
 # 2) Modell-Wahl prüfen, BEVOR der Kernel startet.
 #    Nutzt key_health.py (dieselben Probes wie das Startup) – Keys werden nie ausgegeben.
