@@ -1,6 +1,6 @@
 # Research Watch (30 Minuten)
 
-**Stand:** 2026-11-30 · Runner: `scripts/research_watch.py` · Digests: `research_digests/`
+**Stand:** 2026-12-04 · Runner: `scripts/research_watch.py` · Digests: `research_digests/`
 
 Isaacs Recherche-Auftrag: laufend neue Papers, Preprints, Foren-Threads und
 Open-Source-Projekte zu den Isaac-Themen finden — ohne LLM-Kosten pro Lauf und
@@ -19,16 +19,27 @@ ohne ungebundene Hintergrund-Autonomie im Kernel.
 
 Ablauf im Workflow (bewusst in dieser Reihenfolge):
 
-1. `actions/checkout` (Default-Branch)
-2. `bash scripts/publish_research_watch.sh --prepare` → Branch auschecken/anlegen
-   **bevor** der Runner schreibt (verhindert Untracked-File-Konflikte bei
-   gleichnamigen Tages-Digests)
-3. `python3 scripts/research_watch.py --once`
-4. `bash scripts/publish_research_watch.sh --publish` → add/commit/push
+1. `actions/checkout` hält den Code der Workflow-Revision.
+2. `RESEARCH_WATCH_WORKTREE` zeigt auf ein separates Verzeichnis.
+3. `bash scripts/publish_research_watch.sh --prepare` legt dort den Digest-Branch
+   an oder aktualisiert ihn ausschließlich per Fast-forward. Der Code-Checkout
+   und sein Index bleiben unverändert.
+4. `python3 scripts/research_watch.py --once --out "$RESEARCH_WATCH_WORKTREE/research_digests"`
+   führt den aktuellen Collector gegen die bisherigen Digest-Marker aus.
+5. `bash scripts/publish_research_watch.sh --publish` committet und pusht aus
+   dem separaten Arbeitsverzeichnis. Code aus dem Digest-Branch wird nicht ausgeführt.
 
 **Push/PR ist weich:** fehlt Remote, Token, Schreibrecht oder Netz, bleibt der
-Commit lokal, es gibt eine klare Warnung und **Exit 0** — kein harter Fehler,
-keine Meldung „veröffentlicht". Der Remote bleibt unverändert.
+Commit lokal, es gibt eine klare Warnung und **Exit 0** — keine Meldung
+„veröffentlicht". Ein erneutes `--prepare` erhält unveröffentlichte Commits;
+`--publish` versucht den Push auch ohne neue Items erneut. Nach fehlgeschlagenem
+Push wird kein PR-Schritt gestartet. Auf kurzlebigen CI-Runnern hält das
+Workflow-Artefakt die Digest-Dateien sieben Tage für manuelle Wiederherstellung vor.
+
+**Konflikte sind hart:** Bei divergierender lokaler/entfernter Historie bricht
+`--prepare` ab und erhält beide Stände. Bei fremden vorgemerkten Dateien im
+Digest-Arbeitsverzeichnis bricht `--publish` vor dem Staging ab. Der Caller muss
+diese Konflikte gezielt auflösen; es gibt kein Reset und keinen Force-Push.
 
 **Branch-Guard ist hart:** `main` und `master` (auch als `origin/main`,
 `refs/heads/main`, …) werden von `publish_research_watch.sh` in `--prepare` und
@@ -72,7 +83,7 @@ bash scripts/verify_research_watch.sh
 ```
 
 Das Skript baut ein Wegwerf-Repo mit Bare-Remote, kopiert Workflow + Skripte,
-führt die Workflow-Kommandos wirklich aus und prüft 48 Punkte:
+führt die Workflow-Kommandos wirklich aus und prüft unter anderem:
 
 | Fall | Beweis |
 |------|--------|
@@ -81,7 +92,11 @@ führt die Workflow-Kommandos wirklich aus und prüft 48 Punkte:
 | gemischter Feed (alt + neu) | nur das neue Item wird gemeldet; alter Marker bleibt **einmal** |
 | Remote fehlt | Exit **0**, Meldung „NOT published", Bare-Remote unverändert, lokaler Commit bleibt |
 | Token fehlt (PR) | Exit **0**, „PR skipped", Push der aufgelaufenen Commits funktioniert |
-| geschützter Branch | `main`, `master`, `origin/main`, `refs/heads/main` → Exit **1** für `--prepare` **und** `--publish`, kein Commit, `main` SHA und Bare-Remote unverändert, HEAD bleibt `research-watch` |
+| geschützter Branch | `main`, `master`, `origin/main`, `refs/heads/main` → Exit **1** für `--prepare` **und** `--publish`, kein Commit, `main` SHA und Bare-Remote unverändert, Code-Checkout bleibt auf `main` |
+| Push-Wiederholung | unveröffentlichter Commit bleibt nach `--prepare` erhalten und wird ohne neue Items gepusht |
+| Code-Provenienz | neuer Collector vom Code-Checkout läuft gegen einen Digest-Branch mit älterem Collector |
+| Index-Isolation | vorgemerkte Änderungen des Code-Checkouts bleiben unverändert; fremde Änderungen im Digest-Index werden abgewiesen |
+| Historie | frischer Checkout dedupliziert alte Digests; Fast-forward bei Remote-Fortschritt; beide Stände bleiben bei Divergenz erhalten |
 | Workflow-Rechte | die kopierte `.github/workflows/research-watch.yml` enthält `contents: write` **und** `pull-requests: write` (Basis für `RESEARCH_WATCH_OPEN_PR=1` mit `GITHUB_TOKEN`) |
 
 Das echte Repo und seine Remotes werden nicht angefasst (Temp-Verzeichnis,
@@ -135,9 +150,23 @@ journalctl --user -u isaac-research-watch.service -n 50
 Timer: `OnCalendar=*:0/30`, `Persistent=true` (holt einen verpassten Lauf nach),
 `RandomizedDelaySec=120`. `--print` zeigt die Units, ohne etwas zu schreiben.
 
-**Ohne GitHub wird nichts gepusht.** Wer lokale Commits will, kann anschließend
-`bash scripts/publish_research_watch.sh --publish` ausführen (soft, siehe oben);
-standardmäßig bleiben Digests einfach im Arbeitsverzeichnis.
+Der lokale Collector und Scheduler schreiben weiterhin ohne Git in das
+angegebene Ausgabeverzeichnis. Für den Publisher muss der Collector ausdrücklich
+das separate Digest-Verzeichnis verwenden:
+
+```bash
+export RESEARCH_WATCH_WORKTREE="$(pwd)/../isaac-research-digests"
+bash scripts/publish_research_watch.sh --prepare
+python3 scripts/research_watch.py --once --out "$RESEARCH_WATCH_WORKTREE/research_digests"
+RESEARCH_WATCH_PUSH=0 bash scripts/publish_research_watch.sh --publish
+```
+
+Ohne `RESEARCH_WATCH_WORKTREE` nutzt der Publisher
+`<git-common-dir>/research-watch-worktree`. `RESEARCH_WATCH_DIR` benennt nur
+das relative Datenverzeichnis darin (Default `research_digests`); derselbe Pfad
+muss als `--out` an den Collector gehen. Bereits im Code-Checkout vorhandene
+Digests werden nicht automatisch kopiert. Für Veröffentlichung `RESEARCH_WATCH_PUSH=0`
+weglassen; ohne Remote bleibt der Commit lokal.
 
 ---
 
