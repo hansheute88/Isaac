@@ -140,6 +140,18 @@ def _cursor_aus_query(request) -> str | None:
     return str(request.query.get("cursor") or "").strip()
 
 
+def _run_aus_query(request) -> str | None:
+    """`run` lesen — jede vorhandene Angabe geht unverändert weiter (auch leer).
+
+    Geprüft wird in `report()`: leer, unbekannt und die Kombination mit
+    `limit`/`cursor` sind Fehler (400), kein leeres Ergebnis.
+    """
+    if "run" not in request.query:
+        return None
+    return str(request.query.get("run") or "").strip()
+
+
+
 # ── Wiederholbarkeit des Berichts (Zyklus 33) ─────────────────
 # Der ETag ist **weak**: er benennt den Bestand (`snapshot.id`), nicht die Bytes der
 # Antwort — die Antwort trägt einen Zeitstempel und ist deshalb nie byte-gleich. Ein
@@ -181,18 +193,29 @@ async def evidence_report_handler(request):
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     cursor = _cursor_aus_query(request)
+    run = _run_aus_query(request)
+    if run is not None and limit is not None:
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": "run und limit schließen sich aus — "
+                                            "ein Lauf oder ein Seitenfenster"},
+                                 status=400)
     try:
         kwargs: dict = {}
         if limit is not None:
             kwargs["limit"] = limit
         if cursor is not None:
             kwargs["after"] = cursor
+        if run is not None:
+            kwargs["run"] = run
         daten = report(**kwargs)
         snap = str((daten.get("snapshot") or {}).get("id") or "")
         kopf = {"Cache-Control": "no-store"}
         if snap:
             kopf["ETag"] = _etag_fuer(snap)
-            if _etag_wert(request.headers.get("If-None-Match")) in (snap, "*"):
+            # Kein 304 auf eine Fokus-Antwort: der Client will genau diese Zeile,
+            # nicht „Bestand unverändert, kein Body".
+            if (daten.get("fokus") is None
+                    and _etag_wert(request.headers.get("If-None-Match")) in (snap, "*")):
                 return web.Response(status=304, headers=kopf)
         return web.json_response(daten, headers=kopf)
     except ValueError as e:

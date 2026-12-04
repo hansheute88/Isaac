@@ -3652,3 +3652,105 @@ Keyset/Rotation; EU-AI-Act-Fenster.
 **Commit dieses Zyklus:** `7251c9b` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **45** im Artifact (9 neue datierte Fundstellen,
 10 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 36 · 04.12.2026 · Eine Id aus dem Bericht ist wieder auffindbar — ohne Blättern
+
+**Prüfung des Ist-Stands aus Zyklus 35 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `7251c9b` und `f48d358` im Verlauf, `HEAD = f48d358` |
+| Remote-Verweis | `git ls-remote --heads origin …` → **`f48d358a8f60…`**, identisch mit `HEAD` |
+| Kernel | lief **nicht** (`/healthz` → `000`); nur der fremde Prozess `11884` mit leerem `cwd` war da — unangetastet |
+| Bestand vor dem Boot | `SELECT COUNT(*) FROM task_results` → **1112** Zeilen (42 echte Läufe) — deckt sich mit der Vorgabe |
+| nach dem Boot (#1) | `laeufe **45**`, `db_zeilen **1115**`, `widerspruch 27 / gezeigt 20 / gekuerzt true`, `belegt 0`, `ohne_behauptung 18`, `snapshot ad28be8d…` |
+| Abweichung zur Vorgabe (42/1112, `snapshot 3fc36ce4…`) | **erklärt, kein Defekt:** der Boot legte drei echte Goal-Läufe an (1112 → 1115). `widerspruch`, `gezeigt`, `gekuerzt` und `belegt 0` sind unverändert; nur Laufzahl, Zeilenzahl, `ohne_behauptung` (15 → 18) und damit die Snapshot-Id folgen daraus. Sonst wich **nichts** ab |
+
+Kein fehlender Push, kein rotes Testband, keine unerklärte Zahl. Drei Kernelstarts in diesem Takt: #1 für diese Prüfung
+(alter Code), #2 für die Messung nach der Änderung, #3 nach den Testblöcken (Endzustand). #2 legte **keine** weiteren
+Läufe an, #3 wieder **drei** — benannt, nicht geglättet (siehe Ende).
+
+**Recherche (neu seit Liste Rev 45, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Squirrelscan, *Get an audit run's report* — https://docs.squirrelscan.com/api/audits/get-report | 23.11.2026 | 404 bedeutet dort **zwei** Dinge („gibt es nicht" und „noch nicht fertig"); der Ausweg ist ein Feld `runStatus` in der Fehlerantwort | Ein Detail-Abruf, der Unbekanntes nicht von „noch nichts" trennt, ist nicht belegbar |
+| Squirrelscan, *Get an audit run* — https://docs.squirrelscan.com/api/audits/get | 26.11.2026 | `reportAvailability: ready\|pending\|none` — „so a client stops guessing from a missing report" | Der Zustand gehört in die Antwort, nicht in die Vermutung des Lesers |
+| github/rest-api-description, Issue #7369 — https://github.com/github/rest-api-description/issues/7369 | 24.10.2026 | 404, obwohl die Id direkt aus der API stammte; erst am 12.11. behoben | Genau die Falle, die `run=<id>` nicht haben darf |
+| Cross Mini App, *The Cheapest Version Is the One Nobody Ships* — https://crossminiapp.com/en/blog/mini-program-api-versioning | 23.11.2026 | „Change an opaque ID's format → Stop parsing IDs by shape"; toleranter Leser statt Versionsbump | Ids werden verglichen, nicht gedeutet |
+| voxgig, *How to choose the HTTP status for each error* — https://voxgig.com/howto/choose-the-http-status-for-each-error | 30.11.2026 („Verified") | „no status means two things" — je Fehlerklasse genau ein Status, aufgeschrieben | 400 nur für Aufruffehler, nie für „nicht gefunden" verkleidet |
+| API Evangelist, *The API Design Guide* — https://papers.apievangelist.com/api-design-guide | November 2026 (Version 1.0, Stand 26.11.2026) | Erhebungen über 1 029 Dokumente: Version im Pfad ist meist still, `cursor`/`offset` gemischt | Eine Semantik pro Endpunkt, nicht zwei |
+| md.eknath.dev, *NoCodeREST: The Small Decisions…* — https://md.eknath.dev/posts/software-development/nocoderest-the-small-decisions-that-make-a-backend-usable/ | 03.12.2026 | „IDs are for the machine"; Ids bleiben stabile Locators, Namen sind für Menschen | Der Nachschlageweg führt über die Id, nicht über eine Anzeige |
+| SukramJ/openccu-loom, *ADR 0028 Contract digest* — https://github.com/SukramJ/openccu-loom/blob/main/docs/adr/0028-contract-digest-and-version-guard.md | 11.06.2026 | Kanonischer Digest „trivially reproducible in any language"; Vertragsänderung ohne Versionssprung merged nicht mehr | Rezept + Versionssprung gehören zusammen |
+
+Bewusst ausgelassen (kein Datum in der Quelle): AxonFlow *Audit API* · Vanta *Get an audit evidence item by ID* ·
+LangSmith *Get a single run* · phuongnse/axis *record-audit* und *record-api* · Campfire *Get one audit log entry* ·
+chr33s/iso *iso-audit* · Control Plane *Get an audit event by ID* · Brok3nnn/world-api *recipes* · octomind
+*api-design* · webdev.cloud *OpenAPI Workflow* (Publish-Datum und Seitendatum widersprechen sich).
+
+**Der geschlossene Punkt: „Eine Id aus dem Bericht ist wieder auffindbar" (Befund an Liste 45).**
+Liste 45 führt als offen: Browser-Optik (Preview „Sign-in required"), R/W/X und Provider (Nutzerentscheidung),
+Berichtssignatur mit zweitem Zeitanker, Alarm-Zustellweg, Aufbewahrungspolicy, OWASP-Export, Trace je Lauf/„held"/
+`record_*` (kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen) und `belegt 0`/R1. **Keiner davon ist
+heute ohne Nutzerentscheidung schließbar** — deshalb der nächste belegbare Mangel im Bericht selbst: der Bericht nennt
+Ids (`widerspruch`, `unknown`, `zeilen`), aber es gab keinen Weg, eine einzelne Id nachzuschlagen, ohne Seiten zu
+blättern. Neu:
+
+- `GET /api/evidence/report?run=<id>` liefert **genau diese Zeile** — dieselbe Lesung (`urteil_fuer_lauf`), dieselben
+  Regeln, dieselbe Snapshot-Id; die Zahlen und Gleichungen gelten weiter für den **ganzen** Bestand.
+- `seite.fokus`, `seite.fokus_regel`, `fokus{id, im_bestand, position, von, regel, bedeutung}`; drei eigene
+  Seitenprüfungen (genau eine Zeile, Position = angekündigte Position, kein Cursor).
+- Unbekannte Id → **400** `Lauf nicht im Bestand: …`; `run` leer → **400**; `run` mit `limit` oder `cursor` → **400**
+  (keine stille Bevorzugung). Kein **304** auf eine Fokus-Antwort — der Client will die Zeile, nicht „unverändert".
+- Prüfstand-Karte: Feld + Knopf „Lauf holen" und die Zeile `Fokus <id> · Position n von m · genau diese Zeile,
+  Zahlen für den ganzen Bestand · Fokusprüfung ✓`.
+
+**Echt gemessen am laufenden Kernel (Boot #2, PID 19305, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `?run=<id>` (Id aus `widerspruch`, `087b5aa2…`) | **200** · `zeilen 1` · `fokus.position 0 von 45` · Zeile **identisch** mit der Zeile im vollen Bericht · `snapshot` **gleich** · `ETag` **gleich** · `seite.fokus true`, `hat_mehr false`, `stimmig true` |
+| Seitenprüfungen der Fokus-Antwort | `1 = 1`, `0 = 0`, `0 = 0`, `0 = 0` — alle `ok` |
+| `?run=7c2624d4…` (alter `running`-Lauf) | **200** · `status running`, `urteil nicht_belegbar` · `position 5 von 45` · Zeile **identisch** |
+| `?run=gibtsnicht` | **400** `Lauf nicht im Bestand: gibtsnicht` |
+| `?run=<id>&limit=5` | **400** `run und limit schließen sich aus — ein Lauf oder ein Seitenfenster` |
+| `?run=` | **400** `run ist leer` |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db` ro + `audit.jsonl`, **kein** Berichts-Code) | Zeile vorhanden · `status running` · `erlaubt 0` · `pruefungen 3` · `widerspruch true` → **alle vier gleich** der HTTP-Zeile; `db_zeilen 1115 = COUNT(*)` ✓; `laeufe 45` = echte Läufe nach der aus dem `SMOKE_REGEL`-Text **nachgebauten** Regel (provider 987 + testbeschreibung 83 = 1070 Smoke) ✓ |
+
+**Neuer Befund aus dieser Nachrechnung (offen, absichtlich nicht dieser Takt).** Der Bericht nennt `smoke` **nicht**:
+`laeufe 45` neben `gelesen 1115` ist innerhalb der Antwort nicht auflösbar (die 1 070 Smoke-Zeilen stehen weder in
+`bestand` noch in einer Regel). Nachrechenbar ist es nur über den Regeltext im Code. Das ist ein eigener Punkt
+(Berichts-Transparenz) und steht ab jetzt als **oberster Kandidat für Zyklus 37** in Liste 46 — nicht halb mitgemacht.
+
+**Was sich gegenüber Zyklus 35 geändert hat — und warum.** Laufzahl **42 → 45** (drei Goal-Läufe des Boots #1),
+Zeilen **1112 → 1115**, `ohne_behauptung` **15 → 18** (die drei neuen Läufe enden `failed`, also ohne Behauptung).
+`widerspruch` bleibt **27** / gezeigt **20** / `gekuerzt true`; `belegt 0`; R1 offen. Snapshot **`3fc36ce4… → ad28be8d…`**: neue
+Zeilen ändern den Bestand, also die Id — genau die Zusage aus Zyklus 32. Nach dem dritten Start (Endzustand) steht der
+Bericht bei **48 Läufen / 1118 Zeilen**, `snapshot c44bdab1…`, `widerspruch` **27**, `belegt 0`; `?run=7c2624d4` liegt dort
+weiter auf `position 5 von 48`, `stimmig true`. Dass Start #2 **keine** und Start #3 **drei** Goal-Läufe anlegte, ist
+Kernel-Verhalten über Starts hinweg (Goal-Digest-Dedupe), keine Wirkung dieser Änderung — benannt, nicht korrigiert.
+
+**Prüfungen.** Block A **463 OK** (298,1 s; 460 + 3 neue Tests), Block B **114 OK** (76,0 s) = **577**, kein Verlust
+(460/114 → 463/114). Beide Blöcke **zweimal** grün: einmal mit laufendem Kernel (463/114) und einmal mit **gestopptem**
+Kernel (463/114), damit die `data/`-Aussage nicht von Kernel-Schreibvorgängen verdeckt wird. `sanity_check.py` →
+`Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 213 917 Zeichen). `data/`-Basis vor dem ersten Start
+**`484d844e…`** (33 Dateien); nach den Boots `5d30a068…`, nach dem Stopp `c6c40eb6…`, nach **beiden Blöcken unverändert
+`c6c40eb6…`** (Exit 0). Kernel-Schreibvorgänge einzeln: **8 Dateien** durch die Starts (`audit.jsonl`,
+`isaac.db` +3 Goal-Läufe je Start #1 und #3, `background_state.json`, `decay_state.json`, `goal_digest_state.json`,
+`instincts.json`, `owner_goals.json`, `task_tool_states.json`); während der Tests mit laufendem Kernel zusätzlich
+`audit.jsonl` und `instincts.json` (Herzschlag/Instinkt-Zustand des Kernels — deshalb die Gegenprobe mit gestopptem
+Kernel). Getrackter Baum (`49f36b0f…`, 822 Dateien): `dashboard.html`, `monitor_evidence.py`, `monitor_server.py`,
+`tests_dashboard_render.py` — nichts sonst.
+
+Neu: `test_one_run_can_be_looked_up_by_its_id` (Zeile identisch, Position, Snapshot gleich, `400`-Fälle `run` leer /
+unbekannt / mit `cursor`), `test_one_run_over_real_http_is_the_same_row` (200 + gleicher `ETag`, **kein** 304,
+400 für unbekannt/`limit`/leer), `test_the_report_card_names_the_focused_run` (Karte: Fokuszeile, Feld, Knopf).
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt; keine Signatur, kein zweiter Zeitanker; kein
+`belegt`/R1; Provider, R/W/X-Erteilung, Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster bleiben
+Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet —
+`7c2624d4` wurde nur gelesen.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
+`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **46** im Artifact.

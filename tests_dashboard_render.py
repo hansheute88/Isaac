@@ -2467,6 +2467,52 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("die Zahlen dieser Seite gelten für den Bestand von jetzt", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_names_the_focused_run(self):
+        """Zyklus 36: die Karte zeigt den nachgeschlagenen Lauf und bietet die Suche an."""
+        report = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+            "generiert_um": "2026-12-04 12:10:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+            "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None,
+                        "bestand_von": "2026-12-01 10:00:00",
+                        "bestand_bis": "2026-12-01 12:00:00"},
+            "urteile": {"unbekannt": 0, "fraglich": 3, "nicht_belegbar": 0,
+                        "belegt": 0, "ohne_behauptung": 0},
+            "mit_behauptung": 3, "mit_regel": 3, "ohne_regel": 0,
+            "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+            "widerspruch_anzahl": 0,
+            "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                     "abschließender Status in audit.jsonl",
+            "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne deckende Regel",
+                        "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+            "zeilen": [], "liste_obergrenze": 3, "liste_gekuerzt": False,
+            "gleichungen": [{"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                             "formel": "3 = 3", "ok": True}],
+            "abgleich": {"stimmig": True, "geprueft": 3},
+            "snapshot": {"id": "c" * 64, "bei_cursor": None, "gleich": None,
+                         "regel": "snapshot.id = SHA-256 …", "etag": 'W/"' + "c" * 64 + '"',
+                         "bedeutung": "Der Bestand … benannt, nicht eingefroren"},
+            "seite": {"cursor_ist_position": True, "position": 1, "von": 3,
+                      "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                      "cursor_regel": "Cursor = Position", "fokus": True,
+                      "fokus_regel": "`run=<id>` wählt genau einen Lauf", "stimmig": True},
+            "fokus": {"id": "7c2624d4-abc", "im_bestand": True, "position": 1,
+                      "von": 3, "regel": "`run=<id>` wählt genau einen Lauf",
+                      "bedeutung": "Ein Lauf, über seine Id nachgeschlagen"},
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": report})
+        self.assertIn("pruef-report-fokus", view)
+        self.assertIn("7c2624d4-abc", view)
+        self.assertIn("Position 1 von 3", view)
+        self.assertIn("genau diese Zeile, Zahlen für den ganzen Bestand", view)
+        self.assertIn("Fokusprüfung ✓", view)
+        self.assertIn('id="pruef-run-id"', view)
+        self.assertIn("ladeReportRun", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -3213,6 +3259,40 @@ class TestBelegAbdeckung(unittest.TestCase):
                          "das Rezept allein muss die Id ergeben")
         self.assertEqual(res["snapshot"]["etag"], f'W/"{nachgerechnet}"')
 
+    def test_one_run_can_be_looked_up_by_its_id(self):
+        """Zyklus 36: `run=<id>` liefert genau diese Zeile — dieselbe Lesung, kein neuer Pfad."""
+        ids = [f"r-{i}" for i in range(3)]
+        self._bestand([(tid, f"2026-12-01T{10 + i}:00:00") for i, tid in enumerate(ids)],
+                      offen=(ids[0],), erlaubt=(ids[1],))
+        voll = self.me.report(limit=50)
+        ziel = str(voll["zeilen"][1]["id"])
+        einer = self.me.report(run=ziel)
+        self.assertEqual(len(einer["zeilen"]), 1)
+        self.assertEqual(einer["zeilen"][0], voll["zeilen"][1],
+                         "die Fokus-Zeile ist die Zeile aus dem vollen Bericht")
+        self.assertEqual(einer["fokus"]["id"], ziel)
+        self.assertEqual(einer["fokus"]["position"], 1)
+        self.assertEqual(einer["fokus"]["von"], len(voll["zeilen"]))
+        self.assertTrue(einer["fokus"]["im_bestand"])
+        self.assertIn("ganzen** Bestand", einer["fokus"]["regel"])
+        self.assertEqual(einer["snapshot"]["id"], voll["snapshot"]["id"],
+                         "derselbe Bestand, dieselbe Snapshot-Id")
+        self.assertEqual(einer["bestand"]["laeufe"], voll["bestand"]["laeufe"],
+                         "die Zahlen gelten für den ganzen Bestand")
+        self.assertEqual(einer["urteile"], voll["urteile"])
+        self.assertTrue(einer["seite"]["fokus"])
+        self.assertFalse(einer["seite"]["hat_mehr"])
+        self.assertIsNone(einer["seite"]["naechster_cursor"])
+        self.assertTrue(einer["seite"]["stimmig"], einer["seite"]["pruefungen"])
+        self.assertFalse(einer["liste_gekuerzt"])
+        self.assertTrue(einer["abgleich"]["stimmig"])
+
+        for kaputt in ("gibtsnicht", "   ", ziel.upper() + "x"):
+            with self.assertRaises(ValueError):
+                self.me.report(run=kaputt)
+        with self.assertRaises(ValueError):
+            self.me.report(run=ziel, after="egal")
+
     def test_a_page_after_a_new_run_names_the_changed_bestand(self):
         ids = [f"alt-{i}" for i in range(4)]
         eintraege = [(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)]
@@ -3427,6 +3507,19 @@ class TestReportHTTP(unittest.TestCase):
                                     ("leer", "?cursor=")):
                     async with session.get(base + query) as res:
                         aus[name] = (res.status, await res.json())
+                # Zyklus 36: einen Lauf über seine Id nachschlagen.
+                async with session.get(base + "?run=lauf-fremd") as res:
+                    aus["fokus"] = (res.status, res.headers.get("ETag"), await res.json())
+                fokus_tag = aus["fokus"][1]
+                async with session.get(base + "?run=lauf-fremd",
+                                       headers={"If-None-Match": fokus_tag}) as res:
+                    aus["fokus_wiederholt"] = (res.status, await res.read())
+                async with session.get(base + "?run=gibtsnicht") as res:
+                    aus["fokus_unbekannt"] = (res.status, await res.json())
+                async with session.get(base + "?run=lauf-gut&limit=1") as res:
+                    aus["fokus_limit"] = (res.status, await res.json())
+                async with session.get(base + "?run=") as res:
+                    aus["fokus_leer"] = (res.status, await res.json())
                 # Zyklus 33: Wiederholbarkeit — derselbe Bestand → 304 ohne Body.
                 async with session.get(base) as res:
                     aus["etag_vor"] = (res.status, res.headers.get("ETag"),
@@ -3510,6 +3603,38 @@ class TestReportHTTP(unittest.TestCase):
         for header in ("", None, 'W/"zu-kurz"', '"b" * 64', "kein-tag"):
             self.assertIsNone(ms._etag_wert(header), header)
         self.assertEqual(ms._etag_fuer(ident), f'W/"{ident}"')
+
+    def test_one_run_over_real_http_is_the_same_row(self):
+        """Zyklus 36: echte HTTP-Antwort für `run=<id>`, 400 für Unbekanntes, kein 304."""
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, tag, body = aus["fokus"]
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["zeilen"]), 1)
+        self.assertEqual(body["zeilen"][0]["id"], "lauf-fremd")
+        self.assertTrue(body["fokus"]["im_bestand"])
+        self.assertEqual(body["fokus"]["id"], "lauf-fremd")
+        self.assertTrue(body["seite"]["fokus"])
+        self.assertTrue(body["seite"]["stimmig"], body["seite"]["pruefungen"])
+        self.assertFalse(body["seite"]["hat_mehr"])
+        self.assertEqual(body["bestand"]["laeufe"], 2)
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+
+        status, roh = aus["fokus_wiederholt"]
+        self.assertEqual(status, 200, "eine Fokus-Antwort wird nicht zu 304")
+        self.assertIn(b'"fokus"', roh)
+
+        status, fehler = aus["fokus_unbekannt"]
+        self.assertEqual(status, 400)
+        self.assertIn("nicht im Bestand", fehler["fehler"])
+        status, fehler = aus["fokus_limit"]
+        self.assertEqual(status, 400)
+        self.assertIn("run und limit", fehler["fehler"])
+        status, fehler = aus["fokus_leer"]
+        self.assertEqual(status, 400)
+        self.assertIn("run ist leer", fehler["fehler"])
 
     def test_the_running_handler_answers_over_real_http(self):
         import asyncio

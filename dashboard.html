@@ -2941,8 +2941,11 @@ function behauptungBlock() {
    Schema-Kennung zuerst und einer ausdrücklichen unknown-Warteschlange. Die
    Karte zeigt den Bericht, nicht eine zweite Rechnung: Zahlen und Gleichungen
    kommen aus der Server-Antwort. */
-async function ladeReport(cursor) {
-  const q = cursor ? ('?cursor=' + encodeURIComponent(cursor)) : '';
+async function ladeReport(cursor, run) {
+  const teile = [];
+  if (cursor) teile.push('cursor=' + encodeURIComponent(cursor));
+  if (run) teile.push('run=' + encodeURIComponent(run));
+  const q = teile.length ? ('?' + teile.join('&')) : '';
   try {
     const res = await fetch('/api/evidence/report' + q, { cache: 'no-store' });
     const body = await res.json();
@@ -2963,6 +2966,16 @@ async function ladeReportWeiter() {
   const c = r && r.seite && r.seite.naechster_cursor;
   if (!c) return;
   await ladeReport(c);
+}
+
+/* Zyklus 36: einen Lauf über seine Id nachschlagen. Der Server liefert genau
+   diese Zeile mit denselben Regeln und derselben Snapshot-Id; eine unbekannte
+   Id ist ein Fehler (400) und erscheint als solche, nicht als leere Liste. */
+async function ladeReportRun() {
+  const el = document.getElementById('pruef-run-id');
+  const id = el ? String(el.value || '').trim() : '';
+  if (!id) return;
+  await ladeReport(null, id);
 }
 
 function reportBlock() {
@@ -3000,6 +3013,7 @@ function reportBlock() {
       ${r.snapshot && r.snapshot.id ? `<div class="origin-pfad" id="pruef-report-snapshot">Bestand ${esc(String(r.snapshot.id).slice(0, 12))}… ${r.snapshot.gleich === false ? '<strong>— geändert seit der letzten Seite</strong>' : r.snapshot.gleich === true ? '— unverändert seit der letzten Seite' : '— erster Abruf, kein Vergleich'} · benannt, nicht eingefroren${r.snapshot.gleich === false ? ' (die Zahlen dieser Seite gelten für den Bestand von jetzt)' : ''}${r.snapshot.rezept ? ` · Rezept: ${esc((r.snapshot.rezept.felder || []).join(r.snapshot.rezept.feld_trenner || '|'))} · ${esc(r.snapshot.rezept.status_regel || '')}` : ''}</div>` : ''}
       ${r.snapshot && r.snapshot.etag ? `<div class="origin-pfad" id="pruef-report-wiederholung">Wiederholbar: <code>${esc(r.snapshot.etag)}</code> · <code>If-None-Match</code> auf denselben Bestand → <strong>304</strong> ohne Body, sonst neuer Tag · der Tag gilt für den Bestand, nicht für die Seite</div>` : ''}
       ${r.seite && typeof r.seite.position === 'number' ? `<div class="origin-pfad" id="pruef-report-seite">Seite ab Position ${esc(r.seite.position)} von ${esc(r.seite.von)} · ${esc(r.seite.zeilen)} Zeilen${r.seite.hat_mehr ? ' · weitere Seiten vorhanden' : ' · letzte Seite'}${r.seite.cursor_ist_position ? ' · Cursor ist eine Position, kein Zeilenindex' : ''}${r.seite.stimmig ? ' · Seitenprüfung ✓' : ' · Seitenprüfung ✗'}</div>` : ''}
+      ${r.fokus ? `<div class="origin-pfad" id="pruef-report-fokus">Fokus ${esc(String(r.fokus.id))} · Position ${esc(r.fokus.position)} von ${esc(r.fokus.von)} · genau diese Zeile, Zahlen für den ganzen Bestand${r.seite && r.seite.stimmig ? ' · Fokusprüfung ✓' : ' · Fokusprüfung ✗'}</div>` : ''}
       ${r.seite && r.seite.naechster_cursor ? `<div class="pruef-kopf no-print" style="margin-top:6px;"><button type="button" class="btn btn-sm" id="pruef-report-weiter" onclick="ladeReportWeiter()" title="Nächste Seite desselben Berichts — Position, kein Zeilenindex">Nächste Seite</button></div>` : ''}
       <div class="origin-pfad" id="pruef-report-widerspruch">Widersprüche: <strong>${esc(r.widerspruch_anzahl || 0)}</strong> — ${esc(r.widerspruch_bedeutung || '')}.${typeof r.widerspruch_gezeigt === 'number' ? ` Gezeigt: ${esc(r.widerspruch_gezeigt)} von ${esc(r.widerspruch_anzahl)}${r.widerspruch_gekuerzt ? ` — <strong>gekürzt</strong> (Obergrenze ${esc(r.widerspruch_obergrenze)}); die übrigen ${esc((r.widerspruch_anzahl || 0) - r.widerspruch_gezeigt)} stehen als <code>widerspruch: true</code> in den Seiten des Berichts` : ' — die Liste ist vollständig'}${r.widerspruch_liste_stimmig === false ? ' · <strong>Listenprüfung ✗</strong>' : r.widerspruch_liste_stimmig === true ? ' · Listenprüfung ✓' : ''}` : ''}</div>
       <div class="origin-pfad">${r.liste_gekuerzt ? `Liste auf ${esc(r.liste_obergrenze)} Läufe begrenzt (die Zahlen oben sind vollständig). ` : ''}Bestand: ${esc(r.bestand && r.bestand.gelesen)} gelesen, ${esc(r.bestand && r.bestand.db_zeilen)} in der Datenbank${r.bestand && r.bestand.gekuerzt ? ' — <strong>GEKÜRZT</strong>' : ', nicht gekürzt'} · erzeugt ${esc(r.generiert_um || '—')}</div>
@@ -3089,6 +3103,10 @@ function pruefstandPanel() {
            title="Prüft für jeden Lauf, ob sein Abschluss durch eine Gate-Entscheidung gedeckt ist">Behauptungen prüfen</button>
          <button type="button" class="btn btn-sm" onclick="ladeReport()"
            title="Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Warteschlange">Bericht laden</button>
+         <input id="pruef-run-id" class="pruef-select" type="text" size="12" placeholder="Lauf-Id"
+           title="Lauf-Id aus dem Bericht — liefert genau diese Zeile mit denselben Regeln">
+         <button type="button" class="btn btn-sm" onclick="ladeReportRun()"
+           title="Einen Lauf über seine Id nachschlagen; unbekannte Id wird als Fehler gemeldet">Lauf holen</button>
          <button type="button" class="btn btn-sm" onclick="ladeAufbewahrung()"
            title="Zeigt, welche Belege älter als das Aufbewahrungsfenster sind">Aufbewahrung prüfen</button>
        </div>`

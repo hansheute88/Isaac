@@ -1400,6 +1400,19 @@ CURSOR_REGEL = (
     "als Anfang gedeutet; die Zahlen des Berichts werden auf jeder Seite neu "
     "über den ganzen Bestand gerechnet")
 
+# ── Ein Lauf nachgeschlagen (Zyklus 36) ────────────────────────────
+# Eine Id steht im Bericht (`widerspruch`, `unknown`, `zeilen`) — sie war bisher
+# nur durch Blättern wiederzufinden. `run=<id>` liefert genau diese Zeile: dieselbe
+# Lesung, dieselben Regeln, dieselbe Snapshot-Id. Unbekannte Id → 400 statt eines
+# leeren Ergebnisses, das wie „nicht gefunden“ aussieht; `run` mit `limit` oder
+# `cursor` → 400, damit keine der beiden Angaben stillschweigend gewinnt.
+FOKUS_REGEL = (
+    "`run=<id>` wählt genau einen Lauf aus demselben Bestand — dieselbe Zeile wie "
+    "im vollen Bericht, unverändert (kein neues Urteil, keine zweite Lesung); "
+    "die Zahlen und Gleichungen gelten weiter für den **ganzen** Bestand, nicht "
+    "für diese eine Zeile; kein Cursor auf einer Fokus-Antwort. Unbekannte Id → "
+    "400; `run` zusammen mit `limit` oder `cursor` → 400")
+
 # ── Snapshot-Id (Zyklus 32) ─────────────────────────────────────────────
 # Der Bericht **benennt** den Bestand, über den er gerechnet wurde — er friert
 # ihn nicht ein. Die Id ist über die Rohdaten nachrechenbar: SHA-256 über eine
@@ -1549,7 +1562,7 @@ def _cursor_lesen(token: str) -> dict:
 
 
 def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
-           after: str | None = None) -> dict:
+           after: str | None = None, run: str | None = None) -> dict:
     """Maschinenlesbarer Belegbericht — je Lauf Behauptung, Urteil, Regel, Quelle.
 
     Kein neues Urteil, keine zweite Lesung: der Bericht ruft dieselbe
@@ -1572,10 +1585,23 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     Zahlen und Gleichungen werden auf jeder Seite über den **ganzen** Bestand
     neu gerechnet. Ein ungültiger Cursor → `ValueError` (HTTP 400), nie ein
     stiller Sprung auf Seite 1.
+
+    Seit Zyklus 36 auch `run=<id>`: genau die Zeile dieses Laufs, nachgeschlagen
+    im selben Bestand und mit denselben Regeln — die Zahlen bleiben die des ganzen
+    Bestands. Eine unbekannte Id ist ein Fehler (400), kein leeres Ergebnis; `run`
+    zusammen mit `after` ist ebenfalls ein Fehler, damit nichts stillschweigend
+    gewinnt.
     """
     limit = int(limit)
     if limit < 1 or limit > 500:
         raise ValueError(f"Liste muss zwischen 1 und 500 Einträgen liegen: {limit}")
+    fokus_id = None
+    if run is not None:
+        fokus_id = str(run).strip()
+        if not fokus_id:
+            raise ValueError("run ist leer")
+        if after is not None:
+            raise ValueError("run und cursor schließen sich aus — ein Lauf oder ein Seitenfenster")
     position = _cursor_lesen(after) if after is not None else None
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
@@ -1593,6 +1619,22 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     mit_regel = [e for e in urteile if e.get("regel") is not None]
     widersprueche = [e for e in urteile if e["widerspruch"]]
     wliste = _widerspruch_liste(widersprueche)
+    fokus = None
+    if fokus_id is not None:
+        traf = next((i for i, e in enumerate(urteile)
+                     if str(e.get("id") or "") == fokus_id), None)
+        if traf is None:
+            raise ValueError(f"Lauf nicht im Bestand: {fokus_id}")
+        fokus = {
+            "id": fokus_id,
+            "im_bestand": True,
+            "position": traf,
+            "von": len(urteile),
+            "regel": FOKUS_REGEL,
+            "bedeutung": ("Ein Lauf, über seine Id nachgeschlagen: dieselbe Zeile wie im "
+                          "vollen Bericht, dieselben Regeln, dieselbe Snapshot-Id — die "
+                          "Zahlen und Gleichungen gelten weiter für den ganzen Bestand"),
+        }
     ab = 0
     if position is not None:
         def _nach(e: dict) -> bool:
@@ -1607,9 +1649,15 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
 
         ab = next((i for i, e in enumerate(urteile) if _nach(e)), len(urteile))
     snap = snapshot_id(urteile)
-    zeilen = urteile[ab:ab + limit]
-    naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)), zeilen[-1], snap)
-                        if zeilen and ab + len(zeilen) < len(urteile) else None)
+    if fokus is not None:
+        ab = fokus["position"]
+        zeilen = [urteile[ab]]
+        naechster_cursor = None
+    else:
+        zeilen = urteile[ab:ab + limit]
+        naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)),
+                                         zeilen[-1], snap)
+                            if zeilen and ab + len(zeilen) < len(urteile) else None)
     snapshot = {
         "id": snap,
         "regel": SNAPSHOT_REGEL,
@@ -1630,18 +1678,30 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "naechster_cursor": naechster_cursor,
         "hat_mehr": naechster_cursor is not None,
         "cursor_regel": CURSOR_REGEL,
+        "fokus": fokus is not None,
+        "fokus_regel": FOKUS_REGEL if fokus is not None else None,
         "pruefungen": [],
     }
-    for name, links, rechts in (
-        ("Position + Zeilen dieser Seite <= Läufe",
-         ab + len(zeilen), min(ab + len(zeilen), len(urteile))),
-        ("hat_mehr = (Position + Zeilen dieser Seite < Läufe)",
-         int(naechster_cursor is not None),
-         int(ab + len(zeilen) < len(urteile))),
+    seiten_pruefungen = [
         ("snapshot.gleich = (Snapshot beim Cursor == Snapshot jetzt)",
          int(snapshot["gleich"] is True),
          int(position is not None and position.get("snapshot") == snap)),
-    ):
+    ]
+    if fokus is not None:
+        seiten_pruefungen = [
+            ("Fokus: genau eine Zeile", len(zeilen), 1),
+            ("Fokus: Position der Zeile = angekündigte Position", ab, fokus["position"]),
+            ("Fokus: Seite bietet keinen Cursor", int(naechster_cursor is not None), 0),
+        ] + seiten_pruefungen
+    else:
+        seiten_pruefungen = [
+            ("Position + Zeilen dieser Seite <= Läufe",
+             ab + len(zeilen), min(ab + len(zeilen), len(urteile))),
+            ("hat_mehr = (Position + Zeilen dieser Seite < Läufe)",
+             int(naechster_cursor is not None),
+             int(ab + len(zeilen) < len(urteile))),
+        ] + seiten_pruefungen
+    for name, links, rechts in seiten_pruefungen:
         seite["pruefungen"].append({"name": name, "links": links, "rechts": rechts,
                                     "ok": links == rechts, "formel": f"{links} = {rechts}"})
     seite["stimmig"] = all(g["ok"] for g in seite["pruefungen"])
@@ -1738,6 +1798,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         } for e in zeilen],
         "snapshot": snapshot,
         "seite": seite,
+        "fokus": fokus,
         "liste_obergrenze": limit,
         "liste_gekuerzt": seite["hat_mehr"],
         "gleichungen": gleichungen,
