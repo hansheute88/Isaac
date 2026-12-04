@@ -4464,5 +4464,6 @@ sind unangetastet.
 Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
 Gate-Zustand „held" sind kernel-blockiert.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_server.py`, `dashboard.html`), Tests
-(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **53** im Artifact.
+**Commit dieses Zyklus:** `06931cc` — Code (`monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **53** im Artifact (9 neue datierte Fundstellen,
+1 verworfene ohne Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
