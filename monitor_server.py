@@ -108,6 +108,53 @@ class ParameterFehler(ValueError):
         raise NotImplementedError
 
 
+ANGEBOTENE_TYPEN = ("application/json",)
+
+
+class NichtAkzeptabel(ValueError):
+    """Der Client verlangt ausdrücklich ein Format, das dieser Endpunkt nicht liefert (Zyklus 43).
+
+    `Accept: application/xml` oder `text/csv` bekam bisher **200** mit JSON — der
+    Client sagte, was er lesen kann, und bekam etwas anderes, ohne es zu merken.
+    RFC 9110 §12.4.1 lässt beides zu; also entscheidet der Endpunkt: keine
+    stillen Ersatzformate, sondern **406** mit dem Angebot in der Antwort.
+    """
+
+    def __init__(self, accept: str, angeboten: tuple[str, ...] = ANGEBOTENE_TYPEN):
+        super().__init__(
+            f"kein passendes Format für Accept: {accept} — dieser Endpunkt liefert "
+            + ", ".join(angeboten)
+            + "; ein anderes Format wird nicht still geliefert")
+        self.accept = accept
+        self.angeboten = list(angeboten)
+
+    def details(self) -> dict:
+        return {"accept": self.accept, "angeboten": self.angeboten}
+
+
+def _accept_pruefen(request) -> None:
+    """Lehnt eine Accept-Angabe ab, die dieser Endpunkt nicht erfüllen kann (406)."""
+    roh = str(request.headers.get("Accept") or "").strip()
+    if not roh:
+        return                                  # keine Präferenz ist keine Ablehnung
+    for teil in roh.split(","):
+        stueck = teil.split(";")
+        typ = stueck[0].strip().lower()
+        q = 1.0
+        for par in stueck[1:]:
+            par = par.strip()
+            if par.lower().startswith("q="):
+                try:
+                    q = float(par[2:])
+                except ValueError:
+                    q = 1.0
+        if q <= 0:
+            continue                            # ausdrücklich ausgeschlossen
+        if typ in ("*/*", "application/*") or typ in ANGEBOTENE_TYPEN:
+            return
+    raise NichtAkzeptabel(roh)
+
+
 class DoppelterParameter(ParameterFehler):
     """Derselbe Query-Parameter mehrfach in einer Anfrage (Zyklus 42).
 
@@ -178,7 +225,11 @@ async def evidence_behauptung_handler(request):
     from aiohttp import web
     try:
         _parameter_pruefen(request, ("limit",))
+        _accept_pruefen(request)
         limit = _limit_aus_query(request)
+    except NichtAkzeptabel as e:
+        return web.json_response({"ok": False, "fehler": str(e), **e.details()},
+                                 status=406, headers={"Vary": "Accept"})
     except ParameterFehler as e:
         return web.json_response({"ok": False, "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:
@@ -188,7 +239,7 @@ async def evidence_behauptung_handler(request):
         # Zyklus 39: derselbe Bestand trägt denselben Tag — auch hier no-store, und ein
         # If-None-Match auf den unveränderten Bestand bekommt 304 ohne Body.
         snap = str((daten.get("snapshot") or {}).get("id") or "")
-        kopf = {"Cache-Control": "no-store"}
+        kopf = {"Cache-Control": "no-store", "Vary": "Accept"}
         if snap:
             kopf["ETag"] = _etag_fuer(snap)
             if _etag_wert(request.headers.get("If-None-Match")) in (snap, "*"):
@@ -263,7 +314,12 @@ async def evidence_report_handler(request):
     from aiohttp import web
     try:
         _parameter_pruefen(request, ("limit", "cursor", "run"))
+        _accept_pruefen(request)
         limit = _limit_aus_query(request)
+    except NichtAkzeptabel as e:
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": str(e), **e.details()},
+                                 status=406, headers={"Vary": "Accept"})
     except ParameterFehler as e:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": str(e), **e.details()}, status=400)
@@ -286,7 +342,8 @@ async def evidence_report_handler(request):
             kwargs["run"] = run
         daten = report(**kwargs)
         snap = str((daten.get("snapshot") or {}).get("id") or "")
-        kopf = {"Cache-Control": "no-store"}
+        # Zyklus 43: die Antwort hängt jetzt auch von `Accept` ab — Caches müssen das wissen.
+        kopf = {"Cache-Control": "no-store", "Vary": "Accept"}
         if snap:
             kopf["ETag"] = _etag_fuer(snap)
             # Kein 304 auf eine Fokus-Antwort: der Client will genau diese Zeile,

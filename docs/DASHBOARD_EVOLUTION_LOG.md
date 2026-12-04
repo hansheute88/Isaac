@@ -4357,3 +4357,112 @@ Gate-Zustand „held" sind kernel-blockiert.
 **Commit dieses Zyklus:** `7ff5391` — Code (`monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **52** im Artifact (9 neue datierte Fundstellen,
 1 verworfener Spiegel ohne Original-URL). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 43 · 04.12.2026 · Ein verlangtes Format, das es nicht gibt, wird nicht still ersetzt
+
+**Prüfung des Ist-Stands aus Zyklus 42 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `7ff5391` und `3119080` im Verlauf, `HEAD = 3119080` |
+| Remote-Verweis | identisch mit `HEAD` (`3119080…`) |
+| Kernel | lief (PID 11091), `GET /` und `/healthz` je **200** |
+| `report` / `behauptung` | **66 / 1136**, `smoke 1070`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 39`, `1136 = 1136`, `abgleich 4 / stimmig`, `snapshot **8dcda072**…` in beiden Endpunkten, derselbe `ETag` |
+| `If-None-Match` | **304** ohne Body auf beiden Endpunkten |
+| Prüfungen aus 41/42 | wirksam: `?cap=1` → **400** `unbekannt`, `?limit=1&limit=50` → **400** `doppelt` |
+| Abweichung | **keine** — alle Vorgabezahlen stimmen Zeile für Zeile |
+
+**Boot-Differenz an den Rohdaten vorgerechnet (drei Goal-Läufe je Start)**
+
+| Start (Sekunde) | Zeilen | Wirkung |
+|---|---|---|
+| `2026-12-04 08:08:36` | 3 | 57 → **60** Läufe, 1127 → **1130** |
+| `2026-12-04 08:12:40` | 3 | 60 → **63** Läufe, 1130 → **1133** |
+| `2026-12-04 08:34:18` | 3 | 63 → **66** Läufe, 1133 → **1136** |
+
+Jede Gruppe: gleiche Sekunde, provider `none`, Beschreibung `goal:<id>|…`, `smoke 1070` und `widerspruch 27` unverändert.
+`66 / 1136` = 63 / 1133 + die drei Zeilen von `08:34:18`. Kein Defekt, nur der dokumentierte Boot-Effekt.
+
+**Kandidatenprüfung — in dieser Reihenfolge verworfen**
+
+1. **Browser-Optik** — „Sign-in required", ohne Browser kein Beleg.
+2. **Provider, R/W/X, Policy, Signatur + zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+3. **`belegt 0` / R1** — im echten Bestand nicht erreichbar.
+4. **Die vier alten `running`-Läufe** — unangetastet.
+5. **Trace je Lauf / „held" / `record_*`** — kernel-blockiert.
+6. **OWASP-Export** — Spec nicht belegbar.
+7. **`unknown`-Obergrenze** — 0 Einträge im echten Bestand.
+8. **Snapshot/ETag (39), Fokus-Grund (40), unbekannte Parameter (41), doppelte Parameter (42)** — geschlossen.
+
+**Gefunden und geschlossen: ein nicht erfüllbares `Accept` wird nicht still ersetzt.**
+
+Am laufenden Kernel gemessen: `GET /api/evidence/report` mit `Accept: application/xml` antwortete **200** mit
+`application/json` — der Client hatte gesagt, was er lesen kann, und bekam etwas anderes, ohne es zu merken (dasselbe
+mit `text/csv`). RFC 9110 §12.4.1 erlaubt das, verlangt aber eine Entscheidung; sie ist jetzt ausgesprochen:
+
+- `NichtAkzeptabel(ValueError)` trägt `accept` (die Angabe) und `angeboten` (`application/json`); beides steht im
+  **406**-Body. Eine Anfrage ohne `Accept` oder mit `*/*`/`application/*` bleibt 200.
+- `q=0` wird respektiert: `Accept: application/xml, */*;q=0` → **406**, weil der Platzhalter ausdrücklich ausgeschlossen ist.
+- Weil die Antwort jetzt von `Accept` abhängt, tragen 200 **und** 304 `Vary: Accept`.
+- Prüfstand-Karte `#pruef-report-accept`: „Kein passendes Format für `Accept: …` — dieser Endpunkt liefert
+  application/json. Ein anderes Format wird **nicht** still geliefert: 406 statt JSON an einen Client, der XML verlangt hat."
+
+**Am laufenden Kernel gemessen (PID 12183, `GET /` und `/healthz` je 200)**
+
+| Anfrage | Antwort |
+|---|---|
+| `Accept: application/xml` | **406** · `angeboten: ["application/json"]` · `Vary: Accept` |
+| `Accept: text/csv` | **406** · dito |
+| `Accept: application/xml, */*;q=0` | **406** — `q=0` schliesst den Platzhalter aus |
+| `Accept: */*` bzw. `application/json` | **200** · 50 Zeilen · `Vary: Accept` |
+| `/behauptung` mit `Accept: application/xml` | **406** · `angeboten: ["application/json"]` |
+| `304` auf `If-None-Match` | **304** · `Vary: Accept` · `ETag W/"8dcda072…"` |
+| `?cap=1` / `?limit=1&limit=50` | weiter **400** (Zyklus 41/42 unberührt) |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, eigenes SQL)**
+
+`1136` Zeilen · Smoke **1070** · echte Läufe **66** · `1136 − 66 = 1070`; Goal-Zeilen am 04.12. um `08:08:36`, `08:12:40`
+und `08:34:18` je **3** — die Boot-Gruppen. Der Punkt selbst trägt keine Zahl aus der Datenbank; die Nachzählung belegt,
+dass die 406-Antworten **keinen** Bericht enthalten (`zeilen` fehlt) und die verbleibende 200-Antwort weiter über den
+ganzen Bestand rechnet (1136 / 66 / 1070, `smoke_regel` unverändert).
+
+**Recherche (neu seit Liste Rev 52, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| restfulapi.net, *HTTP 406 Not Acceptable* — https://restfulapi.net/http-status-406-not-acceptable | 07.10.2026 | 406, wenn kein Format passt und der Server kein Default liefern will; `Accept: application/xml, */*;q=0` als Beispiel |
+| OASIS, *OData Version 4.02. Part 1: Protocol (CS01)* — https://docs.oasis-open.org/odata/odata/v4.02/cs01/part1-protocol/odata-v4.02-cs01-part1-protocol.pdf | 20.10.2026 (Fusszeile) | „If the service does not support the requested format, it replies with a 406" |
+| Microsoft Learn, *RESTful Web API Implementation Best Practices* — https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-implementation | 20.10.2026 | „configure the API to return 406 rather than silently returning an unsupported format" |
+| victorvalentineromo.com, *HTTP Accept Headers for Business Exports* — https://victorvalentineromo.com/articles/http-accept-content-negotiation-business-exports | 28.10.2026 | Ein 200 mit fremdem Format bleibt für den Empfänger ein Format-Bruch |
+| howhttpworks.com, *Content Negotiation: Accept, Languages and Caches* — https://howhttpworks.com/guides/content-negotiation | 05.10.2026 | RFC lässt beides zu — die Entscheidung gehört als Richtlinie an den Endpunkt |
+| prachub.com, *HTTP Content Negotiation: Quality Values, 406, and Cache Keys* — https://prachub.com/resources/http-content-negotiation-interview-quality-values-406-and-cache-keys | 17.10.2026 | strikte Report-API: 406 plus die unterstützten Formate; fehlendes `Accept` ist kein Fehlschlag |
+| powerduck.com, *The 406 Not Acceptable* — https://www.powerduck.com/blog/debugging-406-not-acceptable-wrong-accept | 04.11.2026 | 406 (Accept) gegen 415 (Content-Type) — Spiegelbilder, verschiedene Richtungen |
+| siteerror.com, *Understanding HTTP 406 Not Acceptable* — https://siteerror.com/blog/understanding-406-not-acceptable | 19.11.2026 | eine 406-Antwort, die die verfügbaren Typen nennt |
+| devtoolshub.net, *Content Negotiation Explained* — https://devtoolshub.net/blog/content-negotiation-explained | 05.10.2026 | `Vary` setzen, wenn der Header die Auswahl beeinflusst |
+
+Bewusst ausgelassen (kein Datum im Quelltext): honestkit.github.io, *406 Not Acceptable (tested)* — der Text nennt kein
+Veröffentlichungsdatum, nur Client-Versionen.
+
+**Prüfungen.** Block A **480 OK** (349,3 s; 478 + 2 neue Tests), Block B **114 OK** (72,8 s) = **594**, kein Verlust
+(478/114 → 480/114). Beide mit **gestopptem** Kernel; `data/` danach **unverändert `78b2658b…`** (33 Dateien).
+Der Endstart (PID 14205) schrieb **3 Dateien**: `audit.jsonl`, `background_state.json`, `decay_state.json` — kein
+`isaac.db`, also keine neuen Läufe in diesem Moment (66/1136 bleibt). `sanity_check.py` → `Ergebnis: OK`;
+`node --check` → OK (1 Scriptblock, 217 303 Zeichen). Baum (`6023cc37…`, 822 Dateien) unverändert bis auf
+`dashboard.html`, `monitor_server.py`, `tests_dashboard_render.py`.
+
+Neu: `test_an_accept_header_this_endpoint_cannot_satisfy_is_a_406` (beide Endpunkte über echtes HTTP, `q=0`, `Vary`)
+und `test_the_error_card_names_the_missing_format` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_server.py`, `dashboard.html`, `tests_dashboard_render.py`.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required"); kein Chat-Lauf; keine Signatur, kein
+zweiter Zeitanker; kein `belegt`/R1. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`)
+sind unangetastet.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **53** im Artifact.

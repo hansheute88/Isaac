@@ -2690,6 +2690,24 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("nicht</strong> die Reihenfolge", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_error_card_names_the_missing_format(self):
+        """Zyklus 43: der Prüfstand nennt das verlangte und das angebotene Format."""
+        report = {
+            "schema": "isaac-evidence-report/1", "ok": False,
+            "fehler": "kein passendes Format für Accept: application/xml — dieser "
+                      "Endpunkt liefert application/json; ein anderes Format wird "
+                      "nicht still geliefert",
+            "accept": "application/xml", "angeboten": ["application/json"],
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-accept", view)
+        self.assertIn("Accept: application/xml", view)
+        self.assertIn("liefert application/json", view)
+        self.assertIn("nicht</strong> still", view)
+        self.assertIn("406 statt JSON", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -4183,6 +4201,16 @@ class TestFokusGrund(unittest.TestCase):
                                     ("p_doppelt_run", "?run=lauf-echt&run=lauf-smoke")):
                     async with session.get(base + query) as res:
                         aus[name] = (res.status, res.headers.get("ETag"), await res.json())
+                # Zyklus 43: welche Formate der Client verlangt.
+                for name, accept in (("a_xml", "application/xml"),
+                                     ("a_csv", "text/csv"),
+                                     ("a_null", "application/xml, */*;q=0"),
+                                     ("a_star", "*/*"),
+                                     ("a_json", "application/json")):
+                    async with session.get(base, headers={"Accept": accept}) as res:
+                        aus[name] = (res.status, res.headers.get("Vary"), await res.json())
+                async with session.get(bh, headers={"Accept": "application/xml"}) as res:
+                    aus["b_xml"] = (res.status, res.headers.get("Vary"), await res.json())
                 for name, query in (("b_cap", "?cap=1"), ("b_limit", "?limit=1"),
                                     ("b_doppelt", "?limit=1&limit=5")):
                     async with session.get(bh + query) as res:
@@ -4258,6 +4286,40 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["laeufe"], 1)
         self.assertIn("snapshot", body)
+
+    def test_an_accept_header_this_endpoint_cannot_satisfy_is_a_406(self):
+        """Zyklus 43: `Accept: application/xml` bekam 200 mit JSON.
+
+        Der Client sagte, was er lesen kann; bekommen hat er etwas anderes. Jetzt:
+        406 mit dem Angebot — und `Vary: Accept` auf den 200-Antworten, weil die
+        Antwort von diesem Header abhängt.
+        """
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        for name in ("a_xml", "a_csv", "a_null"):
+            status, vary, body = aus[name]
+            self.assertEqual(status, 406, name)
+            self.assertEqual(body["angeboten"], ["application/json"], name)
+            self.assertIn("kein passendes Format", body["fehler"])
+            self.assertIn("nicht still", body["fehler"])
+            self.assertNotIn("zeilen", body, "kein Bericht unter 406")
+            self.assertEqual(vary, "Accept")
+        self.assertEqual(aus["a_null"][2]["accept"], "application/xml, */*;q=0",
+                         "q=0 schliesst den Platzhalter aus")
+
+        status, vary, body = aus["a_star"]
+        self.assertEqual(status, 200, "*/* ist keine Ablehnung")
+        self.assertEqual(len(body["zeilen"]), 1)
+        self.assertEqual(vary, "Accept")
+        status, vary, body = aus["a_json"]
+        self.assertEqual(status, 200)
+        self.assertEqual(vary, "Accept")
+
+        status, vary, body = aus["b_xml"]
+        self.assertEqual(status, 406, "auch die Behauptung liefert nur JSON")
+        self.assertEqual(body["angeboten"], ["application/json"])
 
     def test_a_parameter_given_twice_is_refused_instead_of_resolved(self):
         """Zyklus 42: `?limit=1&limit=50` war 200 mit *einer* Zeile.
