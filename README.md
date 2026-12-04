@@ -40,7 +40,8 @@ Env (Defaults sicher): `ISAAC_REPO_MAP`, `ISAAC_CODE_EDIT`, `ISAAC_CODE_EDIT_DRY
 
 ```bash
 sh run_isaac.sh preview [PORT]    # Default 3000: Dashboard + WebSocket (/ws) auf einem Port, 0.0.0.0
-                                  # baut .venv nach einem Restore aus requirements-free.txt neu auf
+                                  # baut .venv nach einem Restore aus requirements-free.txt
+                                  # + requirements-validation.txt neu auf
                                   # prüft OPENROUTER_MODEL vor dem Start (toter Slug → Exit 3)
 ISAAC_REQUIREMENTS=requirements.txt sh run_isaac.sh preview   # volle Requirements
 ISAAC_PREVIEW_BROWSER=1 sh run_isaac.sh preview               # + Playwright/Chromium
@@ -59,6 +60,7 @@ ISAAC_DISABLE_VECTOR_MEMORY=1 python3 -m unittest \
   tests_phase_a_stabilization tests_state_io tests_provider_configuration \
   tests_repo_map tests_code_edit tests_git_ops -q
 ISAAC_DISABLE_VECTOR_MEMORY=1 python3 -m evals.eval_runner
+sh scripts/check_preview_restore.sh   # Restore-Test: venv wegsichern, frisch aus den Requirements, sanity_check.py
 ```
 
 ## Übergeordnete Arbeitsanweisung für KI-Modelle

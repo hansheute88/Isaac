@@ -16,7 +16,7 @@ services:
       - PYTHONUNBUFFERED=1
     env_file:
       - /run/base44/app.env
-    command: ["sh","-ec","pip install -q -r requirements-free.txt flask sentry-sdk && exec python isaac_core.py"]
+    command: ["sh","-ec","pip install -q -r requirements-free.txt -r requirements-validation.txt sentry-sdk && exec python isaac_core.py"]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://127.0.0.1:3000/healthz',timeout=3)"]
       interval: 15s

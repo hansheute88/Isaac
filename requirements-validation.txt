@@ -1,0 +1,16 @@
+# Isaac — Validierung & Dashboard (nicht Kernel-Pflicht)
+#
+# Der Kernel braucht Flask nicht zum Starten, der validierte/dashboardte Pfad schon:
+#
+#   Flask   monitor_api (Dashboard-API/Blueprint); sanity_check.py importiert
+#           monitor_api → ohne Flask scheitert die Validierung mit
+#           ModuleNotFoundError.
+#
+# jsonschema steht bewusst in requirements-free.txt: tool_runtime importiert
+# tool_argument_guard schon beim Start (und executor/monitor_server hängen daran),
+# das ist Laufzeit, keine Validierung.
+#
+# Dockerfile, Dockerfile.free, docker-compose.base44.yml und run_isaac.sh
+# installieren beide Dateien.
+
+Flask>=3.0.0
