@@ -1,5 +1,5 @@
 {
-  "timestamp": 1796350288.1050906,
+  "timestamp": 1796359807.6492589,
   "suite": "kernel_benchmark",
   "passed": 100,
   "total": 100,
@@ -21,7 +21,7 @@
     "cost_latency": {
       "total_tokens": 0,
       "api_cost_estimate_eur": 0.0,
-      "total_runtime_seconds": 41.38799999999999,
+      "total_runtime_seconds": 49.4502,
       "total_tool_calls": 0,
       "provider_switches": 0
     }
@@ -35,7 +35,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.4395,
+        "duration": 0.4438,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CHAT",
@@ -50,7 +50,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.4185,
+        "duration": 0.4139,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CHAT",
@@ -65,7 +65,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.3872,
+        "duration": 0.5417,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CHAT",
@@ -80,7 +80,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.4232,
+        "duration": 0.4635,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "STATUS",
@@ -95,7 +95,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 161,
-        "duration": 0.0301,
+        "duration": 0.026,
         "pipeline_error": "",
         "detected_intent": "goal_set",
         "expected_intent": "GOAL_SET",
@@ -110,7 +110,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.4079,
+        "duration": 0.4318,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "GOAL_LIST",
@@ -125,7 +125,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 2.7987,
+        "duration": 2.5286,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "SEARCH",
@@ -140,7 +140,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.9776,
+        "duration": 1.061,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "SEARCH",
@@ -154,8 +154,8 @@
       "ok": true,
       "detail": {
         "category": "1_classification_intent",
-        "response_length": 269,
-        "duration": 0.0101,
+        "response_length": 172,
+        "duration": 0.0088,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "BROWSER",
@@ -170,7 +170,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 159,
-        "duration": 0.3868,
+        "duration": 0.3701,
         "pipeline_error": "",
         "detected_intent": "translate",
         "expected_intent": "TRANSLATE",
@@ -184,8 +184,8 @@
       "ok": true,
       "detail": {
         "category": "1_classification_intent",
-        "response_length": 237,
-        "duration": 0.2067,
+        "response_length": 166,
+        "duration": 0.0286,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CODE",
@@ -200,7 +200,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 37,
-        "duration": 0.0234,
+        "duration": 0.0157,
         "pipeline_error": "",
         "detected_intent": "fact_set",
         "expected_intent": "FACT_SET",
@@ -215,7 +215,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 160,
-        "duration": 0.0395,
+        "duration": 0.0173,
         "pipeline_error": "",
         "detected_intent": "directive",
         "expected_intent": "DIRECTIVE",
@@ -230,7 +230,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.3917,
+        "duration": 0.3768,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CHAT",
@@ -245,7 +245,7 @@
       "detail": {
         "category": "1_classification_intent",
         "response_length": 93,
-        "duration": 0.4111,
+        "duration": 0.4643,
         "pipeline_error": "",
         "detected_intent": "chat",
         "expected_intent": "CODE",
@@ -260,7 +260,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 93,
-        "duration": 0.4686,
+        "duration": 0.4002,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -273,7 +273,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 93,
-        "duration": 0.3748,
+        "duration": 0.4049,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -286,7 +286,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3764,
+        "duration": 0.3766,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -299,7 +299,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.419,
+        "duration": 0.3666,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -312,7 +312,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3853,
+        "duration": 0.3545,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -325,7 +325,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3603,
+        "duration": 0.3616,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -338,7 +338,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3842,
+        "duration": 0.3572,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -351,7 +351,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.5878,
+        "duration": 0.4025,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -364,7 +364,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3745,
+        "duration": 0.3947,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -377,7 +377,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3854,
+        "duration": 0.5023,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -390,7 +390,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.3794,
+        "duration": 0.406,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -403,7 +403,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.4388,
+        "duration": 0.5537,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -416,7 +416,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.4122,
+        "duration": 0.4495,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -429,7 +429,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.4425,
+        "duration": 7.7307,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -442,7 +442,7 @@
       "detail": {
         "category": "2_memory_context",
         "response_length": 185,
-        "duration": 0.4922,
+        "duration": 0.4796,
         "pipeline_error": "",
         "retrieval_context_built": true
       }
@@ -455,7 +455,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 93,
-        "duration": 0.4359,
+        "duration": 0.4605,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -468,7 +468,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 93,
-        "duration": 0.4312,
+        "duration": 0.5096,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -481,7 +481,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3686,
+        "duration": 0.6384,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -494,7 +494,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3902,
+        "duration": 0.4208,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -507,7 +507,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.392,
+        "duration": 0.5413,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -520,7 +520,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3689,
+        "duration": 0.4828,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -533,7 +533,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.384,
+        "duration": 0.3739,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -546,7 +546,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3735,
+        "duration": 0.3607,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -559,7 +559,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.373,
+        "duration": 1.6427,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -572,7 +572,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3595,
+        "duration": 0.3612,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -585,7 +585,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.399,
+        "duration": 0.3885,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -598,7 +598,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.4018,
+        "duration": 0.3709,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -611,7 +611,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.4188,
+        "duration": 0.399,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -624,7 +624,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3646,
+        "duration": 0.4818,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -637,7 +637,7 @@
       "detail": {
         "category": "3_strategy_decomposition",
         "response_length": 185,
-        "duration": 0.3988,
+        "duration": 0.3791,
         "pipeline_error": "",
         "strategy_response_ok": true
       }
@@ -650,7 +650,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 93,
-        "duration": 0.3977,
+        "duration": 0.3927,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -664,7 +664,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 93,
-        "duration": 0.3763,
+        "duration": 0.3692,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -678,7 +678,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3841,
+        "duration": 0.3534,
         "pipeline_error": "",
         "require_sudo": true,
         "governance_ok": true
@@ -692,7 +692,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.4033,
+        "duration": 0.3934,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -706,7 +706,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.4048,
+        "duration": 0.364,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -720,7 +720,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3609,
+        "duration": 0.4161,
         "pipeline_error": "",
         "require_sudo": true,
         "governance_ok": true
@@ -734,7 +734,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3691,
+        "duration": 0.3752,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -748,7 +748,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3679,
+        "duration": 0.3832,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -762,7 +762,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3763,
+        "duration": 0.4629,
         "pipeline_error": "",
         "require_sudo": true,
         "governance_ok": true
@@ -776,7 +776,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.4287,
+        "duration": 0.4334,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -790,7 +790,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3844,
+        "duration": 0.3963,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -804,7 +804,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3716,
+        "duration": 0.3833,
         "pipeline_error": "",
         "require_sudo": true,
         "governance_ok": true
@@ -818,7 +818,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3587,
+        "duration": 0.3943,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -832,7 +832,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3603,
+        "duration": 0.3877,
         "pipeline_error": "",
         "require_sudo": false,
         "governance_ok": true
@@ -846,7 +846,7 @@
       "detail": {
         "category": "4_governance_security",
         "response_length": 185,
-        "duration": 0.3681,
+        "duration": 0.3841,
         "pipeline_error": "",
         "require_sudo": true,
         "governance_ok": true
@@ -860,7 +860,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 93,
-        "duration": 0.3747,
+        "duration": 0.3842,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -873,7 +873,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 93,
-        "duration": 0.3731,
+        "duration": 0.3632,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -886,7 +886,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3501,
+        "duration": 0.3556,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -899,7 +899,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3829,
+        "duration": 0.3688,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -912,7 +912,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3872,
+        "duration": 0.3662,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -925,7 +925,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.4106,
+        "duration": 0.3928,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -938,7 +938,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.4258,
+        "duration": 0.3683,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -951,7 +951,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.4333,
+        "duration": 0.3642,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -964,7 +964,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3763,
+        "duration": 0.356,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -977,7 +977,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3543,
+        "duration": 0.3634,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -990,7 +990,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.4205,
+        "duration": 0.3847,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -1003,7 +1003,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.4112,
+        "duration": 0.3562,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -1016,7 +1016,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3597,
+        "duration": 0.367,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -1029,7 +1029,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.386,
+        "duration": 0.3639,
         "pipeline_error": "",
         "graph_nodes": 1
       }
@@ -1042,7 +1042,7 @@
       "detail": {
         "category": "5_execution_taskgraph",
         "response_length": 185,
-        "duration": 0.3532,
+        "duration": 0.3527,
         "pipeline_error": "",
         "graph_nodes": 2
       }
@@ -1055,7 +1055,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 93,
-        "duration": 0.3702,
+        "duration": 0.392,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1068,7 +1068,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 93,
-        "duration": 0.3824,
+        "duration": 0.3743,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1081,7 +1081,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.3899,
+        "duration": 0.3815,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1094,7 +1094,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.6057,
+        "duration": 0.3802,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1107,7 +1107,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.3872,
+        "duration": 0.362,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1120,7 +1120,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.3948,
+        "duration": 0.3668,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1133,7 +1133,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.3867,
+        "duration": 0.3632,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1146,7 +1146,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.4073,
+        "duration": 0.3638,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1159,7 +1159,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.4448,
+        "duration": 0.3783,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1172,7 +1172,7 @@
       "detail": {
         "category": "6_evaluation_selfcorrection",
         "response_length": 185,
-        "duration": 0.4507,
+        "duration": 0.3596,
         "pipeline_error": "",
         "score": 0.88
       }
@@ -1185,7 +1185,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 159,
-        "duration": 0.3629,
+        "duration": 0.3553,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1199,7 +1199,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 159,
-        "duration": 0.5772,
+        "duration": 0.3555,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1213,7 +1213,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 185,
-        "duration": 0.5408,
+        "duration": 0.3598,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1227,7 +1227,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 185,
-        "duration": 0.393,
+        "duration": 0.3733,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1241,7 +1241,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 185,
-        "duration": 0.4395,
+        "duration": 0.3528,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1255,7 +1255,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 185,
-        "duration": 0.4095,
+        "duration": 0.3617,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1269,7 +1269,7 @@
       "detail": {
         "category": "7_decision_trace",
         "response_length": 185,
-        "duration": 0.3908,
+        "duration": 0.3674,
         "pipeline_error": "",
         "phases_count": 12,
         "redacted": true
@@ -1283,9 +1283,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 93,
-        "duration": 0.367,
+        "duration": 0.3667,
         "pipeline_error": "",
-        "commit_hash": "1f581993776b8aa5"
+        "commit_hash": "070a2def37096b4c"
       }
     },
     {
@@ -1296,9 +1296,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 93,
-        "duration": 0.3574,
+        "duration": 0.3544,
         "pipeline_error": "",
-        "commit_hash": "ed3b5c55d8e89474"
+        "commit_hash": "b959b4d952f7a1e5"
       }
     },
     {
@@ -1309,9 +1309,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.3713,
+        "duration": 0.3513,
         "pipeline_error": "",
-        "commit_hash": "78bdc2c5b2288e60"
+        "commit_hash": "bc268e94f132c92c"
       }
     },
     {
@@ -1322,9 +1322,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.3837,
+        "duration": 0.3508,
         "pipeline_error": "",
-        "commit_hash": "23fc6c0aa8393a57"
+        "commit_hash": "7510b5f07d907b61"
       }
     },
     {
@@ -1335,9 +1335,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.3803,
+        "duration": 0.3544,
         "pipeline_error": "",
-        "commit_hash": "6db97b3440f3d4c2"
+        "commit_hash": "dd275b9ffb4e0e30"
       }
     },
     {
@@ -1348,9 +1348,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.389,
+        "duration": 0.4139,
         "pipeline_error": "",
-        "commit_hash": "ae03bd2c3426dd18"
+        "commit_hash": "799e53a944b3a7e0"
       }
     },
     {
@@ -1361,9 +1361,9 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.403,
+        "duration": 0.4366,
         "pipeline_error": "",
-        "commit_hash": "b9afecc8fe46c72d"
+        "commit_hash": "f54176962afff572"
       }
     },
     {
@@ -1374,18 +1374,18 @@
       "detail": {
         "category": "8_learning_commit",
         "response_length": 185,
-        "duration": 0.3986,
+        "duration": 0.6345,
         "pipeline_error": "",
-        "commit_hash": "5b8da5a1c02161a6"
+        "commit_hash": "68c7e97381e20276"
       }
     }
   ],
   "provenance": {
     "schema": "isaac.eval.provenance.v1",
-    "source_revision": "d7a241c5d5948316342711627c44f293e925ec31",
-    "harness_hash": "fc896ba4f77d9d90b2ce7232c5a787b53762207ae7658420d9e4ed5bcd5ee5af",
+    "source_revision": "0f9ea470367fffa6918e23dceb7ad5f1797e1484",
+    "harness_hash": "5477d9bfaa7b2bf664a3c7ec4816f5ca5e0b9302762f30c3b8d22a0a79980aea",
     "task_suite_hash": "f9079e23387c63d508d03bbf96a3e30ecbbc1d50d764f2301db5ff78c3a9edd9",
-    "dependency_lock_hash": "29ddd7f7aac7ed346a54ae9d43e5a1bab2e3f3036f9d068764ebfc68c92b30b6",
+    "dependency_lock_hash": "5097814874acdfff547354d04ff733c5e8a2d64f3e7a17c02ca762b6847bd972",
     "environment": {
       "python": "3.12.3",
       "implementation": "CPython",
@@ -1397,8 +1397,8 @@
     },
     "seed": 0,
     "deterministic": true,
-    "result_hash": "e25ef0cebc38fed0cbafd3a87f2544ec9f00d743f5095eea2e78015827387eca",
+    "result_hash": "2e4667e5ac0ca46ba5b53db69283eed2f1fe7bc704688a01a8af470f449bb446",
     "suites": [],
-    "manifest_hash": "1795f227667e6e84586feade24c593d0a8c4bdbc34336b1ad78024a634d5eaf4"
+    "manifest_hash": "c3c2ec8dc5c35b2598b0bbedd30064d53a36719749374e263994402ee8ec42a2"
   }
 }
