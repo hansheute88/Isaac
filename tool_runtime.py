@@ -13,6 +13,7 @@ from tool_registry import get_tool_registry
 from secrets_store import get_secrets_store
 from browser_chat import BrowserChatProvider
 from mcp_client import MCPClient
+from mcp_tool_guard import evaluate_remote_tools
 from mcp_registry import get_mcp_registry
 from task_tool_state import get_task_tool_state_store
 from tool_policy import ToolDecisionReason, ToolPolicy, ToolSelectionDecision
@@ -376,16 +377,26 @@ async def discover_mcp_bridge(client: MCPClient | None = None) -> dict:
         tools = await client.tools()
         resources = await client.resources()
         prompts = await client.prompts()
+        # Remote tool metadata is model-facing instruction text: pin it and
+        # hold anything that changed since it was first seen (rug pull).
+        guard = evaluate_remote_tools(tools.get("tools", []), server=client.api_base)
         result = {
             "ok": True,
             "source": "remote",
             "transport": getattr(client, "transport", "rest"),
             "capabilities": capabilities.get("capabilities", capabilities),
-            "tools": tools.get("tools", []),
+            "tools": guard["allowed"],
             "resources": resources.get("resources", []),
             "prompts": prompts.get("prompts", []),
             "url": client.api_base,
             "jsonrpc_url": getattr(client, "jsonrpc_url", ""),
+            "metadata_guard": {
+                "version": guard["version"],
+                "scanned": guard["scanned"],
+                "held": guard["held"],
+                "removed": guard["removed"],
+                "first_contact": guard["first_contact"],
+            },
         }
     except Exception as e:
         reg = get_mcp_registry()
