@@ -52,6 +52,12 @@ cp "$ROOT/scripts/publish_research_watch.sh" "$REPO/scripts/"
 cp "$ROOT/.github/workflows/research-watch.yml" "$REPO/.github/workflows/"
 chmod +x "$REPO/scripts/publish_research_watch.sh"
 
+# ── Run 0: workflow token scopes ────────────────────────────────────────────
+# The copied `permissions:` block is exactly what a real run gets: `contents`
+# for the digest push, `pull-requests` for RESEARCH_WATCH_OPEN_PR=1 (gh pr create).
+expect_contains "workflow grants contents: write" "$REPO/.github/workflows/research-watch.yml" "^  contents: write"
+expect_contains "workflow grants pull-requests: write" "$REPO/.github/workflows/research-watch.yml" "^  pull-requests: write"
+
 cat > "$FIX/run1.json" <<'JSON'
 [
   {"source": "arxiv", "id": "A-1", "title": "Agent Memory One", "url": "https://example.invalid/a1", "published": "2026-11-29"},

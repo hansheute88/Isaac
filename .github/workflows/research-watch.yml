@@ -10,8 +10,11 @@ on:
     - cron: "*/30 * * * *"
   workflow_dispatch:
 
+# contents  : commit + push the digest branch
+# pull-requests: RESEARCH_WATCH_OPEN_PR=1 opens a PR with the same GITHUB_TOKEN
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: research-watch
