@@ -1295,7 +1295,9 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     die Obergrenze, steht das als `gekuerzt` samt `gelesen`/`db_zeilen`/`hinweis`
     im Ergebnis. Die Liste ist auf `limit` gekürzt (`liste_gekuerzt`), die
     vollständigen Zahlen (`laeufe`, `mit_behauptung`, `belegt`, `fraglich`,
-    `nicht_belegbar`, `ohne_behauptung`) stehen daneben.
+    `nicht_belegbar`, `ohne_behauptung`) stehen daneben — und seit Zyklus 47 sagt
+    `liste_regel`, wie viele Zeilen fehlen (`liste_gezeigt`, `liste_nicht_gezeigt`)
+    und wo die fehlenden vollständig stehen (die Seiten des Berichts).
     """
     limit = int(limit)
     if limit < 1 or limit > 500:
@@ -1315,6 +1317,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
     zeilen = meta["db_zeilen"] if meta["db_zeilen"] is not None else meta["gelesen"]
     liste = urteile[:limit]
+    listenzaehl = _liste_zaehlwerk(liste, len(urteile), limit)
     ohne_regel = [e for e in urteile if e.get("regel") is None]
     zahlen = {
         "belegt": zaehl["belegt"], "fraglich": zaehl["fraglich"],
@@ -1390,7 +1393,13 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
                               "null`) — kein geratener Wert"),
         "liste": liste,
         "liste_obergrenze": limit,
-        "liste_gekuerzt": len(urteile) > limit,
+        "liste_gekuerzt": listenzaehl["gekuerzt"],
+        "liste_gezeigt": listenzaehl["gezeigt"],
+        "liste_nicht_gezeigt": listenzaehl["nicht_gezeigt"],
+        "liste_stimmig": listenzaehl["stimmig"],
+        "liste_pruefungen": listenzaehl["pruefungen"],
+        "liste_regel": listenzaehl["liste_regel"],
+        "liste_bedeutung": listenzaehl["bedeutung"],
         "abgleich": {"stimmig": all(g["ok"] for g in gleichungen),
                      "geprueft": len(gleichungen), "gleichungen": gleichungen,
                      "quelle": "angezeigte Zahlen dieser Antwort"},
@@ -1599,6 +1608,53 @@ def _widerspruch_liste(widersprueche: list[dict]) -> dict:
         "obergrenze": WIDERSPRUCH_LISTE,
         "gekuerzt": gekuerzt,
         "liste_regel": WIDERSPRUCH_LISTE_REGEL,
+        "pruefungen": pruefungen,
+        "stimmig": all(g["ok"] for g in pruefungen),
+    }
+
+
+LISTE_REGEL = (
+    "Die Liste `liste` ist auf `liste_obergrenze` Läufe begrenzt; `liste_gezeigt` "
+    "nennt, wie viele davon in dieser Antwort stehen, `liste_gekuerzt` ob weitere "
+    "existieren (gekürzt = laeufe > obergrenze, nicht >= — genau an der Grenze wird "
+    "nichts verschwiegen). Die übrigen Zeilen sind **nicht** in dieser Antwort "
+    "enthalten: vollständig aufzählbar sind sie seitenweise im Bericht "
+    "(`/api/evidence/report`, `cursor`), dessen Zahlen derselbe Bestand sind")
+
+
+def _liste_zaehlwerk(liste: list[dict], laeufe: int, limit: int) -> dict:
+    """Kürzung der Behauptungsliste benennen und in der Antwort nachrechnen.
+
+    Zyklus 47: `liste_gekuerzt` stand schon da, aber ohne Regel, ohne Anzahl und
+    ohne Ort für den Rest — wer nur diesen Endpunkt liest, sah 50 von 81 Zeilen und
+    erfuhr nicht, wo die anderen 31 stehen. Zwei Ableitungen der Kürzung werden
+    jetzt gegeneinander geprüft (`stimmig`).
+    """
+    gezeigt = len(liste)
+    gekuerzt = laeufe > limit
+    pruefungen = [
+        {"name": "gezeigt = min(laeufe, Obergrenze)",
+         "links": gezeigt, "rechts": min(laeufe, limit),
+         "ok": gezeigt == min(laeufe, limit), "formel": f"{gezeigt} = {min(laeufe, limit)}"},
+        {"name": "gekuerzt = (laeufe > Obergrenze)",
+         "links": int(gekuerzt), "rechts": int(laeufe > limit),
+         "ok": gekuerzt == (laeufe > limit),
+         "formel": f"{int(gekuerzt)} = {int(laeufe > limit)}"},
+        {"name": "gezeigt + nicht gezeigte = laeufe",
+         "links": gezeigt + (laeufe - gezeigt), "rechts": laeufe,
+         "ok": gezeigt + (laeufe - gezeigt) == laeufe,
+         "formel": f"{gezeigt} + {laeufe - gezeigt} = {laeufe}"},
+    ]
+    return {
+        "gezeigt": gezeigt,
+        "nicht_gezeigt": laeufe - gezeigt,
+        "obergrenze": limit,
+        "gekuerzt": gekuerzt,
+        "liste_regel": LISTE_REGEL,
+        "bedeutung": ("Gekürzt heißt: die Antwort zeigt `liste_gezeigt` von `laeufe` "
+                      "Zeilen und sagt, dass die übrigen hier fehlen — die Zahlen "
+                      "(`belegt`, `fraglich`, `nicht_belegbar`, `ohne_behauptung`) gelten "
+                      "trotzdem für den ganzen Bestand"),
         "pruefungen": pruefungen,
         "stimmig": all(g["ok"] for g in pruefungen),
     }

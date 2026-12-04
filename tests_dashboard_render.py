@@ -2234,6 +2234,42 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertLess(view.index("f74bee3e"), view.index("abc12345"))
         self.assertNotIn("undefined", view)
 
+    def test_the_cut_claim_list_names_count_and_place(self):
+        """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "report": None, "behauptung": {
+                "laeufe": [{"id": "f74bee3e", "erstellt": "2026-12-01T21:04:58",
+                            "status": "done", "behauptet": True, "pruefungen": 3,
+                            "erlaubt": 0, "verweigert": 3, "urteil": "fraglich",
+                            "regel": "R2", "satz": "x"}],
+                "belegt": 0, "fraglich": 1, "nicht_belegbar": 0, "unbekannt": 0,
+                "mit_behauptung": 1, "ohne_behauptung": 0, "laeufe": 81,
+                "widerspruch_anzahl": 0, "widerspruch": [],
+                "liste": [{"id": "f74bee3e", "erstellt": "2026-12-01T21:04:58",
+                           "status": "done", "behauptet": True, "pruefungen": 3,
+                           "erlaubt": 0, "verweigert": 3, "urteil": "fraglich",
+                           "regel": "R2", "satz": "x"}],
+                "liste_obergrenze": 50, "liste_gekuerzt": True,
+                "liste_gezeigt": 50, "liste_nicht_gezeigt": 31,
+                "liste_stimmig": True,
+                "liste_pruefungen": [{"name": "gezeigt + nicht gezeigte = laeufe",
+                                      "formel": "50 + 31 = 81", "ok": True}],
+                "liste_regel": "Die Liste `liste` ist begrenzt; die übrigen Zeilen stehen "
+                               "seitenweise im Bericht",
+                "abgleich": {"stimmig": True, "geprueft": 1, "gleichungen": [
+                    {"name": "x", "formel": "1 = 1", "ok": True}]},
+                "gelesen": 1151, "db_zeilen": 1151, "cap": 50000, "gekuerzt": False,
+                "bestand_von": "2026-11-30 04:22:24",
+                "bestand_bis": "2026-12-04 09:53:38",
+                "gemessen_um": "2026-12-04 10:02:14"},
+        })
+        self.assertIn("id=\"pruef-behauptung-liste\"", view)
+        self.assertIn("Liste: 50 von 81 Läufen gezeigt, 31 fehlen hier", view)
+        self.assertIn("seitenweise im Bericht", view)
+        self.assertIn("nachgerechnet", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_claim_card_names_the_same_bestand_as_the_report(self):
         """Zyklus 39: die Behauptungs-Karte nennt die Snapshot-Id, die der Bericht nennt."""
         view = self._run({
@@ -4715,3 +4751,71 @@ class TestCursorGehoertZurListe(unittest.TestCase):
         voll_token = (aus["voll1"][1]["seite"] or {}).get("naechster_cursor")
         voll = _json.loads(base64.urlsafe_b64decode(voll_token + "=" * (-len(voll_token) % 4)))
         self.assertIsNone(voll["nur"], "die ungefilterte Liste trägt keinen Filter im Cursor")
+
+
+class TestBehauptungListeIstGekuerztUndSagtEs(unittest.TestCase):
+    """Zyklus 47: Die Behauptungsliste kürzt — und nennt jetzt Anzahl, Rest und Ort.
+
+    Vorher stand nur `liste_gekuerzt: true` da: wer `/behauptung` allein liest, sah
+    50 von 81 Zeilen und erfuhr weder wie viele fehlen noch wo sie vollständig
+    stehen. Die Kürzung wird in der Antwort selbst nachgerechnet (`stimmig`).
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="liste47_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _bestand(self, n: int):
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)",
+                            [(f"l-{i}", f"2026-12-0{1 + i % 3}T1{i}:00:00", "Testlauf",
+                              "", 1.0, 1, "groq") for i in range(n)])
+            con.commit()
+        finally:
+            con.close()
+        (self.tmp / "audit.jsonl").write_text("", encoding="utf-8")
+
+    def test_a_cut_list_names_the_count_the_rest_and_the_place(self):
+        import monitor_evidence as me
+        self._bestand(3)
+        ohne = me.behauptung(limit=5)
+        self.assertFalse(ohne["liste_gekuerzt"], "3 Läufe, Grenze 5: nichts verschwiegen")
+        self.assertEqual(ohne["liste_gezeigt"], 3)
+        self.assertEqual(ohne["liste_nicht_gezeigt"], 0)
+        self.assertTrue(ohne["liste_stimmig"])
+        mit = me.behauptung(limit=2)
+        self.assertTrue(mit["liste_gekuerzt"])
+        self.assertEqual(mit["laeufe"], 3)
+        self.assertEqual(mit["liste_gezeigt"], 2)
+        self.assertEqual(mit["liste_nicht_gezeigt"], 1)
+        self.assertTrue(mit["liste_stimmig"], "die Kürzung rechnet in der Antwort auf")
+        self.assertEqual(len(mit["liste"]), 2)
+        self.assertIn("seitenweise im Bericht", mit["liste_regel"])
+        self.assertIn("gekürzt = laeufe > obergrenze, nicht >= — genau an der Grenze",
+                      mit["liste_regel"])
+        formeln = [p["formel"] for p in mit["liste_pruefungen"]]
+        self.assertIn("2 + 1 = 3", formeln)
+        self.assertIn("1 = 1", formeln, "gekuerzt = (laeufe > Obergrenze)")
+
+    def test_exactly_at_the_limit_nothing_is_hidden(self):
+        import monitor_evidence as me
+        self._bestand(3)
+        genau = me.behauptung(limit=3)
+        self.assertFalse(genau["liste_gekuerzt"], "genau an der Grenze ist nicht gekürzt")
+        self.assertEqual(genau["liste_gezeigt"], 3)
+        self.assertEqual(genau["liste_nicht_gezeigt"], 0)
+        self.assertTrue(genau["liste_stimmig"])
+        self.assertEqual(len(genau["liste"]), 3)

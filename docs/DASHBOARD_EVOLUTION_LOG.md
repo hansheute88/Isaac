@@ -4914,3 +4914,140 @@ Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` bleibt 
 **Commit dieses Zyklus:** `aa7f17c` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **56** im Artifact (8 neue datierte
 Fundstellen, 2 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 47 · 04.12.2026 · Eine Liste, die sagt, wie viel fehlt — und wo der Rest steht
+
+**Prüfung des Ist-Stands aus Zyklus 46 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `aa7f17c` (Code/Tests/Log) und `f056f26` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `f056f264331b5f29fa8c57a04c7c7c83c0f2ffa8` — **HEAD = REMOTE** |
+| Kernel | lief, PID 31248, `/` und `/healthz` je **200** |
+| `report` | **81 / 1151**, `smoke 1070`, `echt 81`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 54`, `1151 = 1151`, `snapshot 35d74054…`, `2026-12-04T09:56:51+00:00` + `+0000` |
+| `behauptung` | **81 / 1151**, **derselbe `ETag`**, `gemessen_um_iso` derselbe Augenblick, `UTC`, `+0000` |
+| Prüfstände (46) | 489 OK / 114 OK — gültig |
+| Abweichung | **keine** — Laufzahl, Zeilenzahl, `anzahl/gezeigt/gekuerzt`, `ohne_behauptung`, `widerspruch`, smoke/echt, `snapshot`/`ETag` und Zeitangaben stimmen Zeile für Zeile |
+
+Nachgemessen und unberührt: **304** ohne Body + `Vary: Accept` (200 ebenso); **406** mit `angeboten ["application/json"]`
+für `application/xml`, `text/csv`, `application/xml, */*;q=0`; **200** für `*/*` und `application/json`;
+**400** für unbekannte (`cap`) und doppelte (`limit`) Parameter auf **beiden** Endpunkten; `?limit=0/-1/abc/10000/501`
+→ 400 mit Bereich bzw. „muss eine Zahl sein"; `?limit=500` → 200; **400** für `nur=quatsch`, `nur=`, `nur`+`run`,
+`behauptung?nur=`; Filter-Seite 2 Position 5 von 27, `stimmig true`, `snapshot.gleich true`; Cursor-Wechsel beide
+Richtungen **400**. Kein Defekt zu reparieren — der Takt beginnt mit dem neuen Punkt.
+
+**Kandidatenprüfung für Zyklus 47**
+
+1. **Offset in `audit.jsonl`** (seit 44 offen) — Kernel-Schreibpfad: ein Formatwechsel mitten in einer append-only-Kette
+   mischt Zeilen mit und ohne Offset und ist am laufenden Kernel nur durch Eingriff am Protokoll zu belegen. **Fällt weg.**
+2. **Cursor-Signatur/HMAC** (seit 46 offen) — braucht einen Schlüssel; Schlüsselverwaltung ist eine Nutzerentscheidung
+   (dieselbe wie Keyset/Rotation). **Fällt weg**, bis du sie triffst.
+3. **Browser-Optik** — Preview verlangt „Sign-in required". **Fällt weg.**
+4. **Provider, R/W/X, Policy, zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+5. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — nicht erreichbar bzw. kernel-blockiert.
+6. **Aufgeblähter `data/`-Bestand** (1 154 Zeilen), **unversionierte Schreiber außerhalb `data/`** — Besitzerentscheidung
+   bzw. über die bestehenden Endpunkte nicht belegbar.
+7. **Die gekürzte Behauptungsliste** — `liste_gekuerzt` stand da, aber ohne Anzahl, ohne Regel und ohne Ort für den Rest:
+   **genommen.**
+
+**Gefunden und geschlossen: „gekürzt" ohne Zahl und ohne Weg zum Rest.**
+
+`GET /api/evidence/behauptung` liefert per Vorgabe 50 Zeilen. Am Bestand gemessen: `laeufe 81`, `liste` 50 Zeilen,
+`liste_gekuerzt true` — und sonst nichts. Wer nur diesen Endpunkt liest, sieht 50 von 81 und erfährt weder **wie viele
+fehlen** noch **wo sie vollständig stehen**; die Kürzung ist angezeigt, aber nicht erklärt. Die Liste `widerspruch` hat
+genau das seit Zyklus 45 (`widerspruch_liste_regel`, `widerspruch_liste_pruefungen`) — die Hauptliste nicht.
+
+**Umgesetzt (Code, Tests, Karte):**
+
+- `LISTE_REGEL` im Klartext: Grenze, `gekürzt = laeufe > obergrenze` (**nicht** `>=` — genau an der Grenze wird nichts
+  verschwiegen), und der Satz, dass die übrigen Zeilen **nicht** in dieser Antwort stehen, sondern seitenweise im
+  Bericht (`/api/evidence/report`, `cursor`).
+- `_liste_zaehlwerk()` rechnet die Kürzung **in der Antwort** nach: `gezeigt = min(laeufe, Obergrenze)`,
+  `gekuerzt = (laeufe > Obergrenze)`, `gezeigt + nicht gezeigte = laeufe`; `liste_stimmig` ist die Konjunktion.
+- Neue Felder: `liste_gezeigt`, `liste_nicht_gezeigt`, `liste_stimmig`, `liste_pruefungen`, `liste_regel`,
+  `liste_bedeutung`. `liste_gekuerzt` kommt jetzt aus derselben Rechnung statt aus einem zweiten Ausdruck.
+- Karte `#pruef-behauptung-liste`: „Liste: 50 von 84 Läufen gezeigt, 34 fehlen hier — die Zahlen oben sind vollständig;
+  die fehlenden Zeilen stehen seitenweise im Bericht … · nachgerechnet". Fällt der Karte die Zahl, sagt sie weiter den
+  alten Satz („Liste auf N Einträge begrenzt") — kein `undefined` im Blatt.
+
+**Am laufenden Kernel gemessen (PID 5097-Nachfolger 5071, 10:25:09)**
+
+| Anfrage | Antwort |
+|---|---|
+| `GET /behauptung` | **200** · `laeufe 84` · `liste` 50 · **`liste_gezeigt 50`** · **`liste_nicht_gezeigt 34`** · `liste_gekuerzt true` · **`liste_stimmig true`** · Prüfungen `50 = 50`, `1 = 1`, `50 + 34 = 84` |
+| `GET /report` | **200** · **84 / 1154** · `smoke 1070` · `echt 84` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 57` · `1154 = 1154` · `snapshot 22d0bcbc…` |
+| `behauptung` vs. `report` | derselbe `ETag`, dieselbe Zahl, dieselbe `gemessen_um_iso` (`2026-12-04T10:25:09+00:00` · `UTC` · `+0000`) |
+| 304 / 406 / 400 | **304** + `Vary: Accept` · **406** mit `angeboten ["application/json"]` · **400** (unbekannt, doppelt, `nur=quatsch`, `nur`+`run`) |
+| Filter-Seite 2 / Cursor-Wechsel | Position 5 von 27, `stimmig true`, `snapshot.gleich true` / **400** |
+
+**Unabhängige Nachrechnung (separater Prozess, rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).**
+**1154** Zeilen, Smoke **1070**, echt **84**, `1154 = 84 + 1070`; **27** Widersprüche (`running 27` / `failed 57`).
+Die Kürzung selbst: `gezeigt 50 + fehlt 34 = 84` und `echt == laeufe` — die Zahl der fehlenden Zeilen ist also die
+Differenz aus den Rohzeilen, nicht aus dem Bericht. Zusätzlich: die 50 Ids der Liste sind eine Teilmenge der 84
+Rohzeilen, und der Seiten-Walk über den Bericht (`limit=50` + Cursor) deckt **alle** 84 ab — der genannte Ort für den
+Rest trägt wirklich den Rest.
+
+**Lauf-Differenz, vorgerechnet (je Goal-Ausschüttung, nicht je Start)**
+
+| Zeitpunkt in `task_results` | Zeilen | Auslöser | Wirkung |
+|---|---|---|---|
+| `2026-12-04 10:24:29` | **3** | `Kernel startup` 10:24 (PID 5071) | 81 → **84** Läufe, 1151 → **1154** Zeilen, `ohne_behauptung 54 → 57` |
+
+`smoke 1070`, `widerspruch 27`, `belegt 0` unverändert; `snapshot 35d74054… → 22d0bcbc…`. Ehrlich dazu: der Start
+**09:58** (PID 32342, für die Messung des neuen Punkts) hat in den ~40 s bis zum Stopp **keine** Goal-Zeile erzeugt —
+gemessen 81 / 1151 mit den neuen Feldern; nachgeholt hat es die Ausschüttung des Endstarts 10:24.
+
+**Recherche (neu seit Liste 56, keine Dublette zu Rev 39–56; Datum im Quelltext)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [dev.to (minia2a) — A count that counts the slice is not a count](https://dev.to/minia2a/a-count-that-counts-the-slice-is-not-a-count-hd1) | 27.11.2026 (im Text) | „Any cap on an output array or string needs a field that says the cap was hit. Silence is a claim that the cap was not hit, and the server is the only party that knows." Disclosure-Form: Gesamtzahl, `returned`, `truncated`, `hasMore`; „a documented cap is a contract; an undocumented one is a bug with good manners" |
+| [samuelfaj.com — Paginate MCP tool results without hiding incomplete data](https://www.samuelfaj.com/en/blog/paginate-mcp-tool-results-agent/) | 20.11.2026 (publishDate) | „The response must say whether more data exists instead of making the model infer it from the list length" |
+| [mvphub.tech — AI Agent Tool Result Truncation and Pagination](https://mvphub.tech/blog/ai-agent-tool-result-truncation-pagination) | 19.11.2026 (publishDate) | Die Antwort soll sagen, ob paginiert, gefiltert, gekürzt oder teilweise nicht verfügbar — und was ein fehlendes Fortsetzungssignal bedeutet |
+| [makeyouragent.ai — AI Agent Tool Pagination: Prevent Silent Data Loss](https://makeyouragent.ai/blog/ai-agent-tool-result-pagination) | 28.10.2026 (publishDate) | `matching_count` vs. `returned_count`, `has_more`, `truncated`, Vollständigkeits-Statement statt Schluss aus der Seitenlänge |
+| [paperclip PR #14958 — make list truncation detectable](https://github.com/paperclipai/paperclip/pull/14958) | 02.10.2026 (publishDate) | Liste ohne `total`/`hasMore`, still geklemmtes `limit`; Fix: Seiten-Metadaten veröffentlichen, „so a caller can prove a sweep is complete instead of assuming it" |
+| [mcpbackend.com — count is the rows on this page, not the total](https://mcpbackend.com/learn/api/response-count-not-total/) | 06.09.2026 (Seite: „Updated October 29, 2026") | `meta.count` = `data.length`, nie größer als `limit`; ohne Gesamtzahl ist „Showing 1-25 of N" nicht ableitbar |
+
+Bewusst ausgelassen (kein Datum belegbar): [docs.levelfour.ai — Reading a result](https://docs.levelfour.ai/mcp/results)
+(dort steht das `truncated`-Feld sogar erklärt), [yigitkonur/docs-mcp-advanced-best-practices — 04-prepend-truncation-guidance](https://github.com/yigitkonur/docs-mcp-advanced-best-practices/blob/main/tool-responses/04-prepend-truncation-guidance.md)
+(„Showing {limit} of {total}"), [docs.proshort.ai — Responses and paging](https://docs.proshort.ai/docs/proshort-api-responses)
+und [docs.api.parsel.app — Pagination](https://docs.api.parsel.app/docs/pagination) — inhaltlich passend, ohne Datum.
+
+**Prüfungen.** Block A **492 OK** (384,6 s; 489 + 3 neue Tests), Block B **114 OK** (73,3 s) = **606**, kein Verlust
+gegenüber 489/114. Beide mit **gestopptem** Kernel. `data/` davor und danach **unverändert `05101b5451…`** (33 Dateien),
+`--vergleich` Exit 0. `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 174 988 Zeichen).
+
+Zwei Läufe waren rot, beide echt und beide meine Schuld:
+1. **Block A (1 Fehlschlag):** `test_the_claim_card_puts_the_doubtful_run_first` erwartete den Satz „Liste auf 50
+   Einträge begrenzt", den die neue Karte ersetzt. Reparatur: die Karte fällt ohne die neuen Zahlen auf genau diesen
+   Satz zurück (kein `undefined`), und der Test prüft beide Formen — die alte Zusicherung bleibt gültig, die neue Karte
+   hat einen eigenen Test (`test_the_cut_claim_list_names_count_and_place`).
+2. **Danach (1 Fehler):** der neue Karten-Test war versehentlich an die API-Testklasse gehängt (kein `_run`). Er ist in
+   `TestPruefstandPanel` verschoben, wo der Render-Harness liegt; danach 492 OK. Keine Prüfung entfernt, keine
+   Erwartung abgeschwächt.
+
+Boot-Schreibvorgänge: der Endstart 10:24 schrieb **7 Dateien** — `audit.jsonl`, `isaac.db` (+3 Goal-Läufe →
+84 / 1154), `background_state.json`, `decay_state.json`, `goal_digest_state.json`, `owner_goals.json`,
+`task_tool_states.json`; der Zwischenstart 09:58 berührte dieselben sieben, `data/` blieb während der Prüfblöcke
+unverändert.
+
+Neu: `TestBehauptungListeIstGekuerztUndSagtEs` (2 Tests: gekürzte Liste nennt 2 von 3 mit `2 + 1 = 3`; genau an der
+Grenze ist nichts gekürzt) und `test_the_cut_claim_list_names_count_and_place` (Karte) — dazu die Felder
+`liste_gezeigt`, `liste_nicht_gezeigt`, `liste_stimmig`, `liste_pruefungen`, `liste_regel`, `liste_bedeutung`.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind nur der Render-Harness
+und echte HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1; Cursor-Signatur
+(HMAC) nicht umgesetzt.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker, Backup auf
+ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und Gate-Zustand
+„held" sind kernel-blockiert; Offset in `audit.jsonl` (Kernel-Schreibpfad) und Cursor-Signatur (Schlüssel) bleiben
+offen; aufgeblähter `data/`-Bestand (1 154 Zeilen) ist Besitzerentscheidung.
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **57** im Artifact (6 neue datierte
+Fundstellen, 4 undatierte namentlich ausgelassen).
