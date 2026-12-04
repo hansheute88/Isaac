@@ -2996,6 +2996,7 @@ function reportBlock() {
     return `<div class="origin-card warn" id="pruef-report" role="alert" data-zustand="fehler">
         <div class="origin-head"><span class="badge badge-rose">Bericht nicht lesbar</span>
         <span class="origin-satz">${esc(r.fehler)}</span></div>
+        ${Array.isArray(r.unbekannt) && r.unbekannt.length ? `<div class="origin-pfad" id="pruef-report-parameter">Unbekannter Parameter <code>${r.unbekannt.map(esc).join('</code>, <code>')}</code> — dieser Endpunkt liest ${(r.erlaubt || []).map(esc).join(', ')}. Er wird <strong>nicht</strong> still als „kein Filter“ gedeutet: sonst sähe ein Tippfehler wie ein gültiger, aber ungefilterter Aufruf aus.</div>` : ''}
         ${r.grund ? `<div class="origin-pfad" id="pruef-report-grund">Grund <code>${esc(r.grund)}</code>${typeof r.db_zeile === 'boolean' ? ` · Zeile in der Datenbank: ${r.db_zeile ? 'ja' : 'nein'}` : ''}${typeof r.im_bestand === 'boolean' ? ` · im geurteilten Bestand: ${r.im_bestand ? 'ja' : 'nein'}` : ''} — ${esc(grundSatz)}</div>` : ''}
       </div>`;
   }

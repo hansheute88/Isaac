@@ -4130,3 +4130,108 @@ Zahlen im Log den Messzeitpunkt nennen.
 **Commit dieses Zyklus:** `3e94ec4` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **50** im Artifact (8 neue datierte Fundstellen,
 1 verworfene ohne Datum, 1 Dublette zu Liste 36). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 41 · 04.12.2026 · Ein Parameter, den der Endpunkt nicht liest, wird benannt
+
+**Prüfung des Ist-Stands aus Zyklus 40 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `3e94ec4`, `0b44bdc`, `18549b2` im Verlauf, `HEAD = 18549b2` |
+| Remote-Verweis | identisch mit `HEAD` (`18549b2…`) |
+| Kernel | lief (PID 4218), `GET /` und `/healthz` je **200** |
+| `report` / `behauptung` | **60 / 1130**, `smoke 1070`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 33`, letzte Gleichung `1130 = 1130`, `abgleich {geprueft 4, stimmig true}`, `snapshot **e8a22ddd**…` — in **beiden** Endpunkten derselbe Name, derselbe `ETag` |
+| `If-None-Match` | **304** ohne Body auf beiden Endpunkten |
+| Abweichung | **keine.** 60/1130 = die 57/1127 der Abschlussmessung + die drei Goal-Läufe des Endstarts (Boot-Abweichung, wie in Zyklus 40 vorgerechnet: `ohne_behauptung 30 → 33`) |
+
+**Kandidatenprüfung — in dieser Reihenfolge verworfen**
+
+1. **Browser-Optik** — Preview verlangt „Sign-in required"; ohne Browser kein Beleg.
+2. **Provider, R/W/X, Aufbewahrungspolicy, Signatur mit zweitem Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+3. **`belegt 0` / R1** — im echten Bestand nicht erreichbar (implicit-deny); „belegen" hiesse erfinden.
+4. **Die vier alten `running`-Läufe** — unangetastet.
+5. **Trace je Lauf / „held" / `record_*`** — kernel-blockiert.
+6. **OWASP-Export** — Spec nicht belegbar.
+7. **`unknown`-Obergrenze** — 0 Einträge im echten Bestand, nur synthetisch vorführbar.
+8. **Snapshot-/ETag (Zyklus 39) und Grund im Fokus-Fehler (Zyklus 40)** — geschlossen, nicht erneut bearbeitet.
+
+**Gefunden und geschlossen: stumm verworfene Query-Parameter.**
+
+Am laufenden Kernel gemessen: `GET /api/evidence/report?cap=1` antwortete **200** mit **50 Zeilen**. Der Endpunkt liest
+`cap` nicht — der Parameter wurde still verworfen, und ein Tippfehler (`?limt=5`) lieferte dieselbe volle Seite. Ein
+Leser konnte „habe ich eingeschränkt?" nicht von „nein" unterscheiden; `run`+`limit` wurden dagegen seit Zyklus 36 mit
+400 abgewiesen. Diese Ungleichbehandlung ist behoben:
+
+- `UnbekannterParameter(ValueError)` trägt `unbekannt` (die Namen) und `erlaubt` (was der Endpunkt liest).
+- Beide Handler prüfen **vor** dem Lesen: `report` erlaubt `limit, cursor, run`, `behauptung` erlaubt `limit`. Alles
+  andere → **400** mit Satz und Feldern; kein Bericht unter einem abgelehnten Aufruf.
+- Prüfstand-Karte `#pruef-report-parameter`: „Unbekannter Parameter `cap` — dieser Endpunkt liest limit, cursor, run.
+  Er wird **nicht** still als „kein Filter" gedeutet …".
+- Das Dashboard selbst baut nur `cursor` und `run` (`grep` im Quelltext) — die Erlaubnisliste deckt die UI ab.
+
+**Am laufenden Kernel gemessen (PID 5820, `GET /` und `/healthz` je 200)**
+
+| Anfrage | Antwort |
+|---|---|
+| `/report?cap=1` | **400** · `unbekannt: ["cap"]` · `erlaubt: ["limit","cursor","run"]` · „… wird nicht still als „kein Filter" gedeutet" |
+| `/report?limt=5` | **400** · `unbekannt: ["limt"]` — der Tippfehler wird benannt |
+| `/report?limit=1` | **200** · 1 Zeile · `Position 0 von 63` · id `087b5aa2` · `ETag` = Snapshot |
+| `/behauptung?cap=1` | **400** · `unbekannt: ["cap"]` · `erlaubt: ["limit"]` |
+| `/behauptung?limit=1` | **200** · `63` Läufe (Zahlen über den ganzen Bestand) · `liste` 1 · `liste_gekuerzt true` |
+| `report` / `behauptung` unverändert | 200 / 200 · **63 / 1133** · `snapshot dd72ff98…` · derselbe `ETag` · beide **304** |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro, eigenes SQL, kein Berichts-Code)**
+
+| Größe | Eigene Zählung | Bericht |
+|---|---|---|
+| Zeilen in `task_results` | **1133** | 1133 |
+| Smoke: provider-Gruppe (stub/mock/benchmark/fake/dummy) | **987** (949 benchmark + 38 mock) | — |
+| Smoke: `cp_`-Präfix | **0** | — |
+| Smoke: Testbeschreibung (drei wörtliche Werte der Regel) | **83** | 83 |
+| Smoke gesamt | **1070** | 1070 |
+| echte Läufe | **63** | 63 |
+
+Die drei Gruppen sind aus den Rohzeilen nachgezählt (Regel wörtlich aus `bestand.smoke_regel` entnommen, Zählung im
+eigenen SQL). Die Zeile `087b5aa2` existiert in der DB (`2026-12-01 16:30:28`, provider `none`) — die Seite ist damit
+eine Seite desselben Bestands, keine erfundene Zeile.
+
+**Recherche (neu seit Liste Rev 50, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| Ed-Fi-Alliance-OSS, *ADR: Ignore unconsumed query parameters and report them* — https://github.com/Ed-Fi-Alliance-OSS/Data-Management-Service/blob/main/reference/adr-unknown-query-parameters-DMS-1589.md | 06.10.2026 („accepted") | Ignorieren ist erlaubt — aber die Namen müssen zurückgemeldet werden (`X-EdFi-Warning`); ein kaputter Wert bleibt 400 |
+| Guidewire docs, *Handling a call with unknown elements* — https://docs.guidewire.com/cloud/is/202607/cloudapibf/cloudAPI/Basic-REST-operations/request-headers/c_handling-a-call-with-unknown-elements.html | 14.10.2026 („Published") | Vorgabe ist **reject**; `ignore`/`log` sind ausdrückliche Overrides |
+| simonw/datasette #2994 — https://github.com/simonw/datasette/issues/2994 | 10.10.2026 | Ein Tippfehler im Parameter kostet 500 statt einer brauchbaren 400 |
+| mrauhala/meteocore #954 — https://github.com/mrauhala/meteocore/issues/954 | 01.10.2026 | „A misspelt parameter … returns 200 with the default rendering, which a client cannot tell apart from success" |
+| Pluggy docs, *Error Codes* — https://docs.pluggy.ai/en/reference/error-codes | im Text: „Unknown query parameters are rejected **from 2026-11-23**" | Vorher still ignoriert, jetzt `400 INVALID_PARAMETERS` mit dem Namen |
+| dev.to/imapphelp, *Tool calls that looked correct and still failed* — https://dev.to/imapphelp/tool-calls-that-looked-correct-and-still-failed-schema-drift-i-should-have-caught-in-review-4ccn | 04.12.2026 | Server ignorierte das unbekannte Feld und lieferte ein ungefiltertes Ergebnis — „Empty-200 is a failure mode" |
+| dev.to/jeff_pdc, *Validate HTTP requests and responses against OpenAPI* — https://dev.to/jeff_pdc/validate-http-requests-and-responses-against-openapi-at-runtime-middleware-proxies-and-fail-open-3h47 | 08.10.2026 | Fail-closed für maschinenlesbare Verträge; „silently dropping a field a client thought was saved is its own bug" |
+| makeplane/plane #10220 — https://github.com/makeplane/plane/issues/10220 | 07.11.2026 | `?unknown=1` liefert dieselbe Liste; gewünscht ist 400 mit Erlaubnisliste |
+| feedback-loop-ai/swarmail #197 — https://github.com/feedback-loop-ai/swarmail/issues/197 | 20.10.2026 | „one client's typo must never be every parallel session's data loss" — unbekannte Schlüssel je Route benennen |
+
+Bewusst ausgelassen (kein Datum im Quelltext): repull.dev, *unknown_params* (Fehlercode-Seite ohne Veröffentlichungsdatum).
+
+**Prüfungen.** Block A **476 OK** (336,1 s; 474 + 2 neue Tests), Block B **114 OK** (72,1 s) = **590**, kein Verlust
+(474/114 → 476/114). Beide mit **gestopptem** Kernel; `data/` danach **unverändert `9419f401…`** (33 Dateien).
+Der Endstart (PID 7985) schrieb **3 Dateien**: `audit.jsonl`, `background_state.json`, `decay_state.json` — kein
+`isaac.db`, also keine neuen Läufe in diesem Moment (63/1133 bleibt). `sanity_check.py` → `Ergebnis: OK`;
+`node --check` → OK (1 Scriptblock, 216 575 Zeichen). Baum (`30aa52ff…`, 822 Dateien) unverändert bis auf
+`dashboard.html`, `monitor_server.py`, `tests_dashboard_render.py` (`monitor_evidence.py` blieb in diesem Takt unberührt).
+
+Neu: `test_a_parameter_this_endpoint_does_not_read_is_refused_by_name` (beide Endpunkte über echtes HTTP: 400 mit
+Namen und Erlaubnisliste, gültige Parameter weiter 200) und `test_the_error_card_names_an_unknown_parameter` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_server.py` (Prüfung + Ausnahme), `dashboard.html` (Karte),
+`tests_dashboard_render.py`; Kernel, Executor, Memory, Governance nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — geprüft sind Node-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1. Die vier alten `running`-Läufe
+(`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_server.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **51** im Artifact.

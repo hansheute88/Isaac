@@ -101,6 +101,34 @@ def _request_json(request):
 # Die zwei Handler stehen auf Modulebene statt als Closure im App-Builder: so
 # laufen sie im Betrieb **und** in einem Test über echtes HTTP, ohne dass ein
 # zweiter Prüfpfad entsteht. Rein lesend, kein Schreiben.
+class UnbekannterParameter(ValueError):
+    """Ein Query-Parameter, den dieser Endpunkt nicht liest (Zyklus 41).
+
+    `?cap=1` sah bis Zyklus 40 wie ein gültiger Aufruf aus: **200** mit 50
+    Zeilen. `cap` liest der Endpunkt nicht — der Parameter wurde still
+    verworfen, und ein Tippfehler (`?limt=5`) lieferte dieselbe volle Seite.
+    Ein Leser konnte „habe ich gefiltert?" nicht von „nein" unterscheiden.
+    """
+
+    def __init__(self, unbekannt: list[str], erlaubt: tuple[str, ...]):
+        super().__init__(
+            "unbekannte Parameter: " + ", ".join(unbekannt)
+            + f" — dieser Endpunkt liest {', '.join(erlaubt)}; "
+            + "ein Parameter, den er nicht liest, wird nicht still als „kein Filter“ gedeutet")
+        self.unbekannt = unbekannt
+        self.erlaubt = list(erlaubt)
+
+    def details(self) -> dict:
+        return {"unbekannt": self.unbekannt, "erlaubt": self.erlaubt}
+
+
+def _parameter_pruefen(request, erlaubt: tuple[str, ...]) -> None:
+    """Lehnt Query-Parameter ab, die dieser Endpunkt nicht liest (400 statt still)."""
+    unbekannt = sorted(str(k) for k in request.query if k not in erlaubt)
+    if unbekannt:
+        raise UnbekannterParameter(unbekannt, erlaubt)
+
+
 def _limit_aus_query(request) -> int | None:
     """`limit` lesen — leer heißt Vorgabe, ungültig ist ein Fehler (kein Raten)."""
     roh = str(request.query.get("limit") or "").strip()
@@ -116,7 +144,10 @@ async def evidence_behauptung_handler(request):
     """Was ein Abschluss wert ist — je Lauf gegen seine Gate-Entscheidungen."""
     from aiohttp import web
     try:
+        _parameter_pruefen(request, ("limit",))
         limit = _limit_aus_query(request)
+    except UnbekannterParameter as e:
+        return web.json_response({"ok": False, "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     try:
@@ -198,7 +229,11 @@ async def evidence_report_handler(request):
     """Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Liste."""
     from aiohttp import web
     try:
+        _parameter_pruefen(request, ("limit", "cursor", "run"))
         limit = _limit_aus_query(request)
+    except UnbekannterParameter as e:
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": str(e), **e.details()}, status=400)
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     cursor = _cursor_aus_query(request)

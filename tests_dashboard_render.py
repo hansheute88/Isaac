@@ -2656,6 +2656,23 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("weder als Lauf noch als Smoke-Zeile", view2)
         self.assertNotIn("undefined", view + view2)
 
+    def test_the_error_card_names_an_unknown_parameter(self):
+        """Zyklus 41: der Prüfstand nennt den Parameter und die erlaubten."""
+        report = {
+            "schema": "isaac-evidence-report/1", "ok": False,
+            "fehler": "unbekannte Parameter: cap — dieser Endpunkt liest limit, "
+                      "cursor, run; ein Parameter, den er nicht liest, wird nicht "
+                      "still als „kein Filter“ gedeutet",
+            "unbekannt": ["cap"], "erlaubt": ["limit", "cursor", "run"],
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-parameter", view)
+        self.assertIn("Unbekannter Parameter <code>cap</code>", view)
+        self.assertIn("liest limit, cursor, run", view)
+        self.assertIn("nicht</strong> still", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -4127,19 +4144,27 @@ class TestFokusGrund(unittest.TestCase):
         import monitor_server as ms
         app = web.Application()
         app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+        app.router.add_get("/api/evidence/behauptung", ms.evidence_behauptung_handler)
         runner = web.AppRunner(app)
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
         base = f"http://127.0.0.1:{port}/api/evidence/report"
+        bh = f"http://127.0.0.1:{port}/api/evidence/behauptung"
         aus: dict = {}
         try:
             async with ClientSession() as session:
                 for name, query in (("smoke", "?run=lauf-smoke"),
                                     ("unbekannt", "?run=gibtsnicht"),
-                                    ("echt", "?run=lauf-echt")):
+                                    ("echt", "?run=lauf-echt"),
+                                    # Zyklus 41: was der Endpunkt nicht liest.
+                                    ("p_cap", "?cap=1"), ("p_limt", "?limt=5"),
+                                    ("p_limit", "?limit=1")):
                     async with session.get(base + query) as res:
+                        aus[name] = (res.status, res.headers.get("ETag"), await res.json())
+                for name, query in (("b_cap", "?cap=1"), ("b_limit", "?limit=1")):
+                    async with session.get(bh + query) as res:
                         aus[name] = (res.status, res.headers.get("ETag"), await res.json())
         finally:
             await runner.cleanup()
@@ -4174,6 +4199,44 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(body["fokus"]["id"], "lauf-echt")
         self.assertTrue(body["fokus"]["im_bestand"])
         self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+
+    def test_a_parameter_this_endpoint_does_not_read_is_refused_by_name(self):
+        """Zyklus 41: `?cap=1` war 200 mit 50 Zeilen — still verworfen.
+
+        Ein Tippfehler sah aus wie ein gültiger, ungefilterter Aufruf. Jetzt
+        nennt der 400 die unbekannten Namen und die, die der Endpunkt liest.
+        """
+        import asyncio
+        self._bestand()
+        aus = asyncio.run(self._probe())
+
+        status, _, body = aus["p_cap"]
+        self.assertEqual(status, 400, "`cap` liest der Endpunkt nicht — kein 200")
+        self.assertEqual(body["unbekannt"], ["cap"])
+        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run"])
+        self.assertIn("unbekannte Parameter: cap", body["fehler"])
+        self.assertIn("nicht still", body["fehler"])
+        self.assertNotIn("zeilen", body, "kein Bericht unter einem abgelehnten Aufruf")
+
+        status, _, body = aus["p_limt"]
+        self.assertEqual(status, 400)
+        self.assertEqual(body["unbekannt"], ["limt"], "der Tippfehler wird benannt")
+
+        status, tag, body = aus["p_limit"]
+        self.assertEqual(status, 200, "ein gelesener Parameter bleibt gültig")
+        self.assertEqual(len(body["zeilen"]), 1)
+        self.assertFalse(body["liste_gekuerzt"], "ein Lauf, eine Zeile — nichts gekürzt")
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+
+        status, _, body = aus["b_cap"]
+        self.assertEqual(status, 400, "auch die Behauptung lehnt Ungelesenes ab")
+        self.assertEqual(body["unbekannt"], ["cap"])
+        self.assertEqual(body["erlaubt"], ["limit"])
+
+        status, _, body = aus["b_limit"]
+        self.assertEqual(status, 200)
+        self.assertEqual(body["laeufe"], 1)
+        self.assertIn("snapshot", body)
 
     def test_the_claim_of_the_error_is_recountable_from_the_rows(self):
         """Unabhängig von der Antwort: Smoke-Grund und Fehlen aus den Rohdaten."""
