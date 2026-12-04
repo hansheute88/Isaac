@@ -5048,6 +5048,6 @@ ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleibe
 „held" sind kernel-blockiert; Offset in `audit.jsonl` (Kernel-Schreibpfad) und Cursor-Signatur (Schlüssel) bleiben
 offen; aufgeblähter `data/`-Bestand (1 154 Zeilen) ist Besitzerentscheidung.
 
-**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+**Commit dieses Zyklus:** `5ae75ac` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **57** im Artifact (6 neue datierte
-Fundstellen, 4 undatierte namentlich ausgelassen).
+Fundstellen, 4 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
