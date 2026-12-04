@@ -110,6 +110,39 @@ class EvalProvenanceTests(unittest.TestCase):
         self.assertNotEqual(baseline["result_hash"], changed["result_hash"])
         self.assertNotEqual(baseline["manifest_hash"], changed["manifest_hash"])
 
+    def test_result_hash_ignores_runtime_values(self):
+        """Derselbe Lauf mit anderer Laufzeit muss denselben result_hash ergeben."""
+        from evals.eval_provenance import build_provenance, stable_result
+
+        slow = {
+            "ok": True,
+            "timestamp": 1.0,
+            "metrics": {"cost_latency": {"total_runtime_seconds": 1.5}},
+            "cases": [{
+                "task_id": "a",
+                "detail": {"duration": 0.7, "commit_hash": "a4de4547a44911b9"},
+            }],
+        }
+        fast = {
+            "ok": True,
+            "timestamp": 2.0,
+            "metrics": {"cost_latency": {"total_runtime_seconds": 0.2}},
+            "cases": [{
+                "task_id": "a",
+                "detail": {"duration": 0.1, "commit_hash": "e578347ed7435091"},
+            }],
+        }
+
+        slow_hash = build_provenance(stable_result(slow), deterministic=False)["result_hash"]
+        fast_hash = build_provenance(stable_result(fast), deterministic=False)["result_hash"]
+        self.assertEqual(slow_hash, fast_hash)
+
+        # Ohne Normalisierung hängt der Hash an den Laufzeiten — der Grund für stable_result.
+        self.assertNotEqual(
+            build_provenance(slow, deterministic=False)["result_hash"],
+            build_provenance(fast, deterministic=False)["result_hash"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

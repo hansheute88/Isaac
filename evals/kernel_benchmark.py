@@ -23,7 +23,7 @@ from memory import get_memory
 import relay
 import executor as executor_mod
 import isaac_core as isaac_core_mod
-from evals.eval_provenance import build_provenance
+from evals.eval_provenance import build_provenance, stable_result
 from evals.kernel_metrics import KernelMetricsEvaluator
 
 
@@ -266,10 +266,10 @@ async def run_async() -> dict[str, Any]:
         "cases": case_results,
     }
     # G1: der Snapshot nennt Revision, Harness-/Suite-Hash und Ergebnis-Hash.
-    # Der Zeitstempel bleibt außen vor, damit gleiche Ergebnisse denselben Hash ergeben.
-    snapshot_data["provenance"] = build_provenance(
-        {key: value for key, value in snapshot_data.items() if key != "timestamp"}
-    )
+    # Laufzeitwerte (timestamp, duration, total_runtime_seconds) bleiben im
+    # Messartefakt, gehen aber nicht in den Hash ein: derselbe Lauf erzeugt so
+    # denselben result_hash.
+    snapshot_data["provenance"] = build_provenance(stable_result(snapshot_data))
 
     # Das Ziel ist umsetzbar: die eingecheckte Datei ist ein Messartefakt und darf
     # von einem Testlauf nicht verändert werden. `ISAAC_BENCHMARK_SNAPSHOT` setzt
