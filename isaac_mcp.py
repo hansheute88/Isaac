@@ -28,6 +28,7 @@ from typing import Any, Mapping
 from audit import AuditLog
 from config import Level
 from mcp_registry import MCPRegistry, get_mcp_registry
+from privilege import get_gate
 from result_contract import ensure_result_contract
 from isaac_runtime_audit import (
     audited_surface,
@@ -42,6 +43,7 @@ DEFAULT_MAX_BODY_BYTES = 256 * 1024
 DEFAULT_MAX_ARGUMENT_BYTES = 64 * 1024
 DEFAULT_RATE_LIMIT = 60
 DEFAULT_RATE_WINDOW_SECONDS = 60.0
+PAUSED_REASON = "isaac_paused"
 
 
 @dataclass(frozen=True)
@@ -141,11 +143,18 @@ class IsaacMCPService:
         return max(1, int(os.getenv("ISAAC_MCP_RATE_LIMIT", DEFAULT_RATE_LIMIT)))
 
     @staticmethod
-    def _is_loopback(remote_addr: str | None) -> bool:
+    def is_loopback(remote_addr: str | None) -> bool:
         try:
             return ipaddress.ip_address((remote_addr or "").strip()).is_loopback
         except ValueError:
             return False
+
+    _is_loopback = is_loopback
+
+    @staticmethod
+    def isaac_paused() -> bool:
+        """Read the existing privilege pause gate; MCP must not bypass it."""
+        return bool(get_gate().is_paused)
 
     def authenticate_http(
         self,
@@ -155,20 +164,27 @@ class IsaacMCPService:
         """Authenticate an HTTP MCP caller.
 
         A configured API key is mandatory for non-loopback callers. With no
-        configured key, only loopback callers are accepted.
+        configured key, only loopback callers are accepted. While Isaac is
+        paused, remote bearers are rejected; an explicit loopback bearer is
+        the only HTTP owner path that remains available.
         """
 
         headers = headers or {}
+        loopback = self.is_loopback(remote_addr)
         configured = self.api_key()
         if not configured:
-            if self._is_loopback(remote_addr):
-                return True, "loopback"
-            return False, "ISAAC_MCP_API_KEY is not configured"
+            if not loopback:
+                return False, "ISAAC_MCP_API_KEY is not configured"
+            if self.isaac_paused():
+                return False, PAUSED_REASON
+            return True, "loopback"
 
         auth = str(headers.get("Authorization") or "").strip()
         prefix = "Bearer "
         supplied = auth[len(prefix):].strip() if auth.startswith(prefix) else ""
         if supplied and hmac.compare_digest(supplied, configured):
+            if not loopback and self.isaac_paused():
+                return False, PAUSED_REASON
             return True, "bearer"
         return False, "invalid MCP credentials"
 
@@ -180,8 +196,12 @@ class IsaacMCPService:
         tool_name: str,
         arguments: Mapping[str, Any] | None,
         trusted_internal: bool = False,
+        owner_path: bool = False,
     ) -> tuple[bool, str]:
         """Apply exposure policy before Isaac's own registry gates."""
+
+        if not trusted_internal and not owner_path and self.isaac_paused():
+            return False, PAUSED_REASON
 
         allowed = self.allowed_tools()
         if allowed is not None and tool_name not in allowed:
@@ -224,6 +244,7 @@ class IsaacMCPService:
         caller: str = "mcp",
         caller_level: int = Level.TASK,
         trusted_internal: bool = False,
+        owner_path: bool = False,
     ) -> dict[str, Any]:
         args = dict(arguments or {})
         parent_action_id = current_action_id()
@@ -246,6 +267,7 @@ class IsaacMCPService:
             tool_name=tool_name,
             arguments=args,
             trusted_internal=trusted_internal,
+            owner_path=owner_path,
         )
         record_tool_authorization_decision(
             action_id, ok, "mcp_tools", tool_name, "" if ok else reason,
@@ -279,12 +301,14 @@ class IsaacMCPService:
                     caller=caller,
                     caller_level=caller_level,
                     allow_owner_override=trusted_internal,
+                    pause_exempt=owner_path or trusted_internal,
                 )
         except TypeError:
             # Backward-compatible fallback for third-party/custom registries
             # implementing the old two-argument invoke_tool contract.
             with bind_action_id(action_id):
                 result = self.registry.invoke_tool(tool_name, args)
+
         except Exception as exc:
             AuditLog.error("MCP", "tool_invoke_failed", type(exc).__name__)
             record_tool_execution_result(

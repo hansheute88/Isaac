@@ -129,6 +129,7 @@ class MCPRegistry:
         caller: str = "MCP",
         caller_level: int = Level.ISAAC,
         allow_owner_override: bool = True,
+        pause_exempt: bool = False,
     ) -> Dict[str, Any]:
         tool = self._tools.get(name)
         if not tool:
@@ -140,7 +141,12 @@ class MCPRegistry:
             caller_level=caller_level,
             allow_owner_override=allow_owner_override,
         )
-        denied = _authorize_mcp_tool(name, caller=caller, caller_level=caller_level)
+        denied = _authorize_mcp_tool(
+            name,
+            caller=caller,
+            caller_level=caller_level,
+            pause_exempt=pause_exempt,
+        )
         if denied:
             return denied
         if name in MCP_CONSTITUTION_GATED_TOOLS:
@@ -158,11 +164,11 @@ class MCPRegistry:
         except Exception as e:
             return ensure_result_contract({"ok": False, "error": str(e), "metadata": {"tool": name}}, source=f"mcp_registry:{name}")
 
-    def read_resource(self, uri: str, **kwargs) -> Dict[str, Any]:
+    def read_resource(self, uri: str, *, pause_exempt: bool = False, **kwargs) -> Dict[str, Any]:
         res = self._resources.get(uri)
         if not res:
             return {"ok": False, "error": f"Unknown MCP resource: {uri}"}
-        denied = _authorize_mcp_resource(uri)
+        denied = _authorize_mcp_resource(uri, pause_exempt=pause_exempt)
         if denied:
             return denied
         handler = res.get("_handler")
@@ -197,6 +203,7 @@ def _authorize_mcp_tool(
     *,
     caller: str = "MCP",
     caller_level: int = Level.ISAAC,
+    pause_exempt: bool = False,
 ) -> Optional[Dict[str, Any]]:
     from privilege import get_gate, PrivCtx
 
@@ -206,7 +213,7 @@ def _authorize_mcp_tool(
         level=int(caller_level),
         r_trace=f"MCP tool invoke: {name}",
     )
-    ok, reason = get_gate().authorize(action, ctx)
+    ok, reason = get_gate().authorize(action, ctx, pause_exempt=pause_exempt)
     if ok:
         return None
     return ensure_result_contract(
@@ -219,11 +226,19 @@ def _authorize_mcp_tool(
     )
 
 
-def _authorize_mcp_resource(uri: str) -> Optional[Dict[str, Any]]:
+def _authorize_mcp_resource(
+    uri: str,
+    *,
+    pause_exempt: bool = False,
+) -> Optional[Dict[str, Any]]:
     from privilege import get_gate, isaac_ctx
 
     action = MCP_RESOURCE_PRIVILEGES.get(uri, "read_memory")
-    ok, reason = get_gate().authorize(action, isaac_ctx("MCP", f"MCP resource read: {uri}"))
+    ok, reason = get_gate().authorize(
+        action,
+        isaac_ctx("MCP", f"MCP resource read: {uri}"),
+        pause_exempt=pause_exempt,
+    )
     if ok:
         return None
     return {"ok": False, "uri": uri, "error": reason, "required_privilege": action}

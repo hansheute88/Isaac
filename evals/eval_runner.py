@@ -5,6 +5,7 @@ from __future__ import annotations
 #   ISAAC_DATA_DIR=$(mktemp -d) python -m evals.eval_runner
 
 import json
+from evals.eval_provenance import build_provenance
 from evals.governance_eval import run as governance_run
 from evals.identity_eval import run as identity_run
 from evals.learning_eval import run as learning_run
@@ -38,6 +39,12 @@ def run_all() -> dict:
         "passed": sum(s["passed"] for s in suites),
         "total": sum(s["total"] for s in suites),
     }
+
+
+def run_all_with_provenance() -> dict:
+    """Führt alle Suiten aus und bindet das Ergebnis an ein G1-Provenienzmanifest."""
+    result = run_all()
+    return {"result": result, "provenance": build_provenance(result)}
 
 
 def run_suite(name: str) -> dict:

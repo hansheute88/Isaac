@@ -4330,6 +4330,48 @@ class TestPhase4Connect(unittest.TestCase):
                 keys.index(f"goal_progress.{gid}.20260101000000"),
             )
 
+    def test_bm25_breaks_ties_only_inside_goal_class(self):
+        """C3a: bm25 ordnet Relevanz innerhalb der Goal-Klasse; Goal-Klasse bleibt zuerst."""
+        import uuid
+        from memory import get_memory
+
+        mem = get_memory()
+        suffix = uuid.uuid4().hex[:10]
+        term = f"quokka{suffix}"
+        generic_key = f"c3a_generic_{suffix}"
+        rare_key = f"c3a_rare_{suffix}"
+        mem.set_fact(generic_key, term, source="inferred", confidence=0.95)
+        mem.set_fact(
+            rare_key,
+            f"{term} {term} {term}",
+            source="inferred",
+            confidence=0.3,
+        )
+
+        hits = mem.search_facts(term, limit=5)
+        keys = [hit.get("key") for hit in hits]
+        self.assertIn(rare_key, keys)
+        self.assertIn(generic_key, keys)
+        self.assertLess(keys.index(rare_key), keys.index(generic_key))
+
+        # Goal-Klasse bleibt autoritativ: goal_latest vor einem besser
+        # gerankten Nicht-Goal-Fakt.
+        gid = f"c3a_goal_{suffix}"
+        latest_key = f"goal_latest.{gid}"
+        strong_key = f"c3a_strong_{suffix}"
+        mem.set_fact(latest_key, term, source=f"goal:{gid}", confidence=0.4)
+        mem.set_fact(
+            strong_key,
+            f"{term} {term} {term}",
+            source="inferred",
+            confidence=0.9,
+        )
+        goal_hits = mem.search_facts(term, limit=10)
+        goal_keys = [hit.get("key") for hit in goal_hits]
+        self.assertIn(latest_key, goal_keys)
+        self.assertIn(strong_key, goal_keys)
+        self.assertLess(goal_keys.index(latest_key), goal_keys.index(strong_key))
+
     def test_goal_digest_emits_once_per_fingerprint(self):
         """Slice 4: digest emits on change, skips identical fingerprint."""
         import tempfile
