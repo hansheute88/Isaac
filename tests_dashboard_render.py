@@ -2752,6 +2752,26 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("Offset +0200", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_names_the_filter_and_its_scope(self):
+        """Zyklus 45: die Karte sagt, dass nur die Liste gefiltert ist."""
+        report = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "generiert_um": "2026-12-04 09:12:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+            "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None},
+            "filter": {"nur": "widerspruch", "erlaubt": ["widerspruch"], "anzahl": 2,
+                       "von": 3, "regel": "`nur` filtert ausschließlich die Liste der Zeilen",
+                       "bedeutung": "Zahlen gelten für den ganzen Bestand"},
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None,
+                          "abdeckung": None, "report": report})
+        self.assertIn("pruef-report-filter", view)
+        self.assertIn("nur=widerspruch", view)
+        self.assertIn("2 von 3", view)
+        self.assertIn("gelten für den ganzen Bestand", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -4335,7 +4355,7 @@ class TestFokusGrund(unittest.TestCase):
         status, _, body = aus["p_cap"]
         self.assertEqual(status, 400, "`cap` liest der Endpunkt nicht — kein 200")
         self.assertEqual(body["unbekannt"], ["cap"])
-        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run"])
+        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run", "nur"])
         self.assertIn("unbekannte Parameter: cap", body["fehler"])
         self.assertIn("nicht still", body["fehler"])
         self.assertNotIn("zeilen", body, "kein Bericht unter einem abgelehnten Aufruf")
@@ -4407,7 +4427,7 @@ class TestFokusGrund(unittest.TestCase):
         status, _, body = aus["p_doppelt_limit"]
         self.assertEqual(status, 400, "zwei Grenzen sind keine Grenze")
         self.assertEqual(body["doppelt"], ["limit"])
-        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run"])
+        self.assertEqual(body["erlaubt"], ["limit", "cursor", "run", "nur"])
         self.assertIn("Parameter mehrfach angegeben: limit", body["fehler"])
         self.assertIn("nicht die Reihenfolge", body["fehler"])
         self.assertNotIn("zeilen", body)
@@ -4454,3 +4474,125 @@ class TestFokusGrund(unittest.TestCase):
         self.assertEqual(bericht["fokus"]["id"], "lauf-echt")
         self.assertEqual(bericht["bestand"]["smoke"], 1)
         self.assertEqual(bericht["bestand"]["laeufe"], 1)
+
+
+class TestBerichtFilter(unittest.TestCase):
+    """Zyklus 45: `nur=widerspruch` filtert die **Liste**, nicht den Bestand.
+
+    Der Bericht nennt 27 Widersprüche, zeigt aber nur 20 und verweist für die
+    übrigen auf die Seiten. Der Filter macht sie erreichbar — und er darf die
+    Zahlen nicht mitverändern: sie gelten weiter für den ganzen Bestand.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="filter45_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        self._bestand()
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _bestand(self):
+        """Drei echte Läufe: zwei mit Audit-Status, **zwei ohne** — die sind Widersprüche."""
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("lauf-gut", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("lauf-offen-a", "2026-12-01T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("lauf-offen-b", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "lauf-gut", "status": "done",
+             "ts": "2026-12-01T10:00:00"},
+            {"typ": "capability", "task_id": "lauf-gut", "allowed": True,
+             "resource": "tool:x", "policy_source": "declared", "reason": "test",
+             "ts": "2026-12-01T10:00:01"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    async def _probe(self) -> dict:
+        from aiohttp import ClientSession, web
+        import monitor_server as ms
+        app = web.Application()
+        app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        base = f"http://127.0.0.1:{port}/api/evidence/report"
+        aus: dict = {}
+        try:
+            async with ClientSession() as session:
+                for name, query in (("voll", ""), ("gefiltert", "?nur=widerspruch"),
+                                    ("seite1", "?nur=widerspruch&limit=1"),
+                                    ("quatsch", "?nur=quatsch"), ("leer", "?nur="),
+                                    ("mit_run", "?nur=widerspruch&run=lauf-gut")):
+                    async with session.get(base + query) as res:
+                        aus[name] = (res.status, await res.json())
+                token = (aus["seite1"][1].get("seite") or {}).get("naechster_cursor")
+                if token:
+                    async with session.get(base + f"?nur=widerspruch&limit=1&cursor={token}") as res:
+                        aus["seite2"] = (res.status, await res.json())
+        finally:
+            await runner.cleanup()
+        return aus
+
+    def test_the_filter_shows_only_contradictions_and_keeps_the_numbers(self):
+        import asyncio
+        aus = asyncio.run(self._probe())
+        voll = aus["voll"][1]
+        status, gefiltert = aus["gefiltert"]
+        self.assertEqual(status, 200)
+        self.assertEqual(voll["widerspruch_anzahl"], 2, "zwei Läufe ohne gespeicherten Status")
+        self.assertEqual(gefiltert["filter"]["nur"], "widerspruch")
+        self.assertEqual(gefiltert["filter"]["anzahl"], 2)
+        self.assertEqual(gefiltert["filter"]["von"], 3)
+        self.assertEqual([z["id"] for z in gefiltert["zeilen"]],
+                         [z["id"] for z in gefiltert["zeilen"] if z["widerspruch"]],
+                         "jede gezeigte Zeile ist ein Widerspruch")
+        self.assertEqual(gefiltert["seite"]["von"], 2, "die Seite zählt die gefilterte Liste")
+        self.assertEqual(gefiltert["bestand"]["laeufe"], 3, "der Bestand bleibt der ganze")
+        self.assertEqual(gefiltert["gleichungen"][-1]["formel"], "3 = 3",
+                         "die Gleichungen rechnen weiter über den ganzen Bestand")
+        self.assertEqual(gefiltert["snapshot"]["id"], voll["snapshot"]["id"],
+                         "ein Filter ändert den Bestand nicht")
+        self.assertIn("ganzen Bestand", gefiltert["filter"]["bedeutung"])
+
+    def test_the_filter_pages_with_the_same_cursor(self):
+        import asyncio
+        aus = asyncio.run(self._probe())
+        erste = aus["seite1"][1]
+        self.assertEqual(erste["bestand"]["laeufe"], 3)
+        self.assertEqual(len(erste["zeilen"]), 1)
+        self.assertTrue(erste["seite"]["hat_mehr"], "zwei Treffer, eine Zeile gezeigt")
+        zweite = aus["seite2"][1]
+        self.assertEqual(len(zweite["zeilen"]), 1)
+        self.assertNotEqual(zweite["zeilen"][0]["id"], erste["zeilen"][0]["id"])
+        self.assertFalse(zweite["seite"]["hat_mehr"])
+        self.assertTrue(erste["seite"]["stimmig"] and zweite["seite"]["stimmig"])
+
+    def test_an_unknown_filter_is_refused_with_the_allowed_list(self):
+        import asyncio
+        aus = asyncio.run(self._probe())
+        status, body = aus["quatsch"]
+        self.assertEqual(status, 400)
+        self.assertIn("unbekannter Filter: quatsch", body["fehler"])
+        self.assertIn("erlaubt: widerspruch", body["fehler"])
+        self.assertIn("nicht still", body["fehler"])
+        self.assertEqual(aus["leer"][0], 400)
+        self.assertIn("nur ist leer", aus["leer"][1]["fehler"])
+        self.assertEqual(aus["mit_run"][0], 400)
+        self.assertIn("run und nur schließen sich aus", aus["mit_run"][1]["fehler"])

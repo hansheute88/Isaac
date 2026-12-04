@@ -264,6 +264,18 @@ def _cursor_aus_query(request) -> str | None:
     return str(request.query.get("cursor") or "").strip()
 
 
+def _nur_aus_query(request) -> str | None:
+    """`nur` lesen — jede vorhandene Angabe geht unverändert weiter (auch leer).
+
+    Geprüft wird in `report()`: leer, unbekannter Wert und die Kombination mit
+    `run` sind Fehler (400). Ein Filter, den der Bericht nicht kennt, wird nicht
+    still als „kein Filter“ gedeutet.
+    """
+    if "nur" not in request.query:
+        return None
+    return str(request.query.get("nur") or "").strip()
+
+
 def _run_aus_query(request) -> str | None:
     """`run` lesen — jede vorhandene Angabe geht unverändert weiter (auch leer).
 
@@ -313,7 +325,7 @@ async def evidence_report_handler(request):
     """Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Liste."""
     from aiohttp import web
     try:
-        _parameter_pruefen(request, ("limit", "cursor", "run"))
+        _parameter_pruefen(request, ("limit", "cursor", "run", "nur"))
         _accept_pruefen(request)
         limit = _limit_aus_query(request)
     except NichtAkzeptabel as e:
@@ -327,10 +339,16 @@ async def evidence_report_handler(request):
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     cursor = _cursor_aus_query(request)
     run = _run_aus_query(request)
+    nur = _nur_aus_query(request)
     if run is not None and limit is not None:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": "run und limit schließen sich aus — "
                                             "ein Lauf oder ein Seitenfenster"},
+                                 status=400)
+    if run is not None and nur is not None:
+        return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
+                                  "fehler": "run und nur schließen sich aus — "
+                                            "ein Filter oder ein Lauf"},
                                  status=400)
     try:
         kwargs: dict = {}
@@ -340,6 +358,8 @@ async def evidence_report_handler(request):
             kwargs["after"] = cursor
         if run is not None:
             kwargs["run"] = run
+        if nur is not None:
+            kwargs["nur"] = nur
         daten = report(**kwargs)
         snap = str((daten.get("snapshot") or {}).get("id") or "")
         # Zyklus 43: die Antwort hängt jetzt auch von `Accept` ab — Caches müssen das wissen.

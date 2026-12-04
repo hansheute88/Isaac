@@ -1445,6 +1445,20 @@ CURSOR_REGEL = (
     "als Anfang gedeutet; die Zahlen des Berichts werden auf jeder Seite neu "
     "über den ganzen Bestand gerechnet")
 
+# ── Ein Filter auf der Liste (Zyklus 45) ──────────────────────────────────
+# Der Bericht nennt 27 Widersprüche, zeigt aber nur 20 (`widerspruch_gekuerzt`) und
+# verweist für die übrigen auf die Seiten. `nur=widerspruch` macht sie erreichbar:
+# gefiltert wird **die Liste**, nicht der Bestand — Zahlen, Gleichungen und
+# Snapshot-Id bleiben die des ganzen Bestands, und `filter` sagt das im Klartext.
+# Ein unbekannter Filterwert ist ein Fehler mit der Liste des Erlaubten (kein
+# stilles „dann eben alles“), `nur` mit `run` ebenfalls.
+NUR_ERLAUBT = ("widerspruch",)
+FILTER_REGEL = (
+    "`nur` filtert ausschließlich die Liste der Zeilen (`zeilen`, `seite`, "
+    "`naechster_cursor`); alle Zahlen, die Gleichungen und die Snapshot-Id gelten "
+    "weiter für den ganzen Bestand — der Filter ändert die Lesung nicht, nur was "
+    "gezeigt wird")
+
 # ── Ein Lauf nachgeschlagen (Zyklus 36) ────────────────────────────
 # Eine Id steht im Bericht (`widerspruch`, `unknown`, `zeilen`) — sie war bisher
 # nur durch Blättern wiederzufinden. `run=<id>` liefert genau diese Zeile: dieselbe
@@ -1649,7 +1663,8 @@ def _cursor_lesen(token: str) -> dict:
 
 
 def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
-           after: str | None = None, run: str | None = None) -> dict:
+           after: str | None = None, run: str | None = None,
+           nur: str | None = None) -> dict:
     """Maschinenlesbarer Belegbericht — je Lauf Behauptung, Urteil, Regel, Quelle.
 
     Kein neues Urteil, keine zweite Lesung: der Bericht ruft dieselbe
@@ -1678,6 +1693,14 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     Bestands. Eine unbekannte Id ist ein Fehler (400), kein leeres Ergebnis; `run`
     zusammen mit `after` ist ebenfalls ein Fehler, damit nichts stillschweigend
     gewinnt.
+
+    Seit Zyklus 45 auch `nur=widerspruch`: die Liste zeigt **nur** die Läufe mit
+    Widerspruch (Ergebniszeile ohne gespeicherten Status), seitenweise und mit
+    demselben Cursor. Nur die Liste ist gefiltert — Zahlen, Gleichungen und die
+    Snapshot-Id bleiben die des ganzen Bestands, und der Bericht sagt das in
+    `filter`. Ein unbekannter Filterwert ist ein Fehler (400) mit der Liste des
+    Erlaubten; `nur` zusammen mit `run` ebenfalls, statt dass eine der beiden
+    Angaben still gewinnt.
     """
     limit = int(limit)
     if limit < 1 or limit > 500:
@@ -1689,6 +1712,18 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
             raise ValueError("run ist leer")
         if after is not None:
             raise ValueError("run und cursor schließen sich aus — ein Lauf oder ein Seitenfenster")
+    filter_wert = None
+    if nur is not None:
+        filter_wert = str(nur).strip()
+        if not filter_wert:
+            raise ValueError(f"nur ist leer — erlaubt: {', '.join(NUR_ERLAUBT)}")
+        if filter_wert not in NUR_ERLAUBT:
+            raise ValueError(
+                f"unbekannter Filter: {filter_wert} — erlaubt: {', '.join(NUR_ERLAUBT)}; "
+                "ein Filter, den dieser Bericht nicht kennt, wird nicht still als "
+                "„kein Filter“ gedeutet")
+        if fokus_id is not None:
+            raise ValueError("nur und run schließen sich aus — ein Filter oder ein Lauf")
     position = _cursor_lesen(after) if after is not None else None
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
@@ -1699,6 +1734,9 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     urteile.sort(key=lambda u: str(u.get("id") or ""))
     urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
     urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
+    # Zyklus 45: gefiltert wird **nur die Liste**, nach dem Sortieren — die Zahlen
+    # darunter rechnen weiter über `urteile` (den ganzen Bestand).
+    liste = [e for e in urteile if e.get("widerspruch")] if filter_wert else urteile
 
     zaehl = {u: sum(1 for e in urteile if e["urteil"] == u) for u in BEHAUPTUNG_REIHENFOLGE}
     mit_behauptung = sum(1 for e in urteile if e["behauptet"] is True)
@@ -1750,17 +1788,17 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                 return t < position["erstellt"]
             return i > position["id"]
 
-        ab = next((i for i, e in enumerate(urteile) if _nach(e)), len(urteile))
+        ab = next((i for i, e in enumerate(liste) if _nach(e)), len(liste))
     snap = snapshot_id(urteile)
     if fokus is not None:
         ab = fokus["position"]
         zeilen = [urteile[ab]]
         naechster_cursor = None
     else:
-        zeilen = urteile[ab:ab + limit]
+        zeilen = liste[ab:ab + limit]
         naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)),
                                          zeilen[-1], snap)
-                            if zeilen and ab + len(zeilen) < len(urteile) else None)
+                            if zeilen and ab + len(zeilen) < len(liste) else None)
     snapshot = {
         "id": snap,
         "regel": SNAPSHOT_REGEL,
@@ -1776,7 +1814,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     seite = {
         "cursor_ist_position": True,
         "position": ab,
-        "von": len(urteile),
+        "von": len(liste),
         "zeilen": len(zeilen),
         "naechster_cursor": naechster_cursor,
         "hat_mehr": naechster_cursor is not None,
@@ -1798,11 +1836,11 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         ] + seiten_pruefungen
     else:
         seiten_pruefungen = [
-            ("Position + Zeilen dieser Seite <= Läufe",
-             ab + len(zeilen), min(ab + len(zeilen), len(urteile))),
-            ("hat_mehr = (Position + Zeilen dieser Seite < Läufe)",
+            ("Position + Zeilen dieser Seite <= Zeilen der Liste",
+             ab + len(zeilen), min(ab + len(zeilen), len(liste))),
+            ("hat_mehr = (Position + Zeilen dieser Seite < Zeilen der Liste)",
              int(naechster_cursor is not None),
-             int(ab + len(zeilen) < len(urteile))),
+             int(ab + len(zeilen) < len(liste))),
         ] + seiten_pruefungen
     for name, links, rechts in seiten_pruefungen:
         seite["pruefungen"].append({"name": name, "links": links, "rechts": rechts,
@@ -1852,6 +1890,16 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "zeit_regel": ("`generiert_um` ist die lesbare Wanduhr, `generiert_um_iso` dieselbe "
                        "Zeit mit Offset — nur die zweite ist zwischen Rechnern und "
                        "Protokollen (audit.jsonl) vergleichbar"),
+        "filter": (None if filter_wert is None else {
+            "nur": filter_wert,
+            "erlaubt": list(NUR_ERLAUBT),
+            "anzahl": len(liste),
+            "von": len(urteile),
+            "regel": FILTER_REGEL,
+            "bedeutung": ("Gefiltert ist nur die Liste der Zeilen — die Zahlen, die "
+                          "Gleichungen und die Snapshot-Id gelten für den ganzen "
+                          "Bestand: `anzahl` von `von` Läufen"),
+        }),
         "ok": True,
         "quelle": (
             f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {db_zeilen} Zeilen, "

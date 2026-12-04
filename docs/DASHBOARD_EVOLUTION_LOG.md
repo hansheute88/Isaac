@@ -4607,3 +4607,151 @@ späteren Takt (Kernel-Schreibpfad, nicht Dashboard).
 **Commit dieses Zyklus:** `0aab727` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **54** im Artifact (9 neue datierte Fundstellen,
 1 Dublette bewusst ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 45 · 04.12.2026 · Ein Befund, der genannt, aber nicht erreichbar war
+
+**Prüfung des Ist-Stands aus Zyklus 44 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `0aab727` und `d8151bc` im Verlauf, `HEAD = d8151bc` |
+| Remote-Verweis | identisch mit `HEAD` (`d8151bc5190…`) |
+| Kernel | lief (PID 20014), `GET /` und `/healthz` je **200** |
+| `report` / `behauptung` | **75 / 1145**, `smoke 1070`, `echt 75`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 48`, `1145 = 1145`, `snapshot 8db9d1e7…` in beiden Endpunkten, derselbe `ETag` |
+| Zeitbezug (44) | `2026-12-04T09:09:21+00:00` · `UTC` · `+0000` in **beiden** Endpunkten; `date -u` daneben `09:09:21+0000` |
+| `If-None-Match` | **304** ohne Body, `Vary: Accept` (200 ebenso) |
+| `Accept` | `application/xml`, `text/csv`, `application/xml, */*;q=0` → **406** mit `angeboten ["application/json"]`; `*/*` und `application/json` → **200** (beide Endpunkte) |
+| Prüfungen aus 41/42 | wirksam: `?cap=1` → **400** `unbekannt ["cap"]` + `erlaubt`, `?limit=1&limit=50` → **400** `doppelt ["limit"]` |
+| Abweichung | **keine** — alle Vorgabezahlen stimmen Zeile für Zeile |
+
+**Randfälle einmal durchgemessen** (nichts musste repariert werden): `?limit=1000` und `?limit=0` → 400 mit dem
+Bereich 1–500; `?cursor=abc` → 400 (kein Sprung auf Seite 1); `?run=gibtsnicht` → 400; `?run=` → 400;
+`?limit=1&run=x` → 400; `POST`/`OPTIONS` → **405** mit `Allow: GET,HEAD`; `HEAD` → 200 mit `ETag` und `Vary: Accept`.
+
+**Die Lauf-Differenz, vorgerechnet (je Goal-Ausschüttung, nicht je Start)**
+
+| Zeitpunkt in `task_results` | Zeilen | Auslöser in `audit.jsonl` | Wirkung |
+|---|---|---|---|
+| `2026-12-04 09:28:07` + `09:28:08` | 2 + 1 | `Kernel startup` **09:27:56** (PID 25379) | 75 → **78** Läufe, 1145 → **1148** |
+
+Zwischen 75 und 78 liegt genau **eine** Ausschüttung von drei Zeilen (gleiche Beschreibung `goal:<id>|…`,
+provider `none`, Audit-Status `failed`, Relay: lokaler Provider nicht erreichbar); `smoke 1070`, `widerspruch 27`
+und `belegt 0` unverändert, `ohne_behauptung 48 → 51`. **Ehrlich dazu:** der Start **09:11:53** (PID 21251) hat in
+den 38 s bis zum Stopp **keine** Goal-Zeile erzeugt — gemessen `75 / 1145` um 09:12:17 und noch einmal mit
+gestopptem Kern; nachgeholt hat es die Ausschüttung des Starts 09:27:56. Die Gruppenformel aus Zyklus 44 hält:
+drei Zeilen je Ausschüttung, nicht je beliebigem Neustart.
+
+**Kandidatenprüfung — in dieser Reihenfolge verworfen**
+
+1. **Browser-Optik** — Preview verlangt „Sign-in required", ohne Browser kein Beleg.
+2. **Provider, R/W/X-Erteilung, Policy, Signatur + zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+3. **`belegt 0` / R1** — im echten Bestand nicht erreichbar (implicit-deny).
+4. **Die vier alten `running`-Läufe** (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) — unangetastet.
+5. **Trace je Lauf / Gate-Zustand „held" / `record_*`** — kernel-blockiert.
+6. **Aufgeblähter `data/`-Bestand** (1 148 Zeilen) — Besitzerentscheidung (Aufräumen wäre Datenlöschung).
+7. **Unversionierte Schreiber außerhalb `data/`** — nicht über bestehende HTTP-Endpunkte belegbar; der getrackte
+   Baum sieht nur getrackte Pfade, ein „kein Schreiber" wäre eine Behauptung ohne Meßpunkt.
+8. **Offset in `audit.jsonl`** (Zyklus 44 als offen notiert) — **fällt weg**: `audit.py` ist Kernel-Schreibpfad; ein
+   Wechsel des Zeitformats mitten in einer append-only-Kette mischt Zeilen ohne und mit Offset in einer Datei, und
+   die Wirkung wäre nur an **neuen** Zeilen zu sehen, ohne dass die alten nachziehbar sind. Belegbar wäre das nur
+   über einen Eingriff am Protokoll selbst — genau das ist verboten. Bleibt offen für einen Takt mit
+   Kernel-Freigabe.
+9. **Ein Befund, der genannt, aber nicht erreichbar ist** — belegbar, ohne Nutzerentscheidung, ohne Browser, ohne
+   Kernel-Eingriff: **genommen**.
+
+**Gefunden und geschlossen: die 27 Widersprüche waren benannt, aber nicht abrufbar.**
+
+Der Bericht sagt selbst: `widerspruch_anzahl 27`, `widerspruch_gezeigt 20`, `widerspruch_gekuerzt true` — und für die
+übrigen verweist er auf „die Seiten des Berichts". Bei 75 Läufen und `limit`-Vorgabe 50 heißt das: blättern und
+selbst filtern. Ein Befund, den ein Bericht ausdrücklich nennt, sollte abrufbar sein, ohne dass der Leser die Liste
+nachbaut.
+
+- **`?nur=widerspruch`** filtert **die Liste** (`zeilen`, `seite`, `naechster_cursor`) — seitenweise mit demselben
+  Positionscursor. Zahlen, Gleichungen und die Snapshot-Id rechnen weiter über den **ganzen** Bestand, und der
+  Bericht sagt das in `filter` (`anzahl`, `von`, `regel`, `bedeutung`) statt es zu überlassen.
+- **Unbekannter Filterwert → 400** mit der Liste des Erlaubten („erlaubt: widerspruch … wird nicht still als
+  ‚kein Filter' gedeutet"), leerer Wert → 400, `nur` zusammen mit `run` → 400 (keine der beiden Angaben gewinnt).
+- `behauptung` bleibt unverändert: `?nur=…` dort ist ein unbekannter Parameter und wird mit **400** und der Liste
+  des Erlaubten (`limit`) abgelehnt — kein zweiter, halber Filterpfad.
+- Prüfstand-Karte `#pruef-report-filter`: „Filter `nur=widerspruch`: 27 von 78 Läufen — die Zahlen oben, die
+  Gleichungen und die Snapshot-Id gelten für den ganzen Bestand; die Liste zeigt nur diese Zeilen" plus die Regel.
+
+**Am laufenden Kernel gemessen (PID 25379, `GET /` und `/healthz` je 200, 09:28:37)**
+
+| Anfrage | Antwort |
+|---|---|
+| `GET /report` | **200** · `78 / 1148` · `smoke 1070` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 51` · `1148 = 1148` · `snapshot 23d104e4…` |
+| `GET /report?nur=widerspruch` | **200** · `filter.anzahl 27` von `78` · 27 Zeilen · alle `widerspruch: true` · `seite.von 27` · `hat_mehr false` · Gleichung weiter `1148 = 1148` · **dieselbe** `snapshot 23d104e4…` |
+| `?nur=widerspruch&limit=5` + Cursor | **200** / **200** · Position 5, 5 Zeilen, `stimmig true`, keine Überschneidung mit Seite 1 |
+| `?nur=quatsch` / `?nur=` / `?nur=widerspruch&run=…` | **400** mit „erlaubt: widerspruch" / „nur ist leer" / „run und nur schließen sich aus" |
+| `/behauptung?nur=widerspruch` | **400** · `unbekannte Parameter: nur` + `erlaubt ["limit"]` |
+| `If-None-Match` / `Accept` / Parameter (41–44) | **304** + `Vary: Accept` · **406** · **400** — unberührt |
+| Zeitbezug | `2026-12-04T09:28:37+00:00` · `UTC` · `+0000`; `date -u` derselbe Augenblick |
+
+**Unabhängige Nachrechnung (separater Prozess, `isaac.db` ro + `audit.jsonl`, ohne Berichts-Code)**
+
+| Größe | Eigene Zählung | Bericht |
+|---|---|---|
+| Zeilen | **1148** | 1148 |
+| Smoke (provider-Token · drei Testbeschreibungen) | **1070** | 1070 |
+| echte Läufe | **78** | 78 |
+| vierte Gleichung | `1148 = 78 + 1070` | `1148 = 1148` |
+| **Widerspruch**: echter Lauf, dessen **letzter** Audit-`task`-Status **nicht terminal** ist | **27** | `widerspruch_anzahl 27` = `filter.anzahl 27` |
+| Statusverteilung der 78 echten Läufe | `running 27` · `failed 51` | `ohne_behauptung 51` |
+
+Die Nachzählung ist die des Filters selbst: sie nimmt die Regel „Ergebniszeile vorhanden, aber kein terminaler
+Status" (`_TERMINAL` = done/failed/error/cancelled/aborted/timeout/rejected/skipped) über `audit.jsonl` und kommt auf
+**dieselben 27**. Filterzahl und Berichtszahl sind damit nicht nur gleich, sondern aus denselben Rohzeilen
+nachgerechnet.
+
+**Recherche (neu seit Liste Rev 54, keine Dublette; Datum = im Quelltext genannt)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| devtoolshub.net, *Filtering and Sorting API Responses* — https://devtoolshub.net/blog/filtering-and-sorting-api-responses | 05.10.2026 | „Silently ignoring an invalid parameter can be dangerous because the client may believe that filtering was applied" |
+| devtoolshub.net, *Pagination in REST APIs* — https://devtoolshub.net/blog/pagination-in-rest-apis | 05.10.2026 | Der Cursor muß eine Position **im gefilterten** Ergebnis darstellen; Filter vor der Seite anwenden |
+| dev.to (jeff_pdc), *Designing a search endpoint in OpenAPI* — https://dev.to/jeff_pdc/designing-a-search-endpoint-in-openapi-q-filters-sorting-sparse-fieldsets-and-pagination-57fk | 08.10.2026 | „reject unknown fields and operators with a clear 400 listing the allowed set" |
+| asyaofficial.com, *API Pagination Consistency: Cursors and Snapshots* — https://www.asyaofficial.com/research/api-pagination-consistency | 16.10.2026 | Cursor trägt Sortierschlüssel, Richtung, **normalisierte Filter** und Snapshot-Grenze |
+| matomo-org, *Issue #25588 — Filtered total sums whole folders* — https://github.com/matomo-org/matomo/issues/25588 | 25.10.2026 | Der Fehler, den dieser Zyklus vermeidet: die gefilterte Summe zählt ganze Ordner statt der Treffer |
+| daily.dev (Auth By Example), *Your list endpoint filters the rows. Does the total count?* — https://daily.dev/posts/your-list-endpoint-filters-the-rows-does-the-total-count--xpbxxbdsy | 24.11.2026 | Seite und Summe aus **einer** gefilterten Abfrage, sonst driften sie auseinander |
+| help.smartsuite.com, *Filtering records using conditions* — https://help.smartsuite.com/en/articles/4766221-filtering-records-using-conditions | 01.11.2026 | „A filter hides the records that do not match… the hidden records stay in the table"; sie zählen weiter in Count/Rollup |
+| vincentschmalbach.com, *Keeping Filters and Sorting Consistent Across Pages* — https://www.vincentschmalbach.com/keeping-filters-and-sorting-consistent-across-pages/ | 03.12.2026 | Filter und Sortierung über alle Seiten als **eine** Abfrage behandeln; AIP-158 verlangt unveränderte Argumente beim Seitenwechsel |
+| langflow-ai, *PR #15243 — unified audit feed* — https://github.com/langflow-ai/langflow/pull/15243 | 21.09.2026 | „unknown, empty, malformed or repeated-when-single → 400, and a cursor reused with other filters → 400" |
+
+Bewusst ausgelassen (kein Datum im Quelltext): Formbricks Hub *Filtering & Sorting*, Awardspring Docs *Pagination*,
+Kontier API Docs *Pagination, filtering & sorting*, TekStache Wiki *API Pagination, Filtering & Sorting*,
+AxonFlow *Audit API*, Campfire *List audit log entries*, NINJIO *Filtering*, phas.io *Filtering* und
+nestarc *Query API* — alle inhaltlich passend, aber ohne belegbares Veröffentlichungsdatum.
+
+**Prüfungen.** Block A **487 OK** (367,5 s; 483 + 4 neue Tests), Block B **114 OK** (73,1 s) = **601**, kein Verlust
+(483/114 → 487/114). Beide mit **gestopptem** Kernel; `data/` davor und danach **unverändert `1e232b00…`** (33 Dateien),
+`--vergleich` Exit 0.
+
+Ein erster A-Lauf war rot (**2 Fehlschläge**, beide echt und beide meine Schuld): die Tests aus Zyklus 41/42 nagelten
+`erlaubt == ["limit","cursor","run"]` fest — mit dem neuen Parameter ist die richtige Antwort
+`["limit","cursor","run","nur"]`. Die Erwartung ist nachgezogen, nicht die Prüfung entfernt; danach 487 OK.
+`sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 171 697 Zeichen).
+
+Der Endstart (PID 25379, `Kernel startup 09:27:56`) schrieb **7 Dateien**: `audit.jsonl`, `isaac.db` (+3 Goal-Läufe →
+**78 / 1148**), `background_state.json`, `decay_state.json`, `goal_digest_state.json`, `owner_goals.json`,
+`task_tool_states.json`; `snapshot 8db9d1e7… → 23d104e4…`, `ohne_behauptung 51`, beide Endpunkte weiter identisch.
+
+Neu: `TestBerichtFilter` (3 HTTP-Tests: Filter zeigt nur Widersprüche und läßt die Zahlen ganz; seitenweise mit
+demselben Cursor; unbekannter/leerer Filter und `nur`+`run` → 400 mit dem Erlaubten) und
+`test_the_report_card_names_the_filter_and_its_scope` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `monitor_server.py`, `dashboard.html`,
+`tests_dashboard_render.py`; Kernel, Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind nur die Karte im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` bleibt offen (Kernel-Schreibpfad, Begründung
+oben); aufgeblähter `data/`-Bestand (1 148 Zeilen) ist Besitzerentscheidung.
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag unten — Code (`monitor_evidence.py`, `monitor_server.py`,
+`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **55** im Artifact
+(9 neue datierte Fundstellen, 9 undatierte namentlich ausgelassen).
