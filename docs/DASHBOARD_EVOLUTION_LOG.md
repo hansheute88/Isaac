@@ -5307,3 +5307,143 @@ Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); 
 **Commit dieses Zyklus:** `3518d9e` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **59** im Artifact (7 neue datierte Fundstellen,
 3 ausgelassene benannt). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 50 · 04.12.2026 · Die Widerspruchsliste nennt jetzt ihren Grund
+
+**Prüfung des Ist-Stands aus Zyklus 49 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `3518d9e` (Code/Tests/Log) und `80aebaa` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `80aebaa30646d422dbd2724634299cc1db5eaf69` — **HEAD = REMOTE** |
+| Kernel | lief, PID 11915, `/` und `/healthz` je **200** (10:56:09) |
+| `report` / `behauptung` | **90 / 1160** · `smoke 1070` · `echt 90` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 63` · `27 = 27 · 0 = 0 · 90 = 90 · 1160 = 1160` · `snapshot 08af5b6a…` · beide Endpunkte derselbe `ETag`, derselbe Augenblick |
+| Liste | **50 gezeigt / 40 nicht gezeigt / `stimmig true`** |
+| Schema (49) | `isaac-evidence-report/1` **48** Felder `48 = 48` · `6 = 6` · `isaac-evidence-behauptung/1` **63** Felder `63 = 63` · `6 = 6` · beide `schema_stimmig true` |
+| Zeilenvertrag (48) | 50 Zeilen × 15 Felder, `zeilen_stimmig true`, `50 = 50` ×3 |
+| Abweichung | **keine** — jede Zahl der Abschlussmeldung von Zyklus 49 stimmt |
+
+Nachgemessen und unberührt: **304** ohne Body + `Vary: Accept` (auch 200), **406** mit `angeboten ["application/json"]`
+für `application/xml`, `text/csv`, `application/xml, */*;q=0`, **200** für `*/*` und `application/json`, **400** ×9
+(unbekannt, doppelt, `limit=0/501/abc`, `cap`, `nur=quatsch`, `nur=`, `nur`+`run`), Zeit mit Zone/Offset in beiden
+Endpunkten (deckungsgleich mit `date -u` 10:56:09), Filter-Seite 2 Position 5 von 27 mit `stimmig true` +
+`snapshot.gleich true`, Filter-Walk **27 eindeutige Zeilen**, Cursor-Wechsel **400**, Berichts-Walk deckt alle Läufe,
+jede Zeile mit Regel trägt `satz` + `provider`. **Kein Defekt** — der Ist-Stand war unverändert.
+
+**Lauf-Differenz (je Goal-Ausschüttung, aus `isaac.db`+`audit.jsonl`, nicht je Start).** Zwischen der Messung 10:56 und
+dem Neustart 10:58 kam **eine** Ausschüttung dazu: `2026-12-04 10:58:21` (1 Zeile) + `10:58:22` (2 Zeilen) =
+**3 Zeilen**, `provider none`, Beschreibung `goal:…|Recovery nach Fail: …`, letzter audit-Status `failed` (terminal).
+
+| Messung | Läufe | Zeilen | smoke | echt | ohne_behauptung | liste_nicht | widerspruch | snapshot |
+|---|---|---|---|---|---|---|---|---|
+| Zyklus 49 (10:56) | 90 | 1160 | 1070 | 90 | 63 | 40 | 27 | `08af5b6a…` |
+| Zyklus 50 (11:07) | 93 | 1163 | 1070 | 93 | 66 | 43 | 27 | `4413ffe1…` |
+
+`90 + 3 = 93`, `1160 + 3 = 1163`, `1070 + 93 = 1163`, `63 + 3 = 66`, `40 + 3 = 43`, `belegt 0` unverändert.
+**`widerspruch` bleibt 27**: die drei neuen Zeilen sind terminal (`failed`) und behaupten keinen Abschluss — sie zählen
+als „ohne Behauptung", nicht als Widerspruch (`running 27` / `failed 66` in der Rohzählung). Goal-Gruppen:
+`10:42:47` (3), `10:53` (keine), `10:58:21/22` (3) — je Ausschüttung drei Zeilen.
+Die Feldbestände wachsen mit dem Punkt: **48 → 52** und **63 → 67** Felder (+4 durch `widerspruch_felder`,
+`widerspruch_zeilen_regel`, `widerspruch_zeilen_pruefungen`, `widerspruch_zeilen_stimmig`), beide `schema_stimmig true`.
+
+**Kandidatenprüfung für Zyklus 50**
+
+1. **Offset in `audit.jsonl`** — liegt im Kernel-Schreibpfad (`audit.py`); ohne Eingriff am Protokoll nicht ausspielbar. **Fällt weg.**
+2. **Cursor-Signatur/HMAC** — braucht einen Schlüssel (Nutzerentscheidung wie Keyset/Rotation). **Fällt weg.**
+3. **`data/`-Bestand (1 163 Zeilen)**, unversionierte Schreiber außerhalb `data/` — Besitzerentscheidung / nicht über HTTP belegbar.
+4. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — kernel-blockiert.
+5. **Provider, R/W/X, Policy, zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+6. **Browser-Optik** — Preview verlangt „Sign-in required". **Fällt weg.**
+7. **Die Widerspruchsliste liefert 20 Ids ohne Grund, obwohl dieselbe Id in den Berichtsseiten einen Satz hat** — **genommen.**
+
+**Gefunden und geschlossen: `widerspruch` nannte Id und Urteil, aber nicht den Satz.**
+
+Der Bericht führt 27 Widersprüche und zeigt 20 (`widerspruch_gekuerzt`), die Behauptungsliste ebenso. Beide Zeilen
+trugen nur `id`, `erstellt`, `audit_status`, `urteil`. Wer dort eine Id findet, muss in die Seiten wechseln, um zu
+erfahren, **warum** sie ein Widerspruch ist — obwohl Zyklus 48 für jede Berichtszeile genau das zugesichert hat. Es war
+die letzte Zeilenform, die ihre Behauptung ohne Grund auslieferte; der Bericht zeigt für die übrigen Zeilen auf sich
+selbst, also muss die Liste, die er an erster Stelle nennt, dasselbe können.
+
+**Umgesetzt (Code, Tests, Karte):**
+
+- Jede Widerspruchszeile trägt jetzt neun Felder: `id`, `erstellt`, `audit_status`, `behauptung`,
+  `behauptung_quelle`, `urteil`, `regel`, `satz`, `provider` — Ausschnitte **desselben** `urteil_fuer_lauf`, keine
+  zweite Bewertung, kein abgeleiteter Text. Gilt in **beiden** Endpunkten.
+- `WIDERSPRUCH_ZEILEN_REGEL` im Klartext („dieselbe Id trägt hier denselben Satz wie in jeder Seite des Berichts und in
+  der Liste der Behauptungen"), `widerspruch_felder` (sortiert wie die anderen Bestände) und zwei in der Antwort
+  nachgerechnete Prüfungen: „jede gezeigte Widerspruchszeile trägt Regel und Satz" (`20 = 20`) und „die gezeigten Ids
+  sind eindeutig" (`20 = 20`) — dazu `widerspruch_zeilen_stimmig`.
+- Karte `#pruef-widerspruch-zeilen` neben der Widerspruchskarte: nennt die neun Felder, den Kreuzverweis und die
+  Formeln (✓); ohne diese Felder rendert sie weiter ohne `undefined`.
+
+**Am laufenden Kernel gemessen (11:07:23, PID 15181)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `report` | **93 / 1163** · `smoke 1070` · `echt 93` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 66` · `27 = 27 · 0 = 0 · 93 = 93 · 1163 = 1163` · `snapshot 4413ffe1…` · `2026-12-04T11:07:23+00:00` · `UTC` · `+0000` |
+| `behauptung` | **93 / 1163** · Liste **50 / 43** `stimmig true` · **derselbe `ETag`**, derselbe Augenblick |
+| **Widerspruchszeilen (neu)** | 20 Zeilen à **9 Felder** · `widerspruch_zeilen_stimmig true` · `20 = 20` · `20 = 20` — in **beiden** Antworten |
+| Schema (49) | `isaac-evidence-report/1` **52** Felder `52 = 52` · `6 = 6` · `…behauptung/1` **67** Felder `67 = 67` · `6 = 6` · beide `schema_stimmig true` |
+| Zeilenvertrag (48) | 50 Zeilen × 15 Felder, `50 = 50` ×3 |
+| 304 / 406 / 400 | **304** + `Vary: Accept` · **406** ×3 · **200** ×2 · **400** ×9 |
+| Filter / Cursor / Walk | Seite 2 Position 5/27 `stimmig` + `snapshot.gleich` · **27** eindeutige Zeilen · Wechsel **400** · Walk **93** Zeilen, alle mit `satz` |
+
+**Unabhängige Nachrechnung (rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).** **1163** Zeilen, Smoke **1070**,
+echt **93**, `1163 = 93 + 1070`, Status `running 27 / failed 66`; 27 Widersprüche = die 27 nicht-terminalen Läufe,
+66 = terminal ohne `done` (deckt `ohne_behauptung 66`). Die neue Zusicherung: die 20 gezeigten Widerspruchs-Ids stehen
+**alle** im Seiten-Walk des Berichts, und für jede gilt `satz` und `provider` **identisch** in `widerspruch`, `zeilen`
+und `behauptung.liste` (gemessen 20/20, `gleicher Satz True`). Damit ist die Gleichheit über drei Darstellungen
+gedeckt, nicht behauptet.
+
+**Recherche (neu seit Liste 59, keine Dublette zu Rev 39–59; Datum = Angabe der Seite)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [iamjenjohns.com — API design for mobile clients: pagination, versioning and error contracts](https://iamjenjohns.com/blog/api-design-for-mobile-clients-pagination-versioning-and-error-contracts) | 29.11.2026 | Keyset-Cursor statt Seitenzahl; „if the cursor ever needs to be tamper-proof (for example it encodes filters), sign it with an HMAC. Otherwise … return a typed `invalid_cursor` error" — genau die zwei Wege, die bei uns offen sind |
+| [ones.com — Document and approve a shared error response contract](https://ones.com/blog/how-should-api-teams-document-and-approve-a-shared-error-response-contract-in-2026) | 04.11.2026 | Ein Fehlervertrag braucht mehr als ein Schema: Owner, Reviewer, Kompatibilität, Freigabe-Revision mit Datum |
+| [apicoding.com — RFC 9457 Problem Details Gives API Errors One Shape](https://apicoding.com/rfc-9457-problem-details-gives-api-errors-one-shape-instead-of-fifty-ad-hoc-json-bodies) | 27.10.2026 | Der Statuscode sagt die Klasse, nicht das Problem; `type` ist die stabile Kennung, auf die Code verzweigt |
+| [wso2.com — API Error Handling: Best Practices](https://wso2.com/api-platform/learn/api-error-handling) | 29.09.2026 | Ein Fehlerformat pro API statt zwei Parser; fünf Mitglieder, alle optional — Clients müssen mit Teilantworten umgehen |
+| [apiforge.info — REST API Error Handling: Status Codes and Problem Details](https://apiforge.info/guides/rest-api-error-handling) | 26.09.2026 | Erst Status, dann `type`-URI für „welcher 422?"; `detail` ist für Menschen, `type` für Code |
+| [prettyjson.org — RFC 9457: The Standard Way to Return Errors from JSON APIs](https://prettyjson.org/learn/rfc-9457-json-api-error-handling) | 28.06.2026 | Mitglieder mit falschem Typ werden **ignoriert**, nicht als Fehler behandelt; `type` fehlt ⇒ `about:blank` |
+| [future-architect.github.io — RFC 7807 から RFC 9457 へ](https://future-architect.github.io/articles/20260611a) | 11.06.2026 | Was sich zwischen 7807 und 9457 ändert (type-URI-Guidance, mehrere Probleme in einer Antwort) |
+
+Bewusst ausgelassen: [restfulapi.net — REST API Error Handling](https://restfulapi.net/rest-api-error-handling)
+(30.09.2026 — **Dublette**: dieselbe Domain und dasselbe Datum wie der Eintrag in Liste 58),
+[kindatechnical — Error Responses Clients Can Act On](https://kindatechnical.com/api-design-development/error-response-formats-rfc7807.html)
+(18.11.2026 — **Dublette** zu Liste 59), [prettyjson.org — RFC 7807 vs 9457](https://prettyjson.org/learn/rfc-7807-vs-rfc-9457-api-error-handling)
+(23.07.2026 — gleiche Domain wie ein Eintrag dieses Zyklus, daher nicht doppelt geführt).
+
+**Prüfungen.** Block A **501 OK** (391,3 s; 498 + 3 neue Tests), Block B **114 OK** (72,5 s) = **615**, kein Verlust
+gegenüber 498/114. Beide mit gestopptem Kernel; `data/` davor und danach **unverändert `6829db59…`** (34 Dateien).
+`sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (176 687 Zeichen).
+
+Ein Zwischenlauf war rot, und zwar aus zwei eigenen Fehlern: der neue Test behauptete `regel == "R2"` für einen Lauf
+**ohne** jeden Gate-Event (das Repo sagt dafür `R3`) und verglich `widerspruch_felder` mit einer alphabetisch sortierten
+Schlüsselliste, während die Feldliste in logischer Reihenfolge stand. Korrigiert wurde beides an der Ursache: die
+Assertion prüft jetzt, **dass** eine Regel und ein Satz da sind (welche Regel gilt, entscheidet das Repo), und die
+Feldliste wird sortiert ausgeliefert wie `zeilen_felder` und `schema_felder`. Keine Prüfung abgeschwächt.
+
+**Kernel-Schreibvorgänge (benannt).** Der Endstart 11:07 schrieb **3 Dateien** — `audit.jsonl`,
+`background_state.json`, `decay_state.json` — und **keine** Goal-Zeile (`laeufe 93` vor und nach dem Start,
+`snapshot 4413ffe1…` unverändert). Die drei Zeilen des Zyklus (10:58:21/22) hat der Kernel selbst über die
+Goal-Ausschüttung „Recovery nach Fail" geschrieben; ich habe keine Zeile gesetzt.
+
+Neu: `TestWiderspruchszeileNenntIhrenGrund` (2 Tests) und `test_the_widerspruch_card_names_the_row_fields` (Karte) —
+dazu `WIDERSPRUCH_ZEILEN_FELDER`, `WIDERSPRUCH_ZEILEN_REGEL`, `_widerspruch_zeilen()` und die vier neuen Felder in
+beiden Endpunkten.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind Render-Harness und echte
+HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1; Cursor-Signatur nicht umgesetzt.
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker, Backup auf
+ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0`/R1; die vier alten `running`-Läufe; Trace je Lauf und
+Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); Cursor-Signatur (Schlüssel);
+`data/`-Bestand (1 163 Zeilen, Besitzerentscheidung).
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **60** im Artifact (7 neue datierte Fundstellen,
+3 ausgelassene benannt).

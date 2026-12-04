@@ -2343,6 +2343,60 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("isaac-evidence-behauptung/1", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_widerspruch_card_names_the_row_fields(self):
+        """Zyklus 50: die Karte nennt, was eine Widerspruchszeile trägt."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 10:30:00",
+                "generiert_um_iso": "2026-12-04T10:30:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 1, "widerspruch_gezeigt": 1,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "widerspruch_bedeutung": "Ergebniszeile ohne Abschlussstatus",
+                "widerspruch_liste_stimmig": True,
+                "widerspruch": [{"id": "7c2624d4", "erstellt": "2026-12-01 11:00:00",
+                                 "audit_status": "running", "behauptung": True,
+                                 "behauptung_quelle": "task_results-Zeile",
+                                 "urteil": "fraglich", "regel": "R2",
+                                 "satz": "jede Prüfung wurde verweigert", "provider": "none"}],
+                "widerspruch_felder": ["id", "erstellt", "audit_status", "behauptung",
+                                       "behauptung_quelle", "urteil", "regel", "satz",
+                                       "provider"],
+                "widerspruch_zeilen_regel": "Jede gezeigte Widerspruchszeile nennt den Satz",
+                "widerspruch_zeilen_pruefungen": [
+                    {"name": "jede gezeigte Widerspruchszeile trägt Regel und Satz",
+                     "formel": "1 = 1", "ok": True}],
+                "widerspruch_zeilen_stimmig": True,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [], "zeilen_felder": [], "zeilen_regel": "x",
+                "zeilen_pruefungen": [], "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-widerspruch-zeilen"', view)
+        self.assertIn("Widerspruchszeile =", view)
+        self.assertIn("behauptung_quelle", view)
+        self.assertIn("dieselbe Id trägt hier denselben Satz", view)
+        self.assertIn("1 = 1 ✓", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_cut_claim_list_names_count_and_place(self):
         """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
         view = self._run({
@@ -5074,3 +5128,83 @@ class TestBeideAntwortenNennenIhrSchema(unittest.TestCase):
                               ("behauptung", me.behauptung(limit=10))):
             self.assertEqual(antwort["schema_felder"], sorted(antwort.keys()), name)
             self.assertEqual(len(antwort["schema_felder"]), len(set(antwort.keys())), name)
+
+
+class TestWiderspruchszeileNenntIhrenGrund(unittest.TestCase):
+    """Zyklus 50: Die Widerspruchsliste lieferte ihre Ids ohne Grund.
+
+    `widerspruch` trug in beiden Antworten nur `id`, `erstellt`, `audit_status` und
+    `urteil` — nicht die Regel, den Satz und den Provider, die dieselbe Id in
+    `zeilen` trägt. Zyklus 48 hat den Anspruch „eine Zeile erklärt sich" für die
+    Berichtszeilen aufgestellt; hier gilt er für die Liste, auf die der Bericht
+    selbst als Ort der Erklärung zeigt. Zwei Prüfungen rechnen das in der Antwort
+    nach.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="wid50_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("w-done", "2026-12-04T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("w-lauf", "2026-12-04T11:00:00", "Testlauf", "", 1.0, 1, "weather_api"),
+                ("w-fail", "2026-12-04T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = [
+            {"typ": "task", "task_id": "w-done", "status": "done", "ts": "2026-12-04T10:00:00"},
+            {"typ": "capability", "task_id": "w-done", "allowed": True, "resource": "tool:x",
+             "policy_source": "declared", "reason": "test", "ts": "2026-12-04T10:00:01"},
+            {"typ": "task", "task_id": "w-fail", "status": "failed", "ts": "2026-12-04T12:00:00"},
+        ]
+        (self.tmp / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_a_widerspruch_row_carries_rule_reason_and_provider(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        lst = me.behauptung(limit=10)
+        self.assertEqual(rpt["widerspruch_anzahl"], 1, "genau der Lauf ohne Abschluss")
+        for name, antwort in (("report", rpt), ("behauptung", lst)):
+            zeilen = antwort["widerspruch"]
+            self.assertEqual(len(zeilen), 1, name)
+            z = zeilen[0]
+            for feld in ("id", "erstellt", "audit_status", "behauptung",
+                         "behauptung_quelle", "urteil", "regel", "satz", "provider"):
+                self.assertIn(feld, z, f"{name}: {feld} fehlt")
+            self.assertTrue(str(z["satz"] or "").strip(), f"{name}: Widerspruch ohne Satz")
+            self.assertTrue(str(z["regel"] or "").strip(), f"{name}: Widerspruch ohne Regel")
+            self.assertEqual(antwort["widerspruch_felder"], sorted(z.keys()), name)
+            self.assertTrue(antwort["widerspruch_zeilen_stimmig"], name)
+            self.assertEqual(len(antwort["widerspruch_zeilen_pruefungen"]), 2, name)
+            for p in antwort["widerspruch_zeilen_pruefungen"]:
+                self.assertTrue(p["ok"], f"{name}: {p['name']} — {p['formel']}")
+                self.assertEqual(p["formel"], "1 = 1", name)
+
+    def test_the_same_id_says_the_same_in_the_list_and_in_the_report_pages(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        lst = me.behauptung(limit=10)
+        seiten = {z["id"]: z for z in rpt["zeilen"]}
+        liste = {z["id"]: z for z in lst["liste"]}
+        for z in rpt["widerspruch"]:
+            self.assertIn(z["id"], seiten, "Widerspruch muss auch als Berichtszeile stehen")
+            self.assertEqual((z["urteil"], z["regel"], z["satz"], z["provider"]),
+                             (seiten[z["id"]]["urteil"], seiten[z["id"]]["regel"],
+                              seiten[z["id"]]["satz"], seiten[z["id"]]["provider"]))
+            self.assertEqual((z["satz"], z["provider"]),
+                             (liste[z["id"]]["satz"], liste[z["id"]]["provider"]))

@@ -1364,6 +1364,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     mit_behauptung = sum(1 for e in urteile if e["behauptet"])
     widersprueche = [e for e in urteile if e["widerspruch"]]
     wliste = _widerspruch_liste(widersprueche)
+    wzeilen = _widerspruch_zeilen(widersprueche)
     quellen = {"audit": sum(1 for e in urteile if e["behauptung_quelle"].startswith("audit: done")),
                "task_results": sum(1 for e in urteile
                                     if e["behauptung_quelle"].startswith("task_results"))}
@@ -1424,9 +1425,11 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
                          if mit_behauptung else None),
         "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
         "widerspruch_anzahl": len(widersprueche),
-        "widerspruch": [{"id": e["id"], "erstellt": e["erstellt"],
-                         "audit_status": e["status"], "urteil": e["urteil"]}
-                        for e in widersprueche[:WIDERSPRUCH_LISTE]],
+        "widerspruch": wzeilen["zeilen"],
+        "widerspruch_felder": wzeilen["felder"],
+        "widerspruch_zeilen_regel": wzeilen["regel"],
+        "widerspruch_zeilen_pruefungen": wzeilen["pruefungen"],
+        "widerspruch_zeilen_stimmig": wzeilen["stimmig"],
         "widerspruch_gezeigt": wliste["gezeigt"],
         "widerspruch_obergrenze": wliste["obergrenze"],
         "widerspruch_gekuerzt": wliste["gekuerzt"],
@@ -1630,8 +1633,7 @@ SNAPSHOT_REGEL = (
 # `gezeigt`, `obergrenze`, `gekuerzt`. Vollständig aufzählbar sind die Widersprüche
 # über die Seiten des Berichts (`zeilen[].widerspruch`), nicht durch Raten aus der Zahl.
 WIDERSPRUCH_LISTE = 20
-WIDERSPRUCH_LISTE_REGEL = (
-    "Die Liste `widerspruch` ist auf `widerspruch_obergrenze` Einträge begrenzt; "
+WIDERSPRUCH_LISTE_REGEL = (    "Die Liste `widerspruch` ist auf `widerspruch_obergrenze` Einträge begrenzt; "
     "`widerspruch_gezeigt` nennt, wie viele davon in dieser Antwort stehen, "
     "`widerspruch_gekuerzt` ob weitere existieren (gekürzt = anzahl > obergrenze, "
     "nicht >= — genau an der Grenze wird nichts verschwiegen). Vollständig aufzählbar "
@@ -1665,6 +1667,56 @@ def _widerspruch_liste(widersprueche: list[dict]) -> dict:
         "liste_regel": WIDERSPRUCH_LISTE_REGEL,
         "pruefungen": pruefungen,
         "stimmig": all(g["ok"] for g in pruefungen),
+    }
+
+
+# ── Eine Widerspruchszeile erklärt sich (Zyklus 50) ────────────────────
+# Die Widerspruchsliste war die letzte Zeilenform, die ihre Id ohne Grund
+# auslieferte: `id`, `erstellt`, `audit_status`, `urteil` — aber nicht die Regel,
+# den Satz und den Provider, die dieselbe Id in `zeilen` trägt. Zyklus 48 hat
+# diesen Anspruch für die Berichtszeilen aufgestellt; hier gilt er für die Liste,
+# auf die der Bericht selbst als Ort der Erklärung zeigt.
+WIDERSPRUCH_ZEILEN_FELDER = ("id", "erstellt", "audit_status", "behauptung",
+                             "behauptung_quelle", "urteil", "regel", "satz", "provider")
+WIDERSPRUCH_ZEILEN_REGEL = (
+    "Jede gezeigte Widerspruchszeile nennt Id, Zeit, gespeicherten Status, die "
+    "Behauptung samt Quelle, Urteil, Regel, den Satz der Regel und den Provider — "
+    "dieselbe Id trägt hier denselben Satz wie in jeder Seite des Berichts und in "
+    "der Liste der Behauptungen")
+
+
+def _widerspruch_zeilen(widersprueche: list[dict]) -> dict:
+    """Die gezeigten Widersprüche als erklärende Zeilen (Zyklus 50).
+
+    Zwei Prüfungen werden in der Antwort selbst nachgerechnet: jede gezeigte
+    Zeile trägt Regel **und** Satz, und die gezeigten Ids sind eindeutig (keine
+    Zeile verdeckt eine andere). Die Zeilen sind Ausschnitte desselben Urteils,
+    aus dem auch `zeilen` gebaut wird — keine zweite Bewertung.
+    """
+    zeilen = [{"id": e["id"], "erstellt": e["erstellt"], "audit_status": e["status"],
+               "behauptung": e["behauptet"], "behauptung_quelle": e["behauptung_quelle"],
+               "urteil": e["urteil"], "regel": e["regel"],
+               "satz": e.get("satz"), "provider": e.get("provider")}
+              for e in widersprueche[:WIDERSPRUCH_LISTE]]
+    mit_grund = sum(1 for z in zeilen
+                    if z["regel"] and str(z["satz"] or "").strip())
+    pruefungen = [
+        {"name": "jede gezeigte Widerspruchszeile trägt Regel und Satz",
+         "links": mit_grund, "rechts": len(zeilen),
+         "nenner": "gezeigte Zeilen der Widerspruchsliste"},
+        {"name": "die gezeigten Ids sind eindeutig",
+         "links": len({z["id"] for z in zeilen}), "rechts": len(zeilen),
+         "nenner": "keine Zeile verdeckt eine andere"},
+    ]
+    for p in pruefungen:
+        p["ok"] = p["links"] == p["rechts"]
+        p["formel"] = f"{p['links']} = {p['rechts']}"
+    return {
+        "zeilen": zeilen,
+        "felder": sorted(WIDERSPRUCH_ZEILEN_FELDER),
+        "regel": WIDERSPRUCH_ZEILEN_REGEL,
+        "pruefungen": pruefungen,
+        "stimmig": all(p["ok"] for p in pruefungen),
     }
 
 
@@ -1888,6 +1940,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     mit_regel = [e for e in urteile if e.get("regel") is not None]
     widersprueche = [e for e in urteile if e["widerspruch"]]
     wliste = _widerspruch_liste(widersprueche)
+    wzeilen = _widerspruch_zeilen(widersprueche)
     fokus = None
     if fokus_id is not None:
         traf = next((i for i, e in enumerate(urteile)
@@ -2100,9 +2153,11 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                          if mit_behauptung else None),
         "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
         "widerspruch_anzahl": len(widersprueche),
-        "widerspruch": [{"id": e["id"], "erstellt": e["erstellt"],
-                         "audit_status": e["status"], "urteil": e["urteil"]}
-                        for e in widersprueche[:WIDERSPRUCH_LISTE]],
+        "widerspruch": wzeilen["zeilen"],
+        "widerspruch_felder": wzeilen["felder"],
+        "widerspruch_zeilen_regel": wzeilen["regel"],
+        "widerspruch_zeilen_pruefungen": wzeilen["pruefungen"],
+        "widerspruch_zeilen_stimmig": wzeilen["stimmig"],
         "widerspruch_gezeigt": wliste["gezeigt"],
         "widerspruch_obergrenze": wliste["obergrenze"],
         "widerspruch_gekuerzt": wliste["gekuerzt"],
