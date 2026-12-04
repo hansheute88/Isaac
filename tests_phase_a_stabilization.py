@@ -4903,3 +4903,53 @@ class TestToolArgumentGuard(unittest.TestCase):
                 validate_arguments({"type": "integer"}, True),
                 ["$: True is not of type 'integer'"],
             )
+
+    def test_guard_process_survives_the_first_call_and_is_reused(self):
+        """Der Regex-Guard startet seinen Kindprozess einmal, nicht pro Aufruf."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        first = guard_module._worker
+        self.assertIsNotNone(first, "erster Aufruf muss den Worker starten")
+
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+
+        self.assertIs(guard_module._worker, first, "zweiter Aufruf darf keinen neuen Prozess starten")
+        self.assertIsNone(first.poll())
+
+    def test_guard_process_is_replaced_after_a_budget_timeout(self):
+        """Nach einem Budget-Ablauf bleibt kein blockierter Kindprozess zurück."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
+            "required": ["q"],
+        }
+        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.2"}):
+            failures = guard_module.validate_arguments(schema, {"q": "a" * 40 + "!"})
+
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("budget", failures[0])
+        self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
+
+    def test_dead_guard_process_is_replaced_on_the_next_call(self):
+        """Ein abgestürzter Worker darf den Guard nicht dauerhaft blockieren."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        guard_module._worker.kill()
+        guard_module._worker.wait(timeout=5)
+
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        self.assertIsNone(guard_module._worker.poll())
