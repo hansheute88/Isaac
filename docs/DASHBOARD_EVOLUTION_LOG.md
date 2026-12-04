@@ -3936,3 +3936,89 @@ Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7b
 **Commit dieses Zyklus:** `02d3bba` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **48** im Artifact (9 neue datierte Fundstellen,
 keine undatierten Kandidaten). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 39 · 04.12.2026 · Beide Antworten tragen denselben Namen
+
+**Prüfung des Ist-Stands aus Zyklus 38 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `02d3bba` und `534d923` im Verlauf, `HEAD = 534d923` |
+| Remote-Verweis | `git ls-remote --heads origin …` → **`534d923df283…`**, identisch mit `HEAD` |
+| Kernel | lief (PID 29776), `GET /` **200**, `/healthz` **200** |
+| `/api/evidence/report` | `54 / 1124`, `smoke 1070` mit den drei Gründen, `widerspruch 27 / gezeigt 20 / gekuerzt true`, `belegt 0`, `ohne_behauptung 27`, vierte Gleichung `1124 = 1124`, `abgleich {stimmig true, geprueft 4}`, `snapshot **d9370f5b**…`, `?run=7c2624d4` → `position 5 von 54`, `stimmig true` |
+| `/api/evidence/behauptung` | `54 / 1124`, `smoke 1070`, `echt 54`, dieselben Gründe, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 27`, **4 Gleichungen**, `geprueft 4`, letzte `1124 = 1124` |
+| Divergenz zwischen den Endpunkten | **keine** in den Zahlen — aber `behauptung()` trug **kein** `snapshot` und **keinen** `ETag`-Header. Gleiche Zahlen, kein Beweis, dass beide Antworten denselben Bestand beschreiben |
+
+Das ist der Punkt: solange der zweite Endpunkt den Bestand nicht **benennt**, kann ein Leser zwei Antworten nicht
+vergleichen, sondern nur hoffen, dass zwischen den Abrufen kein Lauf dazukam. Alle übrigen Punkte aus Liste 48 fielen
+weg: Browser-Optik (Preview „Sign-in required"), R/W/X und Provider (Nutzerentscheidung), Berichtssignatur mit zweitem
+Zeitanker, Alarm-Zustellweg, Aufbewahrungspolicy, OWASP-Export (Spec nicht belegbar), Trace je Lauf/„held"/`record_*`
+(kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen), `belegt 0`/R1.
+
+**Recherche (neu seit Liste Rev 48, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| eosrio/hyperion-tools, *ADR 0027 Declare snapshot consistency per endpoint* — https://github.com/eosrio/hyperion-tools/blob/1a38d018cbc25aef3ac35636e11761ef8c9863f3/docs/adr/0027-declare-snapshot-consistency-per-endpoint.md | 17.10.2026 („status: accepted date: 2026-10-17") | Konsistenz gehört zum Vertrag **je Endpunkt**; „Do not silently downgrade a declared consistency guarantee" | Was ein Endpunkt zusagt, muss er ausweisen — nicht der Leser erraten |
+| javatask.dev, *Agents at the Data Boundary, Part 4: Pinning the Snapshot* — https://javatask.dev/blog/agents-at-the-data-boundary-part-4-pinning-the-snapshot/ | 18.11.2026 | „record a snapshot id in the tool result" — der Prüfer braucht die Id dort, wo er ohnehin hinsieht | Die Id gehört in **jede** Antwort, nicht nur in eine |
+| softwarepatternslexicon, *Derived read models and freshness* — https://softwarepatternslexicon.com/python-systems-design/queries-projections-and-capacity/derived-read-models-and-freshness | 23.11.2026 | „When an operator sees v4 on the primary and v3 in the overview, compare the version … for that same tenant" | Zwei Ansichten brauchen eine vergleichbare Version |
+| asyaofficial, *API Pagination Consistency* — https://www.asyaofficial.com/research/api-pagination-consistency | 16.10.2026 (akt. 29.11.2026) | Snapshot-Token statt „live walk"; die API muss sagen, ob sie live, begrenzt oder snapshot-gebunden liest | Derselbe Bestand, benannt — nicht bloss „aktuell" |
+| blog.duy.dev, *Pagination Needs a Consistency Contract* — https://blog.duy.dev/pagination-consistency-contract | 07.11.2026 | „A cursor does not create a snapshot" | Cursor ≠ Bestand; die Id ist der Bestand |
+| yehudabriskman.com, *One transaction, two different snapshots* — https://yehudabriskman.com/blog/postgresql-mvcc-and-statement-snapshots | 18.11.2026 | zwei Queries in einer Transaktion können zwei Snapshots sehen — „not a dirty read", trotzdem inkonsistent | Genau die Lage zweier Endpunkte auf denselben Zeilen |
+| Magpie-Tools, *ADR 0017 generation-stamped snapshots* — https://github.com/Magpie-Tools/magpie-backend/blob/main/docs/adr/0017-serve-dashboards-from-shared-generation-stamped-snapshots.md | 14.11.2026 (Owner decisions) | Dashboards lesen aus einem **generation-stamped** Snapshot; „Absent parts are null, never fabricated zeros" | Ein Stempel für alle Teile eines Blattes |
+| milanjovanovic.tech, *Eventual Consistency Explained* — http://milanjovanovic.tech/blog/eventual-consistency-dotnet | 27.10.2026 | „an authoritative per-entity version lets the consumer ignore duplicates and older versions" | Eine autoritative Version statt mehrerer Wahrheiten |
+| softwarepatternslexicon, *Cache and view versioning (TypeScript)* — https://softwarepatternslexicon.com/ts-systems-design/replay-and-projections/cache-and-view-versioning | 24.11.2026 | Cache-Einträge versionieren, Validator vor Darstellung prüfen | ETag = Validator der Antwort |
+
+Bewusst ausgelassen (kein im Quelltext belegbares Datum): arXiv **2611.19264** *Read Boundaries in Agent Memory*
+(inhaltlich nah — „sharing one PostgreSQL snapshot" —, aber die Seite nennt kein Veröffentlichungsdatum, nur die Id).
+
+**Der geschlossene Punkt: der zweite Endpunkt trägt denselben Snapshot-Namen (und Tag).**
+
+- `behauptung()` liefert `snapshot {id, regel, etag, rezept, bedeutung}` — dieselbe `snapshot_id` über dieselben Zeilen,
+  dieselbe `regel`, dasselbe `rezept` wie der Bericht.
+- Der Handler setzt `ETag: W/"<snapshot.id>"` und `Cache-Control: no-store`; ein `If-None-Match` auf den unveränderten
+  Bestand bekommt **304 ohne Body**.
+- Prüfstand-Karte: `#pruef-behauptung-snapshot` — „Bestand `<id>`… — derselbe Name wie im Bericht: gleiche Id heißt
+  gleicher Bestand; die Id ist aus den Zeilen nachrechenbar · `W/"…"`".
+
+**Echt gemessen am laufenden Kernel (PID 30983, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `/api/evidence/report` | **200** · `54 / 1124` · `smoke 1070` · `snapshot d9370f5b…` · `ETag W/"d9370f5b…"` |
+| `/api/evidence/behauptung` | **200** · `54 / 1124` · `smoke 1070` · `snapshot d9370f5b…` · **derselbe `ETag`** · `no-store` |
+| `snapshot.id` / `ETag` / `rezept` beider Antworten | **gleich** (`True`, `True`, `True`) |
+| `If-None-Match` auf `behauptung` | **304**, kein Body, `ETag` unverändert |
+| Id nur aus `snapshot.rezept` + den Zeilen der Antwort (kein Berichts-Code) | `d9370f5b…` = Bericht = Behauptung — **alle gleich**. (Der erste Versuch über die **Seite** mit `limit=50` ergab `fd8fd4d2…`; eine Seite ist nicht der Bestand — mit `limit=500` und allen 54 Zeilen stimmt es. Das ist die Zusage „Snapshot = Bestand, Seite = Ausschnitt", nicht ein Fehler.) |
+| Rohzahlen unabhängig (separater Prozess, `isaac.db` ro) | 1 124 Zeilen → `echt 54`, `smoke 1070`, gleiche Gründe; `laeufe`, `gelesen`, `smoke` in **beiden** Endpunkten gleich |
+
+**Was sich gegenüber Zyklus 38 geändert hat — und warum.** Bei der Messung (Boot #1) alles unverändert: **54 / 1124**,
+`smoke 1070`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 27`, `snapshot d9370f5b…` — dieser Start legte
+**keine** Goal-Läufe an. Der Endstart (PID 569) legte **drei** an: **57 / 1127**, `ohne_behauptung 30`, `snapshot
+c9292b12…`; `smoke` bleibt **1070**, `widerspruch` **27**, `belegt 0`, und beide Endpunkte tragen auch dort denselben
+Namen und `ETag`.
+
+**Prüfungen.** Block A **471 OK** (317,8 s; 468 + 3 neue Tests), Block B **114 OK** (75,0 s) = **585**, kein Verlust
+(468/114 → 471/114). Beide Blöcke mit **gestopptem** Kernel; `data/` danach **unverändert `a2f6fb06…`** (33 Dateien).
+Kernel-Schreibvorgänge des Endstarts einzeln: **8 Dateien** (`audit.jsonl`, `isaac.db` +3 Goal-Läufe,
+`background_state.json`, `decay_state.json`, `goal_digest_state.json`, `instincts.json`, `owner_goals.json`,
+`task_tool_states.json`). `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 215 155 Zeichen).
+Getrackter Baum (`c9b1ed9c…`, 822 Dateien) unverändert bis auf `dashboard.html`, `monitor_evidence.py`,
+`monitor_server.py`, `tests_dashboard_render.py`.
+
+Neu: `test_both_answers_name_the_same_bestand` (gleiche Id/Tag/Rezept, Id aus Rezept + Zeilen nachgerechnet),
+`test_the_claim_answer_carries_the_same_tag_over_real_http` (200 + gleicher `ETag` wie der Bericht, `no-store`, 304
+ohne Body, fremder Tag → 200) und `test_the_claim_card_names_the_same_bestand_as_the_report` (Karte).
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Fortschritt der kognitiven Kernel-Fähigkeit (A). Geändert: `monitor_evidence.py` (`behauptung`), `monitor_server.py`
+(Handler-Kopf), `dashboard.html` (Karte), `tests_dashboard_render.py`; Kernel, Executor, Memory, Governance nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt; keine Signatur, kein zweiter Zeitanker; kein
+`belegt`/R1; Provider, R/W/X-Erteilung, Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster bleiben
+Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `monitor_server.py`,
+`dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **49** im Artifact.

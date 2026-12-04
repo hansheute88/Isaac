@@ -2234,6 +2234,37 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertLess(view.index("f74bee3e"), view.index("abc12345"))
         self.assertNotIn("undefined", view)
 
+    def test_the_claim_card_names_the_same_bestand_as_the_report(self):
+        """Zyklus 39: die Behauptungs-Karte nennt die Snapshot-Id, die der Bericht nennt."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "behauptung": {
+                "ok": True, "regeln_sind_setzung": True,
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "laeufe": 3, "mit_behauptung": 1, "belegt": 0, "fraglich": 1,
+                "nicht_belegbar": 0, "ohne_behauptung": 2,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 0,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results vorhanden",
+                "behauptung_quellen": {"audit": 0, "task_results": 1},
+                "liste": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "abgleich": {"stimmig": True, "geprueft": 4, "gleichungen": []},
+                "gelesen": 3, "db_zeilen": 3, "cap": 50000, "gekuerzt": False,
+                "hinweis": None, "smoke": 0, "echt": 3, "smoke_gruende": {},
+                "snapshot": {"id": "e" * 64, "regel": "snapshot.id = SHA-256 …",
+                             "etag": 'W/"' + "e" * 64 + '"',
+                             "rezept": {"felder": ["id"]},
+                             "bedeutung": "Derselbe Bestand, derselbe Name wie im Bericht"},
+                "bestand_von": "2026-12-01 10:00:00",
+                "bestand_bis": "2026-12-01 12:00:00",
+                "gemessen_um": "2026-12-04 08:40:00"},
+        })
+        self.assertIn("pruef-behauptung-snapshot", view)
+        self.assertIn("eeeeeeeeeeee…", view)
+        self.assertIn("derselbe Name wie im Bericht", view)
+        self.assertIn("W/&quot;", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_claim_card_reconciles_rows_and_runs(self):
         """Zyklus 38: auch die Behauptungs-Karte nennt die Zeilen ohne Lauf."""
         view = self._run({
@@ -3109,6 +3140,55 @@ class TestBelegAbdeckung(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.me.behauptung(limit=501)
 
+    def test_both_answers_name_the_same_bestand(self):
+        """Zyklus 39: Bericht und Behauptung nennen dieselbe Snapshot-Id — nachrechenbar."""
+        import hashlib
+        db = self.data / "isaac.db"
+        if db.exists():
+            db.unlink()
+        con = sqlite3.connect(db)
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("r-1", "2026-12-01T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("r-2", "2026-12-01T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("stub-1", "2026-12-01T12:00:00", "Testlauf", "", 1.0, 1, "stub")])
+            con.commit()
+        finally:
+            con.close()
+        (self.data / "audit.jsonl").write_text(
+            json.dumps({"typ": "task", "task_id": "r-1", "status": "done",
+                        "ts": "2026-12-01T10:00:00"}) + "\n", encoding="utf-8")
+        self.me._CACHE.update({"key": None, "at": 0.0, "runs": [], "scan": 0})
+
+        bericht = self.me.report(limit=50)
+        behauptung = self.me.behauptung()
+        self.assertEqual(behauptung["snapshot"]["id"], bericht["snapshot"]["id"],
+                         "zwei Antworten über denselben Bestand tragen denselben Namen")
+        self.assertEqual(behauptung["snapshot"]["etag"], f'W/"{bericht["snapshot"]["id"]}"')
+        self.assertEqual(behauptung["snapshot"]["rezept"], bericht["snapshot"]["rezept"])
+        self.assertEqual(behauptung["laeufe"], bericht["bestand"]["laeufe"])
+        self.assertEqual(behauptung["smoke"], bericht["bestand"]["smoke"])
+        self.assertIn("derselbe Name wie im Bericht", behauptung["snapshot"]["bedeutung"])
+
+        # Nachrechnen nur aus Rezept und Zeilen — kein Wissen über den Code.
+        rez = behauptung["snapshot"]["rezept"]
+        zeilen = []
+        for z in sorted(bericht["zeilen"], key=lambda x: str(x[rez["sortierung_feld"]] or "")):
+            teile = []
+            for feld in rez["felder"]:
+                wert = z.get(feld)
+                if feld == "widerspruch":
+                    wert = rez["widerspruch_wahr"] if wert else rez["widerspruch_falsch"]
+                elif wert is None:
+                    wert = rez["status_leer"]
+                teile.append(str(wert))
+            zeilen.append(rez["feld_trenner"].join(teile))
+        roh = rez["praefix"] + rez["zeilen_trenner"].join(zeilen)
+        nachgerechnet = hashlib.sha256(roh.encode(rez["kodierung"])).hexdigest()
+        self.assertEqual(nachgerechnet, behauptung["snapshot"]["id"])
+
     def test_the_claim_answer_names_the_rows_it_did_not_count(self):
         """Zyklus 38: `behauptung()` nennt die Smoke-Zeilen genauso wie der Bericht."""
         db = self.data / "isaac.db"
@@ -3802,6 +3882,53 @@ class TestReportHTTP(unittest.TestCase):
         self.assertTrue(body["abgleich"]["stimmig"])
         # Die Smoke-Zeile wird nicht geurteilt: kein Urteil für sie in den Zeilen.
         self.assertNotIn("smoke-1", [z["id"] for z in body["zeilen"]])
+
+    def test_the_claim_answer_carries_the_same_tag_over_real_http(self):
+        """Zyklus 39: `behauptung` über echtes HTTP — gleicher ETag wie der Bericht, 304."""
+        import asyncio
+        self._bestand()
+
+        async def probe():
+            from aiohttp import ClientSession, web
+            import monitor_server as ms
+            app = web.Application()
+            app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+            app.router.add_get("/api/evidence/behauptung", ms.evidence_behauptung_handler)
+            runner = web.AppRunner(app)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]
+            aus = {}
+            try:
+                async with ClientSession() as session:
+                    async with session.get(f"http://127.0.0.1:{port}/api/evidence/report") as res:
+                        aus["report"] = (res.status, res.headers.get("ETag"), await res.json())
+                    async with session.get(f"http://127.0.0.1:{port}/api/evidence/behauptung") as res:
+                        aus["behauptung"] = (res.status, res.headers.get("ETag"),
+                                             res.headers.get("Cache-Control"), await res.json())
+                    async with session.get(f"http://127.0.0.1:{port}/api/evidence/behauptung",
+                                           headers={"If-None-Match": aus["behauptung"][1]}) as res:
+                        aus["wiederholt"] = (res.status, await res.read())
+                    async with session.get(f"http://127.0.0.1:{port}/api/evidence/behauptung",
+                                           headers={"If-None-Match": 'W/"0000"'}) as res:
+                        aus["fremd"] = (res.status, await res.json())
+            finally:
+                await runner.cleanup()
+            return aus
+
+        aus = asyncio.run(probe())
+        status, tag, cache, body = aus["behauptung"]
+        self.assertEqual(status, 200)
+        self.assertEqual(tag, 'W/"' + body["snapshot"]["id"] + '"')
+        self.assertEqual(body["snapshot"]["etag"], tag, "Header und Antwort nennen denselben Tag")
+        self.assertEqual(cache, "no-store")
+        self.assertEqual(tag, aus["report"][1],
+                         "Bericht und Behauptung tragen denselben Tag für denselben Bestand")
+        self.assertEqual(body["snapshot"]["id"], aus["report"][2]["snapshot"]["id"])
+        self.assertEqual(aus["wiederholt"][0], 304)
+        self.assertEqual(aus["wiederholt"][1], b"")
+        self.assertEqual(aus["fremd"][0], 200)
 
     def test_one_run_over_real_http_is_the_same_row(self):
         """Zyklus 36: echte HTTP-Antwort für `run=<id>`, 400 für Unbekanntes, kein 304."""

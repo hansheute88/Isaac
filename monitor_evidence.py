@@ -1346,6 +1346,10 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         g["formel"] = f"{g['links']} = {g['rechts']}"
         g["zeitraum"] = (f"{_ts_text(min(zeiten))} bis {_ts_text(max(zeiten))}"
                           if zeiten else "kein Zeitstempel im Bestand")
+    # Zyklus 39: derselbe Bestand, derselbe Name. Die Id wird über dieselben Zeilen
+    # und dasselbe Rezept gebildet wie im Bericht — zwei Antworten lassen sich damit
+    # vergleichen, statt es zu hoffen.
+    snap = snapshot_id(urteile)
     return {
         "ok": True,
         "quelle": (f"task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} von {zeilen} "
@@ -1402,6 +1406,16 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
                             "geurteilt noch gezählt, aber ausgewiesen — "
                             "`laeufe + smoke = gelesen`; welcher Grund greift, steht in "
                             "`smoke_gruende`, die Regel im Klartext in `smoke_regel`"),
+        "snapshot": {
+            "id": snap,
+            "regel": SNAPSHOT_REGEL,
+            "etag": f'W/"{snap}"',
+            "rezept": dict(SNAPSHOT_REZEPT),
+            "bedeutung": ("Derselbe Bestand, derselbe Name wie im Bericht: die Id wird über "
+                          "dieselben Zeilen und dasselbe Rezept gebildet und ist in beiden "
+                          "Antworten gleich, solange sich der Bestand nicht ändert — zwei "
+                          "Antworten lassen sich damit vergleichen, statt es zu hoffen"),
+        },
         "bestand_von": _ts_text(min(zeiten)) if zeiten else None,
         "bestand_bis": _ts_text(max(zeiten)) if zeiten else None,
         "gemessen_um": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

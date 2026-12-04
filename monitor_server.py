@@ -119,8 +119,16 @@ async def evidence_behauptung_handler(request):
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     try:
-        return web.json_response(behauptung(limit=limit) if limit is not None
-                                 else behauptung())
+        daten = behauptung(limit=limit) if limit is not None else behauptung()
+        # Zyklus 39: derselbe Bestand trägt denselben Tag — auch hier no-store, und ein
+        # If-None-Match auf den unveränderten Bestand bekommt 304 ohne Body.
+        snap = str((daten.get("snapshot") or {}).get("id") or "")
+        kopf = {"Cache-Control": "no-store"}
+        if snap:
+            kopf["ETag"] = _etag_fuer(snap)
+            if _etag_wert(request.headers.get("If-None-Match")) in (snap, "*"):
+                return web.Response(status=304, headers=kopf)
+        return web.json_response(daten, headers=kopf)
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
     except Exception as e:                # nie ein erfundenes Urteil
