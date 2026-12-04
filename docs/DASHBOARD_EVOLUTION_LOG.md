@@ -5581,3 +5581,57 @@ Gate „held" (kernel-blockiert); Offset in `audit.jsonl` (Kernel-Schreibpfad); 
 **Commit dieses Zyklus:** `e13efb3` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **61** im Artifact (7 neue datierte Fundstellen,
 2 ausgelassene benannt). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+## Zyklus 52 · 04.12.2026 · Die Snapshot-Id nennt jetzt ihre Basis
+
+**Ist-Stand 51 (11:22:35) exakt bestätigt — keine Abweichung.** `HEAD = REMOTE = 1842654`, Kernel PID 18303, `/` und `/healthz` 200; `report` 96 / 1166, smoke 1070, echt 96, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 69`, Gleichungen `27 = 27 · 0 = 0 · 96 = 96 · 1166 = 1166`, `snapshot 9a45a607…` und derselbe ETag in beiden Antworten, Liste 50 gezeigt / 46 nicht gezeigt / `stimmig`, Felder 56 / 71 beidseitig `stimmig`, Zeilenvertrag 50 × 15, Widerspruchszeilen `20 = 20` zweifach, Reihenfolge `96 = 96` · `93 = 93` beidseitig `stimmig`, Seite = Liste 50/50.
+
+### Offene Kandidaten, geprüft und verworfen (in dieser Reihenfolge)
+
+1. **Offset in `audit.jsonl`** — der fehlende Offset liegt im Kernel-Schreibpfad (`audit.py`); er ist nur mit einem Eingriff am Protokoll belegbar, nicht über HTTP. **Verworfen**, wie im Auftrag vorgesehen.
+2. **Cursor-Signatur (HMAC) · Berichtssignatur** — beide brauchen einen Schlüssel, also eine Nutzerentscheidung. **Verworfen.**
+3. **`unknown`-Liste (0 Läufe) trägt kein `satz`/`provider`** — im Bestand ist die Liste leer; ein Fix wäre am laufenden Kernel nicht belegbar. **Verworfen.**
+4. **`behauptung?run=<id>`** — die Liste lehnt unbekannte Parameter *absichtlich* mit 400 ab (Zyklus 41). Kein Defekt, sondern Vertrag. **Verworfen.**
+5. **`If-None-Match` / `Vary` / 406 / Parametergrenzen auf beiden Endpunkten** — gemessen: beide 304 ohne Body mit `Vary: Accept`, beide 406 mit `angeboten ["application/json"]` (auch bei `application/xml, */*;q=0`), beide 200 für `*/*` und `application/json`; `behauptung` lehnt unbekannte, doppelte, leere und ungültige `limit` genauso ab wie der Bericht. **Kein Defekt gefunden.**
+6. **`snapshot.basis` — geschlossen (der Punkt dieses Zyklus).** Die Antwort trug Id, Rezept und ETag, aber weder die Zahl der Läufe noch den Zeitraum, über den die Id gebildet wurde. Nachrechnen konnte sie nur, wer den vollständigen Bestand selbst las — also niemand, der die Antwort in der Hand hat.
+
+### Was gebaut wurde
+
+`snapshot.basis` (in **beiden** Antworten, `basis_stimmig` daneben) nennt Läufe, gelesene und rohe Zeilen, Obergrenze, ersten und letzten Zeitstempel und die Rezeptfelder; `SNAPSHOT_BASIS_REGEL` sagt im Klartext, dass sich die Id damit gegen `task_results` halten lässt (Zeilen, `min(ts)`, `max(ts)`). Zwei Prüfungen halten die Basis gegen die Zahlen derselben Antwort (`102 = 102`, `1172 = 1172` je Antwort). Karte `#pruef-snapshot-basis` zeigt Basis, Zeitraum, Feldzahl und beide Formeln.
+
+### Echt gemessen (Endstart 11:38:42, PID 23505)
+
+| Prüfung | Ergebnis |
+|---|---|
+| `report` | **102 / 1172** · smoke 1070 · echt 102 · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 75` · `27 = 27 · 0 = 0 · 102 = 102 · 1172 = 1172` · `snapshot 67c8a3a8…` |
+| `behauptung` | 102 / 1172 · **50 gezeigt / 52 nicht gezeigt** · `stimmig` · gleicher ETag |
+| **`snapshot.basis` neu** | `102` Läufe, `1172` gelesen, `1172` roh, `2026-11-30 04:22:24 → 2026-12-04 11:38:25`, 7 Rezeptfelder, `basis_stimmig true`, `102 = 102` · `1172 = 1172` — **in beiden Antworten gleich** |
+| Felder / Schema | 56 / 71, beide `schema_stimmig true` |
+| Zeilenvertrag | 50 Zeilen × 15 Felder, `zeilen_stimmig true`; `run=<id>` liefert 1 Zeile × 15, `satz`/`provider`/`regel` identisch zur Listenzeile |
+| Widerspruchszeilen | `20 = 20` · `20 = 20`, `widerspruch_zeilen_stimmig true` beidseitig |
+| Reihenfolge | `102 = 102` · `99 = 99` beidseitig, `reihenfolge_stimmig true`, Seite = Liste **102 Ids in identischer Ordnung** |
+| 304 / 406 / 200 | beide Endpunkte 304 ohne Body mit `Vary: Accept`; 406 mit `["application/json"]` für XML, CSV und `application/xml, */*;q=0`; 200 für `*/*` und `application/json` |
+| Filter + Cursor | Seite 1 Position 0/27 (5 Zeilen, Cursor), Seite 2 Position 5, `snapshot.gleich true`, `seite.stimmig true`, keine Überschneidung, alle 27 eindeutig = `widerspruch_anzahl`; Cursor ohne Filter → 400 |
+| 400 | unbekannt, `limit=0/501/abc`, `nur` leer, `nur` unbekannt, `nur`+`run`, `cap` — alle 400 mit Grund |
+| Zeit | `generiert_um_iso 2026-12-04T11:38:58+00:00`, Zone `UTC`, Offset `+0000`, `date -u` 11:38:42/11:39 → verträglich; `behauptung` nennt dasselbe als `gemessen_um(_iso)` |
+
+### Lauf-Differenz, je Ausschüttung vorgerechnet
+
+Unabhängig aus `task_results` (eigene SQL, kein Berichtscode): `1172 = 102 echt + 1070 smoke`, echter Zeitraum `2026-11-30 04:22:24 → 2026-12-04 11:38:25` — **identisch mit `snapshot.basis`**. Seit dem Stand 96 / 1166 (Grenze `2026-12-04 11:20:44`) sind **6 Zeilen** dazugekommen, in **zwei** Goal-Ausschüttungen zu je 3: `11:35:38` (`7e7a67d7`, `9339d30f`, `dd8344de`) und `11:38:25` (`45e2c7a4`, `52cc9675`, `688d787d`), alle sechs mit audit `failed`. Damit `96+6 = 102`, `1166+6 = 1172`, `ohne_behauptung 69+6 = 75`, `liste_nicht_gezeigt 46+6 = 52`; `smoke 1070` und `widerspruch 27` unverändert. Neue Id `67c8a3a8…` statt `9a45a607…` — zwei Ausschüttungen ändern den Bestand, die Id benennt ihn.
+
+### Recherche (neu seit Revision 61)
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [hesela.com — Object ETags: checksums and conditional writes are different](https://hesela.com/analyses/object-etags-checksums-conditional-writes) | 12.10.2026 | „Record the type as well as the algorithm“ — `FULL_OBJECT` und `COMPOSITE` decken Unterschiedliches ab; ein Digest ohne Reichweite ist keine Aussage |
+| [zylos.ai — A 304 Is Not a Publication Date](https://zylos.ai/research/2026-10-18-http-revalidation-evidence) | 18.10.2026 | Schwacher Validator sagt Äquivalenz, nicht Byte-Gleichheit; „a digest can identify those inspected bytes; it cannot … prove the author's assertions true“ |
+| [leviathansystems.co — An S3 ETag Is Not Always a File Checksum](https://www.leviathansystems.co/articles/ai-dataset-s3-etag-versus-checksum-integrity) | 20.10.2026 | Algorithmus, Reichweite und Kodierung feststellen, sonst vergleicht man Werte über verschiedene Rechnungen |
+| [aiundetectable.com — Test HTTP Validators in AI-Written Servers](https://aiundetectable.com/posts/a-304-is-not-a-short-200-test-validators-ai-written-http-server) | 03.09.2026 | Ein starker Validator muss sich ändern, sobald sich im 200er etwas Beobachtbares ändert |
+| [api-contract.com — ETag and If-None-Match Conditional Requests](https://api-contract.com/api-design-fundamentals-architecture/statelessness-caching-strategies/etag-and-if-none-match-conditional-requests) | 31.07.2026 | „hash the canonical representation“ — der Tag folgt der Darstellung, nicht dem Wunsch des Clients |
+| [refontelearning.com — HTTP If-Match: Prevent Lost Updates With Atomic Checks](https://www.refontelearning.com/blog/http-if-match-atomic-lost-update-prevention) | 19.09.2026 | „An opaque validator derived from the same state as the response body“ — Zustand und Tag gehören zusammen |
+
+Bewusst ausgelassen: oneuptime.com 24.08.2026 (schon in 39–61 als ausgelassen geführt), softwarepatternslexicon.com 23.11.2026 (Domain und Datum wie Liste 61), refontelearning.com 22.09.2026 (Domain bereits in diesem Zyklus), johnkavanagh.co.uk 26.02.2024 (zu alt für „ab heute“).
+
+### Grenzen und offen
+
+Prüfstand: Block A **507 OK** (501 + 3 neue + 3 bestehende Kartentests; ein erster Lauf war rot, weil ich `tests_isaac30day_evidence` statt `tests_isaac_30day_evidence` aufrief — Modulname korrigiert, keine Prüfung abgeschwächt), Block B **114 OK**, `sanity_check.py` OK, `node --check` OK (178 111 Zeichen). `data/`: 24 Kerndateien unberührt; geändert haben nur der Kernel — Goal-Ausschüttungen 11:35:28/11:38:25 (`isaac.db`, `owner_goals.json`, `decay_state.json`, `background_state.json`, `task_tool_states.json`, `goal_digest_state.json`), der Endstart (`isaac.db-wal/-shm`) und ein Hintergrund-Tick 11:40:25 (`audit.jsonl`, `instincts.json`) — kein Test schreibt dorthin. **Nicht geprüft:** Browser-Optik („Sign-in required“), kein Chat-Lauf. Offen bleiben `belegt 0`/R1, die vier alten `running`-Läufe, der Offset in `audit.jsonl`, `data/`-Bestand, Cursor-/Berichtssignatur und alle Nutzerentscheidungen (Provider, R/W/X, zweiter Zeitanker, Backup-Medium, Keyset, EU-AI-Act).

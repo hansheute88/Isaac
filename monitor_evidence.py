@@ -1408,6 +1408,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     # und dasselbe Rezept gebildet wie im Bericht — zwei Antworten lassen sich damit
     # vergleichen, statt es zu hoffen.
     snap = snapshot_id(urteile)
+    sbasis = _snapshot_basis(urteile, meta, zeiten)
     zeit = _zeit_bezug()
     antwort = {
         "ok": True,
@@ -1480,6 +1481,8 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         "snapshot": {
             "id": snap,
             "regel": SNAPSHOT_REGEL,
+            "basis": sbasis,
+            "basis_stimmig": sbasis["stimmig"],
             "etag": f'W/"{snap}"',
             "rezept": dict(SNAPSHOT_REZEPT),
             "bedeutung": ("Derselbe Bestand, derselbe Name wie im Bericht: die Id wird über "
@@ -1630,6 +1633,48 @@ SNAPSHOT_REGEL = (
     "wenn kein Status gespeichert ist. Maschinenlesbar steht dasselbe in "
     "`snapshot.rezept`. Die Id benennt den Bestand einer Antwort; sie friert nichts "
     "ein, sie macht Änderungen zwischen zwei Seiten sichtbar")
+
+# ── Die Basis der Snapshot-Id (Zyklus 52) ─────────────────────────
+# Die Id wurde über den Bestand gebildet, aber die Antwort nannte weder, über wie
+# viele Zeilen noch über welchen Zeitraum — nachrechnen konnte sie nur, wer den
+# vollständigen Bestand selbst las. `snapshot.basis` sagt es: Anzahl der Läufe,
+# gelesene und rohe Zeilen, Obergrenze, erster und letzter Zeitstempel, die Felder
+# des Rezepts. Zwei Prüfungen halten die Basis gegen die Zahlen derselben Antwort;
+# von außen ist sie gegen `task_results` prüfbar (Anzahl, min/max `ts`).
+SNAPSHOT_BASIS_REGEL = (
+    "`snapshot.basis` nennt, worüber die Id gebildet wurde: Anzahl der geurteilten "
+    "Läufe, gelesene und rohe Zeilen, Obergrenze, ersten und letzten Zeitstempel "
+    "sowie die Felder des Rezepts — damit lässt sich die Id gegen `task_results` "
+    "halten (Zeilen, `min(ts)`, `max(ts)`) statt sie zu glauben")
+
+
+def _snapshot_basis(urteile: list[dict], meta: dict, zeiten: list) -> dict:
+    """Basis-Angabe zur Snapshot-Id, mit zwei Prüfungen (Zyklus 52)."""
+    basis = {
+        "laeufe": len(urteile),
+        "gelesen": meta["gelesen"],
+        "db_zeilen": meta["db_zeilen"],
+        "cap": meta["cap"],
+        "von": _ts_text(min(zeiten)) if zeiten else None,
+        "bis": _ts_text(max(zeiten)) if zeiten else None,
+        "felder": list(SNAPSHOT_FELDER),
+        "regel": SNAPSHOT_BASIS_REGEL,
+    }
+    pruefungen = [
+        {"name": "Basis nennt so viele Läufe wie die Antwort",
+         "links": basis["laeufe"], "rechts": len(urteile),
+         "nenner": "geurteilte Läufe dieser Antwort"},
+        {"name": "Basis nennt so viele gelesene Zeilen wie die Antwort",
+         "links": basis["gelesen"], "rechts": meta["gelesen"],
+         "nenner": "`bestand.gelesen` dieser Antwort"},
+    ]
+    for p in pruefungen:
+        p["ok"] = p["links"] == p["rechts"]
+        p["formel"] = f"{p['links']} = {p['rechts']}"
+    basis["pruefungen"] = pruefungen
+    basis["stimmig"] = all(p["ok"] for p in pruefungen)
+    return basis
+
 
 # ── Widerspruchs-Liste (Zyklus 34) ────────────────────────────────
 # Der Bericht zählte Widersprüche und zeigte stillschweigend nur 20 davon — bei 27
@@ -2081,9 +2126,13 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
          "formel": (f"{sum(1 for e in zeilen if str(e.get('id') or '') in bestand_ids)}"
                     f" = {len(zeilen)}")},
     ]
+    zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
+    sbasis = _snapshot_basis(urteile, meta, zeiten)
     snapshot = {
         "id": snap,
         "regel": SNAPSHOT_REGEL,
+        "basis": sbasis,
+        "basis_stimmig": sbasis["stimmig"],
         "bei_cursor": (position.get("snapshot") if position is not None else None),
         "gleich": (None if position is None else position.get("snapshot") == snap),
         "bedeutung": ("Der Bestand, über den diese Antwort gerechnet wurde — benannt, "

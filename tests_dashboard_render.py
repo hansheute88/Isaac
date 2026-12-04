@@ -2441,6 +2441,57 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3 = 3 ✓", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_snapshot_basis_card_names_count_and_range(self):
+        """Zyklus 52: die Karte nennt die Basis der Snapshot-Id und rechnet sie nach."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None, "behauptung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 11:30:00",
+                "generiert_um_iso": "2026-12-04T11:30:00+00:00",
+                "zeitzone": "UTC", "utc_offset": "+0000",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "snapshot": {"id": "a" * 64, "regel": "snapshot.id = SHA-256 …",
+                             "etag": 'W/"' + "a" * 64 + '"',
+                             "bedeutung": "Der Bestand, über den diese Antwort gerechnet wurde",
+                             "basis_stimmig": True,
+                             "basis": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                                       "von": "2026-12-04 10:00:00",
+                                       "bis": "2026-12-04 12:00:00",
+                                       "felder": ["id", "erstellt", "status"],
+                                       "regel": "`snapshot.basis` nennt, worüber die Id gebildet wurde",
+                                       "pruefungen": [
+                                           {"name": "Basis nennt so viele Läufe wie die Antwort",
+                                            "formel": "3 = 3", "ok": True}]}},
+                "bestand": {"laeufe": 3, "gelesen": 3, "db_zeilen": 3, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None, "smoke": 0, "echt": 3,
+                            "bestand_von": "2026-12-04 10:00:00",
+                            "bestand_bis": "2026-12-04 12:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 2},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+                "widerspruch_anzahl": 0, "widerspruch": [], "widerspruch_gezeigt": 0,
+                "widerspruch_obergrenze": 20, "widerspruch_gekuerzt": False,
+                "unknown": {"anzahl": 0, "bedeutung": "keine Regel", "laeufe": [],
+                            "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 3,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [], "zeilen_felder": [], "zeilen_regel": "x",
+                "zeilen_pruefungen": [], "zeilen_stimmig": True,
+                "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [{"name": "x", "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 4},
+            }})
+        self.assertIn('id="pruef-snapshot-basis"', view)
+        self.assertIn("Snapshot-Basis: 3 Läufe aus 3 gelesenen Zeilen", view)
+        self.assertIn("2026-12-04 10:00:00 bis 2026-12-04 12:00:00", view)
+        self.assertIn("3 Felder im Rezept", view)
+        self.assertIn("3 = 3 ✓", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_cut_claim_list_names_count_and_place(self):
         """Zyklus 47: die Karte nennt die Zahl der gezeigten und der fehlenden Läufe."""
         view = self._run({
@@ -5323,3 +5374,66 @@ class TestBeideAntwortenSortierenGleich(unittest.TestCase):
         self.assertEqual([z["id"] for z in rpt["zeilen"]],
                          [z["id"] for z in lst["liste"]],
                          "auch bei gleicher Grenze dieselben Läufe")
+
+
+class TestSnapshotNenntSeineBasis(unittest.TestCase):
+    """Zyklus 52: Die Snapshot-Id nannte nicht, worüber sie gebildet wurde.
+
+    Die Antwort trug Id, Rezept und ETag, aber weder die Zahl der Läufe noch den
+    Zeitraum. Nachrechnen konnte die Id nur, wer den vollständigen Bestand selbst
+    las. `snapshot.basis` nennt jetzt Anzahl, gelesene und rohe Zeilen, Obergrenze,
+    ersten und letzten Zeitstempel und die Rezeptfelder — und hält das in zwei
+    Prüfungen gegen die Zahlen derselben Antwort. Von außen ist die Basis gegen
+    `task_results` prüfbar (Zeilen, min(ts), max(ts)).
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="basis52_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("b-1", "2026-12-04T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("b-2", "2026-12-04T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("b-3", "2026-12-04T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        (self.tmp / "audit.jsonl").write_text("", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_the_basis_names_count_and_time_range_of_the_id(self):
+        import monitor_evidence as me
+        for name, antwort in (("report", me.report(limit=10)),
+                              ("behauptung", me.behauptung(limit=10))):
+            basis = antwort["snapshot"]["basis"]
+            self.assertEqual(basis["laeufe"], 3, name)
+            self.assertEqual(basis["gelesen"], 3, name)
+            rahmen = antwort.get("bestand") or antwort
+            self.assertEqual(basis["von"], rahmen.get("bestand_von", antwort.get("bestand_von")), name)
+            self.assertEqual(basis["bis"], rahmen.get("bestand_bis", antwort.get("bestand_bis")), name)
+            self.assertEqual(basis["felder"], list(me.SNAPSHOT_FELDER), name)
+            self.assertTrue(basis["stimmig"], name)
+            self.assertTrue(antwort["snapshot"]["basis_stimmig"], name)
+            self.assertEqual([p["formel"] for p in basis["pruefungen"]],
+                             ["3 = 3", "3 = 3"], name)
+
+    def test_both_answers_name_the_same_basis(self):
+        import monitor_evidence as me
+        rpt = me.report(limit=10)
+        lst = me.behauptung(limit=10)
+        self.assertEqual(rpt["snapshot"]["id"], lst["snapshot"]["id"])
+        for feld in ("laeufe", "gelesen", "db_zeilen", "von", "bis", "felder"):
+            self.assertEqual(rpt["snapshot"]["basis"][feld],
+                             lst["snapshot"]["basis"][feld], feld)
