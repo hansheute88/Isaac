@@ -3560,3 +3560,94 @@ Keyset/Rotation; EU-AI-Act-Fenster.
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **44** im Artifact (7 neue datierte Fundstellen,
 10 verworfene ohne belegbares Datum, 1 Dublette zu Liste 41 ausdrücklich nicht erneut eingetragen). Der Hash-Nachtrag
 ist ein eigener, zweiter Commit.
+
+### Zyklus 35 · 04.12.2026 · Das Snapshot-Rezept steht maschinenlesbar da — und `status` heißt jetzt, was es ist
+
+**Prüfung des Ist-Stands aus Zyklus 34 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits im Verlauf | `313a8b4` und `9778103` vorhanden, `HEAD = 9778103` |
+| Remote-Verweis | `git ls-remote --heads origin fix/kernel-rwx-contract-and-guardrail-recovery` → **`9778103ea7fd…`**, identisch mit `HEAD` |
+| Kernel | lief **nicht** (`/healthz` → `000`). Die zwei zusätzlich sichtbaren PIDs mit Projekt-`cwd` waren die prüfende Shell selbst (ihre Kommandozeile enthält das Suchmuster), kein Kernel — nach dem Start blieb nur der fremde Prozess `11884` mit leerem `cwd`, unangetastet |
+| Bericht | nach dem Start: `laeufe **42**`, `db_zeilen **1112**`, `widerspruch 27`, `gezeigt 20`, `gekuerzt true`, `belegt 0` |
+| Abweichung zur Vorgabe (39 Läufe / 1109 Zeilen) | **erklärt, kein Defekt:** die Datenbank hatte vor dem Boot **1109** Zeilen (`SELECT COUNT(*)`, ro) und 39 echte Läufe; der Boot legte wie in jedem Takt **drei echte Goal-Läufe** an → 42/1112. `widerspruch 27`, `gezeigt 20`, `gekuerzt true` sind unverändert |
+
+Nichts zu reparieren; der Push und die Zahlen aus Zyklus 34 stimmen. **Zwei Kernelstarts** in diesem Takt (der erste für diese Prüfung mit dem alten Stand, der zweite nach der Änderung für die Messung) — der zweite fügte **keine** weiteren Läufe hinzu (`goal_digest_state` erkennt die Goal-Läufe wieder), der Bestand blieb bei 42/1112.
+
+**Recherche (neu seit Liste Rev 44, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| GautamTalksDev/mcp-pin, *Tool definition hash v1* — https://github.com/GautamTalksDev/mcp-pin/blob/main/docs/TOOL_DEFINITION_HASH.md | 05.10.2026 („Status: draft … 5 October 2026") | „one recipe, with test vectors, so that independent implementations get the same hash"; zwei Implementierungen stimmen über 20 000 Zufallswerte überein | Genau der Punkt: ein Rezept, das ein fremder Prozess nachbauen kann |
+| agenticworkflowprotocol AEP-0010, *Digest canonicalization* — https://github.com/agenticworkflowprotocol/agenticworkflowprotocol.org/blob/main/aep/0010-digest-canonicalization.md | 09.10.2026 („Created") | fünf konkrete Gründe, warum zwei Implementierungen für **dieselbe** Datei verschiedene Digests rechnen (YAML-Skalare, Zahlen, Surrogate, Erweiterungsfelder, Wrapper) | Prosa allein reicht nicht — die Feldliste muss dastehen |
+| joeyvictorino/assay, *ADR 0002 Canonical JSON* — https://github.com/joeyvictorino/assay/blob/main/docs/adr/0002-canonical-json-in-repo.md | 07.10.2026 („Accepted") | „A hash is only useful if every party computes it over the same bytes"; library output ist keine Spezifikation | Bibliotheks-Verhalten ist keine Zusage |
+| AbdelStark/tessera, *RFC-0003 Canonical Encoding* — https://github.com/AbdelStark/tessera/blob/main/docs/rfcs/RFC-0003-canonical-encoding.md | 15.10.2026 („Created") | Format so einfach, dass man es **zweimal ohne gemeinsamen Code** implementieren kann; each value has exactly one encoding | Das ist der Maßstab für Isaacs Rezept |
+| AbdelStark/tessera, *RFC-0060 Log Manifeste* — https://github.com/AbdelStark/tessera/blob/main/docs/rfcs/RFC-0060-log-manifests.md | 24.10.2026 | Testvektoren für Inclusion-Proofs, plus Verifikation durch einen **unabhängigen** Hash-Baum | Prüfung durch zweiten Pfad, nicht durch sich selbst |
+| redact-secret/pii-eval, *ADR 0003 Canonical Serialization* — https://github.com/redact-secret/pii-eval/blob/main/docs/adr/0003-canonical-serialization-and-semantic-digest.md | 02.10.2026 | Sortierung und Escaping **explizit** festgelegt, Sets in kanonischer Ordnung, sonst `non-canonical-order` statt Normalisierung | Nicht normalisieren, ablehnen — dieselbe Haltung wie Isaacs 400er |
+| luff-llc/colophon, *Conformance 0.5* — https://github.com/luff-llc/colophon/blob/main/conformance/0.5/README.md | 16.11.2026 („frozen") | „Every expected outcome is the spec author's reading of the text" — und keine zweite Sprache hat es nachgerechnet | Ehrlich: ein Vektor ohne Nachbau ist eine Lesart, kein Beweis |
+| Mayur021, *signature-key test vectors* — https://github.com/Mayur021/signature-key-test-vectors | 13.10.2026 | „A published Signature value proves only that some verifier agrees with it" — deshalb wird die Signatur-Basis mitveröffentlicht | Ein Hash ohne sein Rezept beweist nur Übereinstimmung mit sich selbst |
+| MarkovianProtocol/canoncheck — https://github.com/MarkovianProtocol/canoncheck | 02.07.2026 | „two independent implementations … must produce byte-identical canonical bytes"; sonst bedeutet „recomputable" nichts | Derselbe Maßstab, werkzeugseitig |
+
+Nicht aufgenommen (kein Datum in der Quelle belegbar): `gateway-fm/oz-policy-builder` *CANONICAL-HASHING* (inhaltlich der
+beste Treffer — „a hash is only evidence if someone other than its author can recompute it" —, aber ohne Datum) ·
+`chiragrajputuss-code/deposition` *008-canonical-json* · `InterCooperative-Network/icn` *CANONICAL_ENCODING* ·
+`bartytime4life/Kansas-Frontier-Matrix` *CANONICALIZATION* (nur Inhaltsdaten) · `usebag/bag` *SPEC* (Datumsangaben
+nur im Text) · `bsv-blockchain/dpp` *fixtures* · `OpenAgentsInc/openagents` *ch093* · IETF-127-Hackathon-Folien
+(Datum nur als Veranstaltungstag) · protobuf.dev *Serialization is not canonical*.
+
+**Der geschlossene Punkt: „Snapshot-Rezept maschinenlesbar und `status` korrekt benannt" (Liste 44, Befund am `snapshot`-Block).**
+`SNAPSHOT_REGEL` behauptete „status null als leeres Feld" — tatsächlich schreibt der Bericht dort den **letzten
+gespeicherten** Status (`urteil_fuer_lauf`: `status or letzter`), also bei den alten Läufen `running`. Genau daran
+scheiterte meine eigene Nachrechnung in Zyklus 32; die Prosa wurde damals nicht korrigiert. Jetzt gilt:
+
+- `snapshot.regel` sagt, was gilt (`status` = letzter gespeicherter Status, **nicht** null).
+- Neu `snapshot.rezept` als **maschinenlesbare** Fassung: `hash`, `kodierung`, `praefix`, `felder`,
+  `feld_trenner`, `zeilen_trenner`, `sortierung(_feld)`, `status_regel`, `status_leer`,
+  `widerspruch_abbildung/-wahr/-falsch`, `zahlen`. Wer diese Felder befolgt, kommt ohne den Code aus.
+- Ein Test baut die Id **nur** aus diesem Rezept plus den Zeilen der Antwort nach.
+- Die Prüfstand-Karte nennt das Rezept neben der Snapshot-Id.
+
+Die anderen offenen Punkte aus Liste 44 sind heute nicht schließbar: R/W/X und Provider (Nutzerentscheidung),
+Berichtssignatur (Schlüssel **und** zweiter Zeitanker), Alarm-Zustellweg (Owner), Aufbewahrung je Klasse (Policy),
+OWASP-Export (Spec nicht belegbar), Browser-Optik (Preview verlangt „Sign-in required"), Trace je Lauf / „held" /
+`record_*` (kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen).
+
+**Echt gemessen am laufenden Kernel (PID 14337, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/report?limit=500` | **200** · `laeufe 42`, `db_zeilen 1112`, `zeilen 42` (keine Kürzung) · `urteile {nicht_belegbar 22, fraglich 5, ohne_behauptung 15}`, `belegt 0` · `widerspruch 27 / gezeigt 20 / gekuert true` |
+| Snapshot | `snapshot.id 3fc36ce4…f453e` · `etag W/"3fc36ce4…"` · `regel` enthält „**nicht null**" · `rezept.felder = [id, erstellt, status, urteil, erlaubt, pruefungen, widerspruch]` |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db`+`audit.jsonl` ro, **nur** vom HTTP-Rezept gesteuert) | `db 1112 · echt 42 · {nicht_belegbar 22, fraglich 5, ohne_behauptung 15} · 27 Widersprüche`; SHA-256 mit dem **Rezept** = **`3fc36ce4…`** → **GLEICH** mit `snapshot.id` **und** `ETag` |
+| Gegenprobe mit der **alten** Prosa (`status` leer, wenn kein terminaler Status) | `19f50684…` — **≠ HTTP**. Der Fehler war real; das korrigierte Rezept trifft exakt |
+| Zahlenabgleich | `laeufe`, `db_zeilen`, `urteile`, `widerspruch` je **GLEICH** |
+| unverändert offen | `belegt 0`; R1 nicht erreicht; die vier alten Läufe `7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920` weiter `running` und in den 27 Widersprüchen |
+
+**Was sich gegenüber Zyklus 34 geändert hat — und warum.** Lauszahl **39 → 42**, Zeilen **1109 → 1112**, `ohne_behauptung`
+**12 → 15**: der erste Boot legte drei echte Goal-Läufe an, die `failed` enden (also `ohne_behauptung`, keine
+Widersprüche). `widerspruch_anzahl` bleibt **27**, `gezeigt 20`, `gekuerzt true`. `belegt 0`, R1 offen. Unverändert:
+3 Berichtsgleichungen, 3 Seitenprüfungen, ETag/304 aus Zyklus 33, Grenzangabe der Widerspruchs-Liste aus Zyklus 34.
+
+**Prüfungen.** Block A **460 OK** (292,9 s, +1 neuer Test) im Hintergrundlauf mit eigener Statusdatei
+(`A_STATUS=0`), Block B **114 OK** (72,4 s) = **574**, kein Verlust (459/114 → 460/114). `sanity_check.py` →
+`Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 212 669 Zeichen). `data/`-Basis **vor** dem ersten Kernelstart
+(`db8acce2…`, 33 Dateien) → nach dem Stopp `484d844e…`, nach Block A **und** B unverändert (Exit 0).
+Kernel-Schreibvorgänge separat, **8 Dateien** (beide Starts zusammen; der zweite änderte nur Zustandsdateien, keine
+Läufe): `audit.jsonl`, `isaac.db` (+3 Goal-Läufe), `background_state.json`, `decay_state.json`,
+`goal_digest_state.json`, `instincts.json`, `owner_goals.json`, `task_tool_states.json`. Getrackter Baum
+(`072ab8f1…`, 822 Dateien, vor dem ersten Start): `monitor_evidence.py`, `dashboard.html`,
+`tests_dashboard_render.py` — nach den Blöcken unverändert bis auf diese drei.
+
+Neu: `test_the_snapshot_recipe_alone_reproduces_the_id` (baut die Id ausschließlich aus `snapshot.rezept` nach,
+prüft Feldliste, `status_regel` = „letzter gespeicherter Status", „nicht null" in der Prosa und `etag`);
+`test_the_report_card_names_the_snapshot_and_a_changed_bestand` prüft zusätzlich „Rezept: id|erstellt|status" in der
+Karte.
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt (die Zahlen stammen aus Boot + Bestand);
+Signatur des Berichts und zweiter Zeitanker; `belegt`/R1; Provider; R/W/X-Erteilung; zweites Backup-Medium;
+Keyset/Rotation; EU-AI-Act-Fenster.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **45** im Artifact.

@@ -2440,7 +2440,10 @@ class TestPruefstandPanel(unittest.TestCase):
         erster = dict(basis)
         erster["snapshot"] = {"id": "a" * 64, "bei_cursor": None, "gleich": None,
                              "regel": "snapshot.id = SHA-256 …",
-                             "bedeutung": "Der Bestand … benannt, nicht eingefroren"}
+                             "bedeutung": "Der Bestand … benannt, nicht eingefroren",
+                             "rezept": {"felder": ["id", "erstellt", "status"],
+                                        "feld_trenner": "|",
+                                        "status_regel": "status = letzter gespeicherter Status"}}
         erster["seite"] = {"cursor_ist_position": True, "position": 0, "von": 3,
                           "zeilen": 3, "naechster_cursor": None, "hat_mehr": False,
                           "cursor_regel": "Cursor = Position", "stimmig": True}
@@ -2450,6 +2453,8 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("aaaaaaaaaaaa…", view)
         self.assertIn("erster Abruf, kein Vergleich", view)
         self.assertIn("benannt, nicht eingefroren", view)
+        self.assertIn("Rezept: id|erstellt|status", view)
+        self.assertIn("letzter gespeicherter Status", view)
         self.assertNotIn("undefined", view)
 
         geaendert = dict(erster)
@@ -3178,6 +3183,35 @@ class TestBelegAbdeckung(unittest.TestCase):
         self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
         self.assertEqual(self.me.report()["snapshot"]["id"], eins,
                          "gleicher Bestand → gleiche Id, keine Zufallskomponente")
+
+    def test_the_snapshot_recipe_alone_reproduces_the_id(self):
+        """Zyklus 35: nur `snapshot.rezept` + die Zeilen — kein Wissen über den Code."""
+        import hashlib
+        ids = [f"r-{i}" for i in range(3)]
+        self._bestand([(tid, f"2026-12-01T{10 + i}:00:00") for i, tid in enumerate(ids)],
+                      offen=(ids[0],), erlaubt=(ids[1],))
+        res = self.me.report(limit=50)
+        rez = res["snapshot"]["rezept"]
+        self.assertEqual(rez["felder"], ["id", "erstellt", "status", "urteil", "erlaubt",
+                                         "pruefungen", "widerspruch"])
+        self.assertIn("letzter gespeicherter Status", rez["status_regel"])
+        self.assertIn("nicht null", res["snapshot"]["regel"])
+        zeilen = []
+        for z in sorted(res["zeilen"], key=lambda x: str(x[rez["sortierung_feld"]] or "")):
+            teile = []
+            for feld in rez["felder"]:
+                wert = z.get(feld)
+                if feld == "widerspruch":
+                    wert = rez["widerspruch_wahr"] if wert else rez["widerspruch_falsch"]
+                elif wert is None:
+                    wert = rez["status_leer"]
+                teile.append(str(wert))
+            zeilen.append(rez["feld_trenner"].join(teile))
+        roh = rez["praefix"] + rez["zeilen_trenner"].join(zeilen)
+        nachgerechnet = hashlib.sha256(roh.encode(rez["kodierung"])).hexdigest()
+        self.assertEqual(nachgerechnet, res["snapshot"]["id"],
+                         "das Rezept allein muss die Id ergeben")
+        self.assertEqual(res["snapshot"]["etag"], f'W/"{nachgerechnet}"')
 
     def test_a_page_after_a_new_run_names_the_changed_bestand(self):
         ids = [f"alt-{i}" for i in range(4)]

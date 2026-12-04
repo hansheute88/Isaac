@@ -1408,12 +1408,41 @@ CURSOR_REGEL = (
 # Ändert sich der Bestand zwischen zwei Seiten, sagt `snapshot.gleich: false`
 # genau das — statt eine Seite zu liefern, die aussieht wie die vorige.
 SNAPSHOT_PREFIX = "isaac-evidence-snapshot/1\n"
+# Zyklus 35: Die Regel beschrieb `status` als leeres Feld ("null") — tatsächlich
+# steht dort der **letzte gespeicherte** Status (`urteil_fuer_lauf`: `status or
+# letzter`), also z. B. `running`. Wer die Id nachbaute, bekam deshalb einen
+# anderen Hash; in Zyklus 32 lag der Fehler genau dort. Das Rezept steht jetzt
+# zusätzlich **maschinenlesbar** in der Antwort (`snapshot.rezept`), damit ein
+# fremder Prozess es nicht aus Prosa erraten muss.
+SNAPSHOT_FELDER = ["id", "erstellt", "status", "urteil", "erlaubt", "pruefungen",
+                   "widerspruch"]
+SNAPSHOT_REZEPT = {
+    "hash": "sha256",
+    "kodierung": "utf-8",
+    "praefix": SNAPSHOT_PREFIX,
+    "felder": list(SNAPSHOT_FELDER),
+    "feld_trenner": "|",
+    "zeilen_trenner": "\n",
+    "sortierung": "id aufsteigend (byteweise)",
+    "sortierung_feld": "id",
+    "status_regel": ("status = letzter gespeicherter Status aus audit.jsonl "
+                     "(auch `running`); leer, wenn kein Status gespeichert ist"),
+    "status_leer": "",
+    "widerspruch_abbildung": "true -> 1, false -> 0",
+    "widerspruch_wahr": "1",
+    "widerspruch_falsch": "0",
+    "zahlen": "erlaubt und pruefungen als ganze Zahl, ohne Vorzeichen",
+    "bedeutung": ("Mit diesen Feldern allein lässt sich `snapshot.id` aus den Zeilen "
+                  "einer Antwort mit vollständigem Bestand nachrechnen"),
+}
 SNAPSHOT_REGEL = (
     "snapshot.id = SHA-256 über 'isaac-evidence-snapshot/1\\n' + je Lauf "
-    "'id|erstellt|status|urteil|erlaubt|pruefungen|widerspruch' (status null als "
-    "leeres Feld, widerspruch 1/0), sortiert nach Id, UTF-8, Zeilen mit \\n "
-    "verbunden. Die Id benennt den Bestand einer Antwort; sie friert nichts ein, "
-    "sie macht Änderungen zwischen zwei Seiten sichtbar")
+    "'id|erstellt|status|urteil|erlaubt|pruefungen|widerspruch' (widerspruch 1/0), "
+    "sortiert nach Id, UTF-8, Zeilen mit \\n verbunden. `status` ist der **letzte "
+    "gespeicherte** Status aus audit.jsonl (auch `running`), nicht null; leer nur, "
+    "wenn kein Status gespeichert ist. Maschinenlesbar steht dasselbe in "
+    "`snapshot.rezept`. Die Id benennt den Bestand einer Antwort; sie friert nichts "
+    "ein, sie macht Änderungen zwischen zwei Seiten sichtbar")
 
 # ── Widerspruchs-Liste (Zyklus 34) ────────────────────────────────
 # Der Bericht zählte Widersprüche und zeigte stillschweigend nur 20 davon — bei 27
@@ -1591,6 +1620,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
                       "`gleich: false` das, statt es zu verschweigen"),
         "etag": f'W/"{snap}"',
         "wiederholung": SNAPSHOT_WIEDERHOLUNG,
+        "rezept": dict(SNAPSHOT_REZEPT),
     }
     seite = {
         "cursor_ist_position": True,
