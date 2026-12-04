@@ -1088,6 +1088,7 @@ const STATE = {
   paare: null,
   paareAt: 0,
   pruefung: null,
+  abdeckung: null,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -2829,7 +2830,66 @@ async function pruefeBeleg(name) {
     STATE.pruefung = { ok: false, zustand: 'fehler',
       fehler: (e && e.message) || 'Server nicht erreichbar' };
   }
+  STATE.abdeckung = null;      // gehört zu genau diesem Beleg
   renderStage();
+}
+
+/* Abdeckung (Zyklus 22): der Beleg ist ein Ausschnitt — hier sagt der Server,
+   welche Läufe mit Gate-Event im Bestand stehen und im Beleg fehlen. Das ist
+   die Vollständigkeitsfrage, die ein Dokument nicht über sich selbst
+   beantworten kann. Rein lesend, dieselbe Quelle wie das Belegblatt. */
+async function ladeAbdeckung() {
+  const sel = document.getElementById('pruef-beleg');
+  const p = STATE.pruefung;
+  const md = String((p && p.md) || (sel && sel.value) || '');
+  if (!md) {
+    STATE.abdeckung = { ok: false, fehler: 'Kein Beleg gewählt.' };
+    renderStage();
+    return;
+  }
+  try {
+    const res = await fetch('/api/evidence/abdeckung?md=' + encodeURIComponent(md),
+      { cache: 'no-store' });
+    const body = await res.json();
+    STATE.abdeckung = (body && typeof body === 'object')
+      ? body
+      : { ok: false, fehler: 'Leere Antwort des Servers' };
+  } catch (e) {
+    STATE.abdeckung = { ok: false, fehler: (e && e.message) || 'Server nicht erreichbar' };
+  }
+  renderStage();
+}
+
+function abdeckungBlock() {
+  const a = STATE.abdeckung;
+  if (!a) return '';
+  if (a.fehler) {
+    return `<div class="origin-card warn" id="pruef-abdeckung" role="alert" data-zustand="fehler">
+        <div class="origin-head"><span class="badge badge-rose">Abdeckung nicht prüfbar</span>
+        <span class="origin-satz">${esc(a.fehler)}</span></div>
+      </div>`;
+  }
+  const fehlt = Array.isArray(a.fehlt) ? a.fehlt : [];
+  const stale = Array.isArray(a.nicht_im_bestand) ? a.nicht_im_bestand : [];
+  const rows = fehlt.map(r => `<tr>
+        <td>${esc(r.id)}</td>
+        <td>${esc(r.erstellt || '—')}</td>
+        <td>${esc(r.status || '—')}</td>
+        <td class="n">${esc(r.verweigert)}/${esc(r.pruefungen)}</td>
+      </tr>`).join('');
+  return `<div class="origin-card${a.ok ? '' : ' warn'}" id="pruef-abdeckung" data-zustand="${a.ok ? 'ok' : 'warn'}"${a.ok ? '' : ' role="alert"'}>
+      <div class="origin-head">
+        <span class="badge ${a.ok ? 'badge-emerald' : 'badge-rose'}">${a.vollstaendig
+          ? 'Beleg deckt den Bestand'
+          : esc(a.fehlt_anzahl) + ' Lauf/Läufe fehlen im Beleg'}</span>
+        <span class="origin-satz">Beleg ${esc(a.beleg_laeufe)} Läufe · Bestand ${esc(a.bestand_laeufe)} mit Gate · abgedeckt ${esc(a.abgedeckt)}</span>
+      </div>
+      ${fehlt.length
+        ? `<table class="pruef-checks"><thead><tr><th>Fehlt im Beleg</th><th>Zeit</th><th>Status</th><th class="n">Verweigert</th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<div class="why" style="margin-top:6px;">Kein Lauf mit Gate-Event fehlt — der Beleg ist für den gelesenen Bestand vollständig.</div>'}
+      ${stale.length ? `<div class="origin-pfad">Im Beleg, aber nicht mehr im Bestand: ${esc(stale.join(' · '))}</div>` : ''}
+      <div class="origin-pfad">Bestand: ${esc(a.gescannt)} Zeilen gelesen (${esc(a.smoke)} Smoke-/Testartefakte, ${esc(a.echt)} echte Läufe) — bewusst kein 200-Zeilen-Fenster. Quelle: ${esc(a.quelle)}</div>
+    </div>`;
 }
 
 function pruefstandPanel() {
@@ -2842,6 +2902,8 @@ function pruefstandPanel() {
          <select id="pruef-beleg" class="pruef-select">${eintraege.map(e =>
            `<option value="${esc(e.md)}">${esc(e.md)}${e.zeit ? ' · ' + esc(e.zeit) : ''}</option>`).join('')}</select>
          <button type="button" class="btn btn-sm" onclick="pruefeBeleg()">Nachprüfen</button>
+         <button type="button" class="btn btn-sm" onclick="ladeAbdeckung()"
+           title="Vergleicht den Beleg mit allen Läufen mit Gate-Event im Bestand">Abdeckung prüfen</button>
        </div>`
     : `<div class="why" id="pruef-leer">Kein Blatt/Manifest-Paar gefunden${paare && paare.verzeichnis ? ' in ' + esc(paare.verzeichnis) : ''}. ${paare && paare.fehler ? 'Server: ' + esc(paare.fehler) : 'Der Prüfstand beginnt mit dem ersten Export.'}</div>`;
   let ergebnis = '';
@@ -2878,6 +2940,7 @@ function pruefstandPanel() {
         <div class="why" style="margin-bottom:6px;">Jedes gespeicherte Paar prüft der Server mit <code>verify_pair()</code> — derselbe Pfad wie <code>verify_evidence.py</code>, hier ohne Shell. Die Prüfung belegt Unversehrtheit und, mit Pin, Identität; sie sagt nicht, ob die Zahlen zum heutigen Bestand passen.</div>
         ${wahl}
         ${ergebnis}
+        ${abdeckungBlock()}
       </section>`;
 }
 

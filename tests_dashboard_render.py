@@ -344,6 +344,7 @@ if (payload.herkunft) {
 if (payload.pruefstand) {
   api.STATE.paare = payload.pruefstand.paare || null;
   api.STATE.pruefung = payload.pruefstand.pruefung || null;
+  api.STATE.abdeckung = payload.pruefstand.abdeckung || null;
   api.STATE.nav = 'evidence';
   try {
     api.renderStage();
@@ -2068,10 +2069,166 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("Beleg nicht gefunden", view)
         self.assertNotIn("undefined", view)
 
+    def test_coverage_of_a_complete_evidence_is_reported(self):
+        view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG,
+                          "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl",
+                                        "md": "beleg-20261203-042131.md", "ok": True,
+                                        "vollstaendig": True, "beleg_laeufe": 5,
+                                        "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                                        "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                                        "gescannt": 1090, "smoke": 1070, "echt": 20}})
+        self.assertIn("Beleg deckt den Bestand", view)
+        self.assertIn("Kein Lauf mit Gate-Event fehlt", view)
+        self.assertIn("Bestand 5 mit Gate", view)
+        self.assertIn("1070 Smoke-/Testartefakte", view)
+        self.assertNotIn("undefined", view)
+
+    def test_a_run_missing_from_the_evidence_is_listed(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl",
+                          "md": "beleg-20261203-042131.md", "ok": False,
+                          "vollstaendig": False, "beleg_laeufe": 5,
+                          "bestand_laeufe": 6, "abgedeckt": 5,
+                          "fehlt": [{"id": "abc12345", "erstellt": "2026-12-01T21:29:59",
+                                     "status": "done", "pruefungen": 3, "verweigert": 3}],
+                          "fehlt_anzahl": 1, "nicht_im_bestand": [],
+                          "gescannt": 1090, "smoke": 1070, "echt": 20},
+        })
+        self.assertIn("1 Lauf/Läufe fehlen im Beleg", view)
+        self.assertIn("abc12345", view)
+        self.assertIn("2026-12-01T21:29:59", view)
+        self.assertIn("3/3", view)
+        self.assertNotIn("undefined", view)
+
+    def test_coverage_error_is_spoken_out(self):
+        view = self._run({"paare": self.PAARE, "pruefung": self.PRUEFUNG,
+                          "abdeckung": {"ok": False, "fehler": "Manifest fehlt: beleg-x.manifest.json"}})
+        self.assertIn("Abdeckung nicht prüfbar", view)
+        self.assertIn("Manifest fehlt", view)
+
     def test_route_and_panel_use_the_same_path(self):
         quelle = (Path(__file__).parent / "monitor_server.py").read_text(encoding="utf-8")
         self.assertIn('"/api/evidence/pruefen"', quelle)
         self.assertIn('"/api/evidence/paare"', quelle)
+        self.assertIn('"/api/evidence/abdeckung"', quelle)
         html = _html()
         self.assertIn("/api/evidence/pruefen", html)
         self.assertIn("/api/evidence/paare", html)
+        self.assertIn("/api/evidence/abdeckung", html)
+
+
+class TestBelegAbdeckung(unittest.TestCase):
+    """Zyklus 22: ein Beleg ist ein Ausschnitt — der Bestand sagt, was fehlt.
+
+    Geprüft mit einer echten (kleinen) SQLite-Datenbank und einer echten
+    `audit.jsonl` im Temp-Verzeichnis: die Funktion liest wie im Betrieb, nur
+    gegen einen Bestand, den der Test kennt.
+    """
+
+    def setUp(self):
+        from tests_dashboard_render import TestEvidenceManifest
+        self.builder = TestEvidenceManifest("test_good_pair_verifies_and_reports_the_same_numbers")
+        self.builder.setUp()
+        self.addCleanup(self.builder._restore)
+        self.me = self.builder.me
+        self.tmp = self.builder.tmp
+        self.dir = self.tmp / "evidence"
+        self.dir.mkdir()
+        self.data = self.tmp / "bestand"
+        self.data.mkdir()
+        self._env = {k: os.environ.get(k) for k in
+                     ("ISAAC_EVIDENCE_DIR", "ISAAC_EVIDENCE_BACKUP_DIR", "ISAAC_DATA_DIR")}
+        os.environ["ISAAC_EVIDENCE_DIR"] = str(self.dir)
+        os.environ["ISAAC_EVIDENCE_BACKUP_DIR"] = str(self.tmp / "backup")
+        os.environ["ISAAC_DATA_DIR"] = str(self.data)
+        self.addCleanup(self._restore_env)
+        markdown, manifest = self.builder._pair()
+        self.markdown = markdown
+        self.manifest = manifest
+        self.ids = [str(r["id"]) for r in manifest["laeufe"]]
+        (self.dir / "beleg-20261201-210000.md").write_text(markdown, encoding="utf-8")
+        (self.dir / "beleg-20261201-210000.manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _bestand(self, eintraege: list[tuple[str, str]]) -> None:
+        """Schreibt task_results + audit.jsonl neu: je Zeile (id, ts) mit Gate-Event."""
+        db = self.data / "isaac.db"
+        if db.exists():
+            db.unlink()
+        con = sqlite3.connect(db)
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)",
+                            [(tid, ts, "Testlauf", "", 1.0, 1, "groq")
+                             for tid, ts in eintraege])
+            con.commit()
+        finally:
+            con.close()
+        zeilen = []
+        for tid, ts in eintraege:
+            zeilen.append({"typ": "task", "task_id": tid, "status": "done", "ts": ts})
+            zeilen.append({"typ": "capability", "task_id": tid, "allowed": False,
+                           "resource": "tool:x", "policy_source": "implicit-deny",
+                           "reason": "test", "ts": ts})
+        (self.data / "audit.jsonl").write_text(
+            "\n".join(json.dumps(z) for z in zeilen) + "\n", encoding="utf-8")
+
+    def test_a_run_missing_from_the_evidence_is_named(self):
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00"),
+                       (self.ids[1], "2026-12-01T11:00:00"),
+                       ("fehlt999", "2026-12-01T12:00:00")])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertFalse(res["vollstaendig"])
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["fehlt_anzahl"], 1)
+        self.assertEqual(res["fehlt"][0]["id"], "fehlt999")
+        self.assertEqual(res["fehlt"][0]["pruefungen"], 1)
+        self.assertEqual(res["abgedeckt"], 2)
+        self.assertEqual(res["bestand_laeufe"], 3)
+
+    def test_a_run_that_left_the_bestand_is_named_too(self):
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertIn(self.ids[1], res["nicht_im_bestand"])
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["vollstaendig"], "es fehlt keiner im Beleg — nur der Beleg ist älter")
+
+    def test_a_complete_evidence_is_reported_as_complete(self):
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertTrue(res["vollstaendig"])
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["fehlt_anzahl"], 0)
+        self.assertEqual(res["abgedeckt"], len(self.ids))
+        self.assertEqual(res["bestand_laeufe"], len(self.ids))
+        self.assertIn("kein 200-Zeilen-Fenster", res["quelle"])
+
+    def test_targeted_summary_finds_the_runs_by_id(self):
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        gezielt = self.me.persisted_gate_summary(ids=self.ids)
+        self.assertTrue(gezielt["gezielt"])
+        self.assertEqual(gezielt["laeufe_mit_gate"], len(self.ids))
+        self.assertEqual(gezielt["ids_fehlen"], [])
+        self.assertEqual(gezielt["verweigert"], len(self.ids))
+        fehlt = self.me.persisted_gate_summary(ids=self.ids + ["gibtsnicht"])
+        self.assertEqual(fehlt["ids_fehlen"], ["gibtsnicht"])
+        self.assertEqual(fehlt["laeufe_mit_gate"], len(self.ids))
+
+    def test_missing_manifest_is_a_named_error(self):
+        res = self.me.beleg_abdeckung("beleg-20260101-000000.md")
+        self.assertFalse(res["ok"])
+        self.assertFalse(res["vollstaendig"])
+        self.assertIn("Manifest fehlt", res["fehler"])
+
+    def test_a_bad_name_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.me.beleg_abdeckung("../../etc/passwd")

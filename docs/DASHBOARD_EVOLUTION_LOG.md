@@ -2564,3 +2564,81 @@ P2/P3 Manifest-Herkunft und fehlende Checks (16–18).
 zweiter Zeitanker (OpenTimestamps) · Optik-Prüfung im Browser.
 
 **Kernel-/owner-blockiert:** Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+## Zyklus 22 · 04.12.2026 · „Der Beleg sagt, was in ihm fehlt“
+
+Zwei offene Punkte hingen an derselben Frage, die ein Dokument nicht über sich selbst
+beantworten kann: **Vollständigkeit**. Zyklus 8 hatte sie als Nachbar-Muster notiert
+(„Acceptance Before Export: Vollständigkeit ist eine Produzenten-Behauptung“), und seit
+Zyklus 17 stand der Befund `server_abgleich: FEHL — Manifest nennt 5 persistierte Läufe ·
+Server liest 0` in der Liste. Beides ist jetzt gemessen statt behauptet.
+
+### Der Befund hinter dem Befund
+
+`persisted_gate_summary()` las `persisted_runs(200)` — das sind 1 000 Zeilen Scan. Nach den
+Testläufen steht die echte Evidenz auf Zeile ~1 000–1 054 von **1 090**, also genau am Rand
+des Fensters: der Server „las 0“. Der Beleg war nie falsch, der Blick war es. Die Prüfung
+fragte „liegen die Läufe oben?“, nicht „kennt der Bestand diese Läufe?“.
+
+### Was gebaut wurde (Kategorie D, rein lesend)
+
+| Baustein | Inhalt |
+|---|---|
+| `beleg_abdeckung(name)` | liest das Manifest eines gewählten Belegs und den **ganzen** Bestand (`ABDECKUNG_SCAN = 1000` → 5 000 Zeilen Scan) und benennt: `beleg_laeufe`, `bestand_laeufe`, `abgedeckt`, `fehlt[]` (je ID: Zeit, Status, Prüfungen, verweigert), `nicht_im_bestand[]`, `gescannt`/`smoke`/`echt` |
+| `persisted_gate_summary(ids=…)` | zählt **gezielt** die Läufe dieses Belegs statt eines Fensters; ohne `ids` bleibt das bisherige Verhalten unverändert (ein Test hält es fest) |
+| `GET /api/evidence/abdeckung?md=…` | die Abfrage; ungültiger Name → 400 mit Grund, fehlendes Manifest → benannter Befund |
+| Belegblatt · Knopf „Abdeckung prüfen“ und Abdeckungskarte | „Beleg N Läufe · Bestand M mit Gate · abgedeckt K“, Tabelle der **fehlenden** Läufe (ID, Zeit, Status, Verweigert) oder der Satz „Kein Lauf mit Gate-Event fehlt“, plus die gelesene Bestandsgröße und die Quelle. Eigenfarbe: grün = vollständig, rose = Lücke |
+| Export-Pfad | `POST /api/evidence/export` gibt `expected_persisted` jetzt gezielt über die IDs des Manifests — der `server_abgleich` beschreibt damit den Bestand, nicht das Lesefenster |
+
+Die Karte ist die Umkehrung des Belegs: sie zeigt nicht, was bewiesen ist, sondern **was
+fehlt**. Genau das können die Referenzprojekte nicht — ihre Verifier prüfen ein Bundle gegen
+sich selbst; ob der Bestand mehr enthält, sagt keiner von ihnen.
+
+### Echt gemessen (laufender Kernel, echte Belege)
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` | `ok: true`, `beleg_laeufe: 5`, `bestand_laeufe: 5`, `abgedeckt: 5`, `fehlt_anzahl: 0`, `nicht_im_bestand: []` — gelesen **1 090 Zeilen** (1 070 Smoke-/Testartefakte, 20 echte Läufe) |
+| `?md=beleg-20260101-000000.md` | `ok: false`, „Manifest fehlt: …“, keine erfundene Zahl |
+| `?md=../../etc/passwd` | **HTTP 400**, „Belegname muss ein reiner Dateiname sein (ohne Pfad)“ |
+| `POST /api/evidence/export` mit dem echten Paar | **11/11 Prüfungen OK**, `server_abgleich: True — Manifest nennt 5 persistierte Läufe · Server liest 5`; `close.stimmig: true`, eigene Werte 5/15/15/0 |
+| derselbe `server_abgleich` vor dem Fix (gemessen) | `persisted_gate_summary()` → `laeufe_mit_gate: 0` und im Export **FEHL** — der Unterschied ist die Blickrichtung, nicht die Datenbank |
+| getrackter Baum (822 Dateien) vor/nach beiden Blöcken | `86b7c69e…` → `86b7c69e…`, `--vergleich` Exit 0 |
+| `data/` (33 Dateien) vor/nach beiden Blöcken | `614a0386…` → `614a0386…`, `--baum data --vergleich` Exit 0 |
+| `git status --porcelain` vor/nach | identisch: die vier geänderten Dateien dieses Zyklus, kein Eintrag kam durch die Läufe dazu |
+| Block A / Block B | **403 OK** (144,5 s) / **110 OK** (72,6 s) → zusammen **513**, kein Drop-out |
+
+Neu in Block A: `TestBelegAbdeckung` (6 Tests gegen eine echte kleine SQLite-Datenbank +
+`audit.jsonl`: fehlender Lauf wird benannt, Lauf außerhalb des Bestands wird benannt,
+vollständiger Beleg ist vollständig, gezielte Zusammenfassung findet per ID, fehlendes
+Manifest ist ein Befund, Pfad-Ausbruch wird abgelehnt) und drei Panel-Tests (vollständig,
+Lücke, Fehlerfall). 403 + 110 statt 394 + 110: **+9 Tests**.
+
+### Welche Listenpunkte damit geschlossen sind
+
+| Punkt | Status |
+|---|---|
+| **P4 · Beleg-Abdeckung** („Vollständigkeit ist eine Produzenten-Behauptung“, seit Zyklus 8 offen) | ✅ geschlossen — die Lücke wird gegen den Bestand berechnet und im Blatt benannt |
+| **`server_abgleich` 0 statt 5** (seit Zyklus 17 offen) | ✅ geschlossen — gezielte ID-Abfrage statt Lesefenster; im echten Export 5 = 5 |
+
+### Bewusst nicht geprüft / nicht behauptet
+
+- **Browser-Optik:** der Preview-Host verlangt weiter „Sign-in required“. Geprüft ist das
+  gerenderte Markup (Node-Harness) und die echten HTTP-Antworten — **nicht** das Aussehen der
+  neuen Karte im Browser (Layout, Kontrast, Klickverhalten).
+- **Abdeckung gilt für den gelesenen Bestand** (1 000 Zeilen / 5 000 Scan, 1 090 vorhanden):
+  bei einem deutlich größeren Bestand wäre die Aussage „nichts fehlt“ wieder fensterabhängig.
+  Das steht in der Karte als gelesene Zeilenzahl, nicht als Freibrief.
+- **Smoke-/Testartefakte** werden ausgeschlossen (1 070 von 1 090 Zeilen); die Abdeckung
+  bezieht sich auf echte Läufe mit Gate-Event, nicht auf Testrauschen.
+- **Kein Schreibpfad:** Abdeckung und Prüfstand lesen nur.
+
+### Punktliste — Stand nach Zyklus 22
+
+**Offen (unverändert):** aufgeblähter `data/`-Bestand (Besitzerentscheidung) · unversionierte
+Schreiber außerhalb `data/`.
+
+**Nur du entscheidest:** Backup auf ein zweites Medium · Keyset/Rotation mit Endorsement ·
+zweiter Zeitanker (OpenTimestamps) · Optik-Prüfung im Browser.
+
+**Kernel-/owner-blockiert:** Trace je Lauf, Gate-Zustand „held“, `record_*`.

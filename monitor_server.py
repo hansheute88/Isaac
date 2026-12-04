@@ -29,6 +29,7 @@ from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
     persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
+    beleg_abdeckung,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -1153,8 +1154,16 @@ class DashboardHTTPServer:
                 data = await _request_json(request)
                 manifest = data.get("manifest")
                 # Unabhängiger Gegencheck: der Server liest selbst aus
-                # task_results/audit.jsonl und vergleicht mit dem Manifest.
-                own = persisted_gate_summary() if isinstance(manifest, dict) else None
+                # task_results/audit.jsonl und vergleicht mit dem Manifest —
+                # gezielt über die IDs dieses Blattes, damit das Lesefenster
+                # nicht als „Server liest 0“ erscheint (Zyklus 22).
+                own = None
+                if isinstance(manifest, dict):
+                    beleg_ids = [str(r.get("id") or "")
+                                 for r in (manifest.get("laeufe") or [])
+                                 if isinstance(r, dict) and r.get("id")]
+                    own = (persisted_gate_summary(ids=beleg_ids) if beleg_ids
+                           else persisted_gate_summary())
                 try:
                     # Signieren und verankern passiert in write_evidence, vor dem
                     # Schreiben. Die Browser-Kopie ist damit nicht die endgültige:
@@ -1228,7 +1237,20 @@ class DashboardHTTPServer:
 
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
             app.router.add_get("/api/evidence/herkunft", evidence_herkunft)
+            async def evidence_abdeckung(request):
+                """Was der Beleg zeigt und was der Bestand kennt — rein lesend."""
+                try:
+                    return web.json_response(
+                        beleg_abdeckung(str(request.query.get("md") or "")))
+                except ValueError as e:
+                    return web.json_response(
+                        {"ok": False, "vollstaendig": False, "fehler": str(e)}, status=400)
+                except Exception as e:
+                    return web.json_response(
+                        {"ok": False, "vollstaendig": False, "fehler": str(e)}, status=500)
+
             app.router.add_get("/api/evidence/paare", evidence_paare)
+            app.router.add_get("/api/evidence/abdeckung", evidence_abdeckung)
             app.router.add_post("/api/evidence/pruefen", evidence_pruefen)
             app.router.add_post("/api/evidence/export", export_evidence)
             app.router.add_get("/api/providers", providers_list)

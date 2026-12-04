@@ -550,8 +550,36 @@ def scan_stats() -> dict:
     return {"gescannt": len(runs), "smoke": smoke, "echt": len(runs) - smoke}
 
 
-def persisted_gate_summary(limit: int = 30) -> dict:
-    """Was der Server selbst sieht: Läufe mit Gate im selben Fenster wie das Blatt."""
+def persisted_gate_summary(limit: int = 30, ids: list[str] | None = None) -> dict:
+    """Was der Server selbst sieht: Läufe mit Gate im selben Fenster wie das Blatt.
+
+    Mit `ids` **gezielt** die Läufe eines Belegs: dann zählt die Fenstergröße
+    nicht mehr, denn die Frage lautet „kennt der Bestand diese Läufe noch?",
+    nicht „liegen sie oben?". Das ist keine Änderung der Fenstergröße, sondern
+    eine andere Blickrichtung — und behebt den falschen `server_abgleich`
+    („Manifest nennt 5 · Server liest 0"), der nur ein Lesefenster beschreibt.
+    """
+    if ids is not None:
+        wanted = {str(i) for i in ids if str(i or "").strip()}
+        runs = [r for r in persisted_runs(ABDECKUNG_SCAN, include_smoke=False)
+                if str(r.get("id")) in wanted]
+        runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))
+        found = {str(r.get("id")) for r in runs}
+        checks = sum(len(r.get("decision_trace") or []) for r in runs)
+        denied = sum(1 for r in runs for g in (r.get("decision_trace") or [])
+                     if isinstance(g, dict) and g.get("allowed") is not True)
+        return {
+            "laeufe_mit_gate": len(runs),
+            "pruefungen": checks,
+            "verweigert": denied,
+            "erlaubt": max(0, checks - denied),
+            "ids": sorted(found),
+            "ids_gefragt": sorted(wanted),
+            "ids_fehlen": sorted(wanted - found),
+            "gezielt": True,
+            "gescannt": scan_stats()["gescannt"],
+        }
+
     runs = [r for r in persisted_runs(200, include_smoke=False)
             if r.get("trace_vorhanden")]
     runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))[-limit:]
@@ -708,6 +736,10 @@ def _paare(limit: int = 5) -> list[tuple[Path, Path]]:
 
 
 PRUEFSTAND_LIMIT = 20
+# Der Bestand wird für die Abdeckung ganz gelesen (Scan-Fenster von
+# `persisted_runs` wächst mit; 5 000 Zeilen sind die Obergrenze). Damit gilt die
+# Aussage „kein Lauf fehlt" für den gelesenen Bestand — nicht für ein Fenster.
+ABDECKUNG_SCAN = 1000
 _BELEG_NAME = re.compile(r"beleg-\d{8}-\d{6}\.md\Z")
 
 
@@ -785,6 +817,76 @@ def pruefe_beleg(name: str) -> dict:
                        "fehlend": fehlend},
         "sha256": result.get("sha256"), "chain_head": result.get("chain_head"),
         "rows": result.get("rows") or 0, "bytes": result.get("bytes"),
+    })
+    return ergebnis
+
+
+def beleg_abdeckung(name: str) -> dict:
+    """Was der Beleg zeigt — und was der Bestand kennt: die Vollständigkeitsfrage.
+
+    Ein Beleg ist ein Ausschnitt. Bisher sagte das Blatt nur, was **drin** ist;
+    hier wird gegen den ganzen Bestand gelesen und benannt, welche Läufe mit
+    Gate-Event **fehlen**. Genau das ist die Lücke, die „Acceptance Before
+    Export" als Produzenten-Behauptung beschreibt: Vollständigkeit ist keine
+    Eigenschaft des Dokuments, sondern eine Aussage über den Bestand.
+
+    Kategorie D, rein lesend. Gelesen wird der ganze Bestand
+    (`ABDECKUNG_SCAN`), nicht das 200-Zeilen-Fenster des Blattes.
+    """
+    roh = _beleg_name(name)
+    man_file = evidence_dir() / Path(roh).with_suffix(".manifest.json").name
+    ergebnis: dict = {
+        "quelle": ("manifest.laeufe vs. task_results + audit.jsonl "
+                   "(ganzer Bestand, kein 200-Zeilen-Fenster)"),
+        "md": roh, "manifest": man_file.name, "zeit": _stempel(roh),
+        "ok": False, "vollstaendig": False, "fehler": None,
+        "beleg_laeufe": 0, "bestand_laeufe": 0, "abgedeckt": 0,
+        "fehlt": [], "fehlt_anzahl": 0, "nicht_im_bestand": [],
+        "gescannt": 0, "smoke": 0, "echt": 0, "scan_zeilen": ABDECKUNG_SCAN,
+    }
+    if not man_file.is_file():
+        ergebnis["fehler"] = f"Manifest fehlt: {man_file.name}"
+        return ergebnis
+    try:
+        manifest = json.loads(man_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        ergebnis["fehler"] = f"Manifest nicht lesbar: {exc}"
+        return ergebnis
+    rows = [r for r in (manifest.get("laeufe") or []) if isinstance(r, dict)]
+    beleg_ids = [str(r.get("id") or "") for r in rows if r.get("id")]
+    beleg_set = set(beleg_ids)
+
+    bestand = [r for r in persisted_runs(ABDECKUNG_SCAN, include_smoke=False)
+               if r.get("trace_vorhanden")]
+    bestand_ids = {str(r.get("id")) for r in bestand}
+
+    fehlt: list[dict] = []
+    for run in sorted(bestand, key=lambda r: str(r.get("erstellt") or ""), reverse=True):
+        if str(run.get("id")) in beleg_set:
+            continue
+        trace = [g for g in (run.get("decision_trace") or []) if isinstance(g, dict)]
+        fehlt.append({
+            "id": str(run.get("id")),
+            "erstellt": run.get("erstellt"),
+            "status": run.get("status") or run.get("status_letzter"),
+            "pruefungen": len(trace),
+            "verweigert": sum(1 for g in trace if g.get("allowed") is not True),
+        })
+    nicht_im_bestand = [i for i in beleg_ids if i not in bestand_ids]
+    stats = scan_stats()
+
+    ergebnis.update({
+        "ok": not fehlt and not nicht_im_bestand,
+        "vollstaendig": not fehlt,
+        "beleg_laeufe": len(beleg_ids),
+        "bestand_laeufe": len(bestand_ids),
+        "abgedeckt": len(beleg_set & bestand_ids),
+        "fehlt": fehlt[:50],
+        "fehlt_anzahl": len(fehlt),
+        "nicht_im_bestand": nicht_im_bestand,
+        "gescannt": stats["gescannt"],
+        "smoke": stats["smoke"],
+        "echt": stats["echt"],
     })
     return ergebnis
 
