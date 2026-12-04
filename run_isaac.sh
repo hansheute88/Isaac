@@ -245,6 +245,21 @@ if [ -f runtime/isaac.pid ]; then
 fi
 
 # 4) Starten
+# free_cloud.py liest git_commit/git_branch nur aus der Umgebung (Render setzt
+# RENDER_GIT_COMMIT). Für den lokalen Preview-Start hier aus git exportieren,
+# ohne bereits gesetzte Werte zu überschreiben.
+if [ -z "${ISAAC_GIT_COMMIT:-}" ]; then
+  HEAD_SHA=$(git rev-parse HEAD 2>/dev/null || true)
+  if [ -n "$HEAD_SHA" ]; then
+    export ISAAC_GIT_COMMIT="$HEAD_SHA"
+  fi
+fi
+if [ -z "${ISAAC_GIT_BRANCH:-}" ]; then
+  HEAD_REF=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+  if [ -n "$HEAD_REF" ] && [ "$HEAD_REF" != "HEAD" ]; then
+    export ISAAC_GIT_BRANCH="$HEAD_REF"
+  fi
+fi
 LOG="${ISAAC_LOG:-logs/isaac-preview.log}"
 nohup "$PY" isaac_core.py > "$LOG" 2>&1 &
 PID=$!
