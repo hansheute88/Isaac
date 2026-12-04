@@ -5700,3 +5700,5 @@ Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff b
 ### Grenzen
 
 Block A **512 OK** (507 + 4 neue + 1 Kartentest), Block B **114 OK**, `sanity_check.py` OK, `node --check` OK (178 962 Zeichen). Ein erster Block-A-Lauf war rot: drei Tests hielten die **alte** Zusage fest (Header = Bestands-Id; 304 auch bei anderer Seitengröße; Karten-Text). Sie sind auf den neuen Vertrag gezogen — inklusive der Gegenprobe, dass der alte Bestands-Tag jetzt 200 bekommt; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: 24 Kerndateien unberührt; geschrieben hat nur der Kernel (Ausschüttung 11:53:38, Hintergrund-Ticks 11:55:37 und 12:03:37). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
+
+**Commit dieses Zyklus:** `ba248fd` — „Give the evidence ETag the representation, not just the bestand“.
