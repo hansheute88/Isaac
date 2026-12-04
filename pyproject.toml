@@ -11,9 +11,22 @@ dependencies = ["Flask>=3.0.0", "aiohttp>=3.9.0", "websockets>=12.0", "python-do
 
 [project.scripts]
 isaac-flask = "app:main"
+isaac = "isaac_cli:main"
 
 [tool.vercel]
 entrypoint = "app:app"
 
 [tool.setuptools]
-py-modules = ["app"]
+py-modules = [
+    "app",
+    "isaac_cli",
+    "config",
+    "audit",
+    "isaac_capabilities",
+    "isaac_guardrails",
+    "governance_integrity",
+    "isaac_sdk",
+    "isaac_causal",
+    "isaac_causal_query",
+]
+packages = ["benchmarks"]

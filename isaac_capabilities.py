@@ -14,6 +14,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Mapping
 
+from governance_integrity import (
+    ALGORITHM,
+    CANONICALIZATION,
+    RevisionConflict,
+    StateLock,
+    sha256_json,
+    write_json_atomic,
+)
+
 log = logging.getLogger("Isaac.Capabilities")
 
 # A1: explizite Policies überleben den Neustart. Eine fehlende oder defekte
@@ -216,6 +225,9 @@ class RWXRegistry:
             RWXPolicy(resource=resource, source="implicit-deny"),
         )
 
+    def policies(self) -> tuple[RWXPolicy, ...]:
+        return tuple(self._policies[key] for key in sorted(self._policies))
+
     def evaluate(self, request: CapabilityRequest) -> CapabilityDecision:
         cap = request.normalized_capability()
         policy = self.get_policy(request.resource)
@@ -242,6 +254,261 @@ def build_persistent_registry(path: Path | str | None = None) -> RWXRegistry:
     target = Path(path) if path else policy_state_path()
     return RWXRegistry(load_policies_from_disk(target), path=target)
 
+
+
+def _registry_integrity(
+    *,
+    valid: bool,
+    verified: bool,
+    status: str,
+    policy_count: int,
+    policies_hash: str = "",
+    revision: int = 0,
+    reason: str = "",
+) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "algorithm": ALGORITHM,
+        "canonicalization": CANONICALIZATION,
+        "valid": valid,
+        "verified": verified,
+        "status": status,
+        "policy_count": policy_count,
+        "policies_hash": policies_hash,
+        "revision": revision,
+    }
+    if reason:
+        report["reason"] = reason
+    return report
+
+
+class PersistentRWXRegistry(RWXRegistry):
+    """R/W/X registry backed by an atomic JSON file in the state directory.
+
+    Evaluation and authorization semantics are inherited unchanged from
+    RWXRegistry; policy persistence adds a canonical SHA-256 checksum. Decisions
+    are still audited by evaluate_with_audit and never become a second privilege
+    authority.
+    """
+
+    SCHEMA = "isaac.rwx_registry.v2"
+
+    @property
+    def path(self) -> Path:
+        return self._state_path
+
+    def __init__(self, path: str | Path, policies: Mapping[str, RWXPolicy] | None = None):
+        self._state_path = Path(path)
+        self._revision = 0
+        self._fingerprint: tuple[int, int, int] | None = None
+        if policies is not None:
+            super().__init__(policies)
+            self._integrity = _registry_integrity(
+                valid=True, verified=True, status="provided",
+                policy_count=len(policies), revision=0,
+            )
+        else:
+            loaded, self._integrity = self._read()
+            super().__init__(loaded)
+
+    def _file_fingerprint(self) -> tuple[int, int, int] | None:
+        try:
+            stat = self._state_path.stat()
+        except OSError:
+            return None
+        return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+    def _read(self) -> tuple[dict[str, RWXPolicy], dict[str, Any]]:
+        with StateLock(self._state_path, shared=True):
+            return self._read_locked()
+
+    def _read_locked(self) -> tuple[dict[str, RWXPolicy], dict[str, Any]]:
+        empty = _registry_integrity(
+            valid=True, verified=True, status="empty", policy_count=0, revision=0
+        )
+        if not self._state_path.exists():
+            self._revision = 0
+            self._fingerprint = None
+            return {}, empty
+        self._fingerprint = self._file_fingerprint()
+        try:
+            raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            # Fail closed: an unreadable registry starts with implicit deny.
+            self._revision = 0
+            return {}, _registry_integrity(
+                valid=False, verified=False, status="unreadable", policy_count=0,
+                reason="unreadable",
+            )
+        if not isinstance(raw, dict):
+            self._revision = 0
+            return {}, _registry_integrity(
+                valid=False, verified=False, status="invalid", policy_count=0,
+                reason="document_not_object",
+            )
+        try:
+            revision = int(raw.get("revision", 0))
+            if revision < 0:
+                raise ValueError("negative revision")
+        except (TypeError, ValueError):
+            self._revision = 0
+            return {}, _registry_integrity(
+                valid=False, verified=False, status="invalid", policy_count=0,
+                reason="revision_invalid",
+            )
+        self._revision = revision
+        items = raw.get("policies")
+        if not isinstance(items, list):
+            return {}, _registry_integrity(
+                valid=False, verified=False, status="invalid", policy_count=0,
+                revision=revision, reason="policies_not_list",
+            )
+        out: dict[str, RWXPolicy] = {}
+        for item in items:
+            if not isinstance(item, Mapping) or not item.get("resource"):
+                continue
+            out[str(item["resource"])] = RWXPolicy(
+                resource=str(item["resource"]),
+                read=bool(item.get("read", False)),
+                write=bool(item.get("write", False)),
+                execute=bool(item.get("execute", False)),
+                source=str(item.get("source", "persisted")),
+                version=int(item.get("version", 1)),
+            )
+        policy_list = [out[key].as_dict() for key in sorted(out)]
+        stored = raw.get("integrity")
+        if isinstance(stored, dict):
+            if stored.get("algorithm") != ALGORITHM:
+                return {}, _registry_integrity(
+                    valid=False, verified=False, status="invalid",
+                    policy_count=len(out), revision=revision,
+                    reason="algorithm_mismatch",
+                )
+            if stored.get("canonicalization") != CANONICALIZATION:
+                return {}, _registry_integrity(
+                    valid=False, verified=False, status="invalid",
+                    policy_count=len(out), revision=revision,
+                    reason="canonicalization_mismatch",
+                )
+            expected = sha256_json(policy_list)
+            if stored.get("policies_hash") != expected:
+                return {}, _registry_integrity(
+                    valid=False, verified=False, status="invalid",
+                    policy_count=len(out), revision=revision,
+                    reason="policies_hash_mismatch",
+                )
+            if stored.get("policy_count") not in (None, len(out)):
+                return {}, _registry_integrity(
+                    valid=False, verified=False, status="invalid",
+                    policy_count=len(out), revision=revision,
+                    reason="policy_count_mismatch",
+                )
+            stored_revision = stored.get("revision")
+            if stored_revision is not None:
+                try:
+                    stored_revision = int(stored_revision)
+                except (TypeError, ValueError):
+                    stored_revision = -1
+                if stored_revision != revision:
+                    return {}, _registry_integrity(
+                        valid=False, verified=False, status="invalid",
+                        policy_count=len(out), revision=revision,
+                        reason="revision_mismatch",
+                    )
+            return out, _registry_integrity(
+                valid=True, verified=True, status="verified",
+                policy_count=len(out), policies_hash=expected,
+                revision=revision,
+            )
+        return out, _registry_integrity(
+            valid=True, verified=False, status="legacy-unverified",
+            policy_count=len(out), policies_hash=sha256_json(policy_list),
+            revision=revision,
+        )
+
+    def _save_locked(self) -> Path:
+        if not self._integrity.get("valid", False):
+            reason = self._integrity.get("reason", "unknown")
+            raise ValueError(f"rwx registry integrity invalid: {reason}")
+        policies = [policy.as_dict() for policy in super().policies()]
+        policies_hash = sha256_json(policies)
+        revision = self._revision + 1
+        payload = {
+            "schema": self.SCHEMA,
+            "revision": revision,
+            "policies": policies,
+            "integrity": {
+                "algorithm": ALGORITHM,
+                "canonicalization": CANONICALIZATION,
+                "policies_hash": policies_hash,
+                "policy_count": len(policies),
+                "revision": revision,
+            },
+        }
+        write_json_atomic(self._state_path, payload)
+        self._revision = revision
+        self._integrity = _registry_integrity(
+            valid=True, verified=True, status="verified",
+            policy_count=len(policies), policies_hash=policies_hash,
+            revision=revision,
+        )
+        self._fingerprint = self._file_fingerprint()
+        return self._state_path
+
+    def save(self) -> Path:
+        with StateLock(self._state_path):
+            expected = self._revision
+            if self._state_path.exists():
+                _, integrity = self._read_locked()
+                if not integrity.get("valid", False):
+                    reason = integrity.get("reason", "unknown")
+                    raise ValueError(f"rwx registry integrity invalid: {reason}")
+                if integrity.get("revision", 0) != expected:
+                    raise RevisionConflict(
+                        self._state_path, expected, integrity.get("revision", 0)
+                    )
+            self._save_locked()
+        return self._state_path
+
+    def refresh(self) -> "PersistentRWXRegistry":
+        with StateLock(self._state_path, shared=True):
+            loaded, integrity = self._read_locked()
+        super().__init__(loaded)
+        self._integrity = integrity
+        return self
+
+    def _refresh_if_changed(self) -> None:
+        # Check and reload under the shared lock so a concurrent atomic replace
+        # cannot slip between the fingerprint check and the in-memory read.
+        with StateLock(self._state_path, shared=True):
+            if self._file_fingerprint() == self._fingerprint:
+                return
+            loaded, integrity = self._read_locked()
+        super().__init__(loaded)
+        self._integrity = integrity
+
+    def get_policy(self, resource: str) -> RWXPolicy:
+        self._refresh_if_changed()
+        return super().get_policy(resource)
+
+    def policies(self) -> tuple[RWXPolicy, ...]:
+        self._refresh_if_changed()
+        return super().policies()
+
+    def integrity_report(self) -> dict[str, Any]:
+        self._refresh_if_changed()
+        return dict(self._integrity)
+
+    def set_policy(self, policy: RWXPolicy) -> RWXPolicy:
+        with StateLock(self._state_path):
+            loaded, integrity = self._read_locked()
+            if not integrity.get("valid", False):
+                reason = integrity.get("reason", "unknown")
+                raise ValueError(f"rwx registry integrity invalid: {reason}")
+            super().__init__(loaded)
+            self._integrity = integrity
+            stored = super().set_policy(policy)
+            self._save_locked()
+            return stored
 
 def evaluate_with_audit(registry: RWXRegistry, request: CapabilityRequest) -> CapabilityDecision:
     """Evaluate R/W/X and emit an immutable audit event; no legacy gate is bypassed."""

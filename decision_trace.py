@@ -10,6 +10,21 @@ from pathlib import Path
 from typing import Any
 
 
+# Numeric usage counters share the "token" fragment but are measurements, not secrets.
+_TOKEN_COUNT_KEYS = frozenset(
+    {
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "prompt_tokens",
+        "completion_tokens",
+        "cached_tokens",
+        "cache_write_tokens",
+        "reasoning_tokens",
+    }
+)
+
+
 # Sensitive key fragments — values redacted in portable export (not dropped).
 _REDACT_KEY_FRAGMENTS = (
     "api_key",
@@ -203,13 +218,20 @@ class DecisionTrace:
         }
 
 
+def _is_token_count(key: str, value: Any) -> bool:
+    """Numeric token counters are usage metrics; token strings stay redacted."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return key.lower().rsplit(".", 1)[-1] in _TOKEN_COUNT_KEYS
+
+
 def redact_trace_data(data: dict[str, Any], *, max_str: int = 400) -> dict[str, Any]:
     """Redact sensitive keys and truncate long strings for portable export."""
     out: dict[str, Any] = {}
     for key, value in (data or {}).items():
         k = str(key)
         kl = k.lower()
-        if any(frag in kl for frag in _REDACT_KEY_FRAGMENTS):
+        if any(frag in kl for frag in _REDACT_KEY_FRAGMENTS) and not _is_token_count(k, value):
             out[k] = "[REDACTED]"
             continue
         if isinstance(value, dict):

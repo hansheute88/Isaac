@@ -451,13 +451,19 @@ def record_goal_learning_from_task(task: Any) -> dict[str, Any]:
                 and mode in {"", "work", "research"}
             )
 
+            if sg.parent_goal_id != goal_id:
+                return result
+            if sg.origin == "provider_probe":
+                receipt = (goal.metadata if goal else {}).get("ollama_tags_probe") or {}
+                success = (status_l == "done" and receipt.get("goal_id") == goal_id
+                           and receipt.get("subgoal_id") == subgoal_id and receipt.get("task_id") == task_id)
             if success and sg.status == "active":
                 sg.status = "done"
                 result["subgoal_status"] = "done"
                 result["criteria_hit"] = criteria_hit
                 gs.subgoals[subgoal_id] = sg
                 gs.save()
-                if gs.maybe_complete_goal(goal_id):
+                if gs.maybe_complete_goal(goal_id, criteria_hit=criteria_hit):
                     result["goal_status"] = "done"
             elif status_l in {"failed", "error", "cancelled"} and sg.status == "active":
                 # Cap recovery: only one active recovery; never recover from recovery forever

@@ -84,7 +84,7 @@ Vollständige Ablehnung: `docs/DRIVE_PATCH_REVIEW_2026-07-24.md`.
 | Verfassung an kritischen Calls | ✅ weitgehend | `constitution_gate_for_tool`, Kernel-Gate, Privilege, package-shell-Fragmente (PR #30), governance_eval |
 | Self-Model an Interaktionen | 🟡 gut, ausbaubar | `self_model_hooks`, identity_eval; weitere Feedback→state-Kopplung möglich |
 | Durable State-Machine / Resume | ✅ | `task_checkpoint` + Executor Resume + soft Transitions (PR #30); **keine** Parallel-SM aus Drive |
-| OTel-Schema DecisionTrace | 🟡 minimal | `to_portable_export()`; fehlt: `gen_ai.*` Token-Felder, Relay-Anreicherung, File-Export-Hook |
+| OTel-Schema DecisionTrace | ✅ | `to_portable_export()` inkl. numerischer `gen_ai.*`-Usage-Zähler, Relay-Anreicherung, `export_portable_trace()`; BigQuery-Zeilenmapping in `docs/schemas/openrouter_traces.sql` |
 | Eval-Harness | ✅ stark | 8 Suites, **96/96**, inkl. goal_eval (PR #31); optional DeepEval/YAML später |
 
 ### 3.2 Elicit „Phase 4 – Protokoll & Sichtbarkeit“
@@ -157,8 +157,9 @@ Jeder Track: **klein, testbar, ROT/BLAU/GRÜN-Ownership, nach jedem Substep runn
 
 - [x] EXECUTION-Spans: `provider`/`model`/`latenz`/Tokens unter stabilen Keys (+ `gen_ai.*` Aliase im Export)  
 - [x] `export_portable_trace(path)` Hilfsfunktion **in** `decision_trace.py` (kein zweites Modul)  
-- [x] Redaction vor Export (api_key/token/password…)  
+- [x] Redaction vor Export (api_key/token/password…), numerische Usage-Zähler bleiben erhalten
 - [x] Eval/unittest: portable export enthält model/latency (`portable_v1_1`)  
+- [x] Trace → Portable-Export → BigQuery-Zeilenmapping (`docs/schemas/openrouter_traces.sql`): Tokens als Zahlen, Secrets redigiert **(2026-11-23)**
 
 **DoD:** Ein Task-Lauf → portable JSON mit Phasen + EXECUTION-Metadaten, ohne Cloud-Collector. **(2026-07-24)**
 
@@ -239,7 +240,7 @@ Jeder Track: **klein, testbar, ROT/BLAU/GRÜN-Ownership, nach jedem Substep runn
 
 - [x] Procedure capture + degrade  
 - [x] forgetting_decay Modul  
-- [ ] Eval-Metriken für Decay optional  
+- [ ] Eval-Metriken für Decay optional — bewusst optional: kein Masterplan-DoD, würde die Memory-Eval-Fläche ohne Nachfrage erweitern (2026-11-23)
 
 **DoD:** Kein Graph-Framework-Import; ein Retrieval-Pfad bleibt autoritativ.
 

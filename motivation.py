@@ -281,6 +281,10 @@ def ensure_subgoals_for_active_goals(store: Optional[GoalStore] = None) -> list[
         if open_by_goal.get(goal.id, 0) > 0:
             log.debug("skip auto-subgoal for %s: open inquiries", goal.id)
             continue
+        if goal.requires_provider_probe:
+            if not any(s.origin == "provider_probe" for s in gs.list_subgoals(goal.id, status=None)):
+                created.append(gs.add_subgoal(goal.id, "Lokale Ollama-Modellliste abfragen", origin="provider_probe"))
+            continue
         hint = (
             f"Zerlege das Owner-Ziel in konkrete nächste Schritte und beginne mit dem wichtigsten. "
             f"Owner-Ziel: {goal.title}"
@@ -372,6 +376,9 @@ def rank_motivation_decisions(
                 task_type = str(meta.get("task_type"))
             elif meta.get("task_type"):
                 task_type = str(meta.get("task_type"))
+            if sg.origin == "provider_probe" and goal.requires_provider_probe:
+                task_type, mode = "provider_probe", "provider_probe"
+                allow_tools = meta.get("allow_tools", True) is True
             prompt = build_goal_prompt(goal, sg, mode=mode)
             decisions.append(
                 MotivationDecision(
@@ -447,7 +454,9 @@ async def run_goal_motivation_cycle(
         gs.save()
 
         typ = TaskType.CHAT
-        if dec.suggested_task_type == "research":
+        if dec.suggested_task_type == "provider_probe":
+            typ = TaskType.PROVIDER_PROBE
+        elif dec.suggested_task_type == "research":
             typ = TaskType.RESEARCH
         elif dec.suggested_task_type == "analysis":
             typ = TaskType.ANALYSIS
