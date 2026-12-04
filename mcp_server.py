@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
+import uuid
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
@@ -15,6 +17,62 @@ from isaac_mcp import PAUSED_REASON, get_isaac_mcp_service
 from mcp_jsonrpc import get_jsonrpc_handler
 
 mcp_api = Blueprint("mcp_api", __name__, url_prefix="/api/mcp")
+
+# E2: Version des Auth-Entscheidungsvertrags (nicht der Verfassung).
+MCP_AUTH_POLICY_VERSION = "mcp-auth.v1"
+
+_AUTH_REASON_CODES = {
+    "loopback": "ok",
+    "bearer": "ok",
+    PAUSED_REASON: "isaac_paused",
+    "invalid MCP credentials": "invalid_credentials",
+    "ISAAC_MCP_API_KEY is not configured": "api_key_not_configured",
+}
+
+
+def _request_id() -> str:
+    """Korrelations-ID aus dem Request, sonst eine zufällige ID."""
+    candidate = str(request.headers.get("X-Request-Id") or "").strip()
+    if (
+        candidate
+        and len(candidate) <= 64
+        and all(ch.isalnum() or ch in "-_." for ch in candidate)
+    ):
+        return candidate
+    return uuid.uuid4().hex
+
+
+def _auth_method(ok: bool, reason: str, loopback: bool) -> str:
+    """Genutzte Methode; `reason` ist bei Erfolg bereits loopback/bearer."""
+    if ok:
+        return reason
+    auth = str(request.headers.get("Authorization") or "").strip()
+    if auth.startswith("Bearer ") and auth[len("Bearer "):].strip():
+        return "bearer"
+    return "loopback" if loopback else "none"
+
+
+def _record_auth_decision(
+    ok: bool, reason: str, latency_ms: float, *, loopback: bool
+) -> None:
+    """E2: strukturierter Auth-Decision-Record ohne Roh-Tokens oder Secrets."""
+    AuditLog.action(
+        "MCP",
+        "auth_decision",
+        f"allowed={bool(ok)}",
+        erfolg=bool(ok),
+        data={
+            "request_id": _request_id(),
+            "auth_method": _auth_method(ok, reason, loopback),
+            "remote_label": "loopback" if loopback else "remote",
+            "tool": "",
+            "scope": "",
+            "allowed": bool(ok),
+            "reason_code": _AUTH_REASON_CODES.get(reason, "auth_failed"),
+            "policy_version": MCP_AUTH_POLICY_VERSION,
+            "latency_ms": int(latency_ms),
+        },
+    )
 
 
 def _registry():
@@ -47,7 +105,12 @@ def _mcp_guard():
     if request.path == "/api/mcp" and request.method == "POST" and not _origin_allowed(request.headers.get("Origin","")):
         AuditLog.action("MCP","request_blocked","invalid_origin",erfolg=False)
         return jsonify({"jsonrpc":"2.0","id":None,"error":{"code":-32000,"message":"Invalid Origin"}}),403
+    started=time.perf_counter()
     ok,reason=service.authenticate_http(request.headers,request.remote_addr)
+    _record_auth_decision(
+        ok,reason,(time.perf_counter()-started)*1000.0,
+        loopback=service.is_loopback(request.remote_addr),
+    )
     if not ok:
         paused = reason == PAUSED_REASON
         AuditLog.action(

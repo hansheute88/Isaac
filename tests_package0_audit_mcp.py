@@ -10,9 +10,12 @@ import unittest
 from pathlib import Path
 
 import audit
+import constitution as constitution_module
 from audit import AuditLog
+from constitution import Constitution
+from config import Level
 from isaac_mcp import PAUSED_REASON, IsaacMCPService
-from privilege import get_gate, steffen_ctx
+from privilege import PrivCtx, get_gate, steffen_ctx
 
 
 class AuditSealTest(unittest.TestCase):
@@ -225,6 +228,79 @@ class AuditSealTest(unittest.TestCase):
         self.assertFalse(json.loads(rejected.stdout)["valid"])
 
 
+class ConstitutionProvenanceTest(unittest.TestCase):
+    """D3: Verfassungsinhalt ist an Save-Events und Privilege-Entscheidungen gebunden."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self._old_audit_path = audit.AUDIT_PATH
+        self._old_seal_path = audit.AUDIT_SEAL_PATH
+        audit.AUDIT_PATH = root / "audit.jsonl"
+        audit.AUDIT_SEAL_PATH = root / "audit.jsonl.seal.json"
+        AuditLog._buffer = []
+        AuditLog._raw_mode_announced = False
+        os.environ.pop("ISAAC_AUDIT_RAW", None)
+        self._old_constitution = constitution_module._constitution
+        constitution_module._constitution = None
+        self._gate = get_gate()
+        self._old_gate_fn = self._gate._audit_fn
+
+    def tearDown(self):
+        constitution_module._constitution = self._old_constitution
+        self._gate.set_audit_fn(self._old_gate_fn)
+        audit.AUDIT_PATH = self._old_audit_path
+        audit.AUDIT_SEAL_PATH = self._old_seal_path
+        AuditLog._buffer = []
+        AuditLog._raw_mode_announced = False
+
+    def test_d3_content_hash_detects_change_without_version_bump(self):
+        path = Path(self._tmp.name) / "constitution.json"
+        constitution = Constitution(path)
+        before = constitution.content_hash()
+        self.assertEqual(len(before), 64)
+        self.assertEqual(constitution.content_hash(), before)
+
+        changed = json.loads(json.dumps(constitution.data))
+        changed["principles"][0]["description"] += " (Teständerung)"
+        constitution._save(changed)
+
+        self.assertEqual(constitution.version(), "1.0.0")
+        self.assertNotEqual(constitution.content_hash(), before)
+        self.assertEqual(constitution.summary()["sha256"], constitution.content_hash())
+
+        save_events = [
+            entry
+            for entry in AuditLog.read_from_disk(100)
+            if entry.get("aktion") == "save" and entry.get("caller") == "Constitution"
+        ]
+        self.assertTrue(save_events)
+        self.assertEqual(
+            save_events[-1]["constitution_sha256"], constitution.content_hash()
+        )
+
+    def test_d3_privilege_decision_carries_constitution_provenance(self):
+        constitution_module._constitution = Constitution(
+            Path(self._tmp.name) / "constitution.json"
+        )
+        expected_hash = constitution_module.get_constitution().content_hash()
+        events: list[dict] = []
+        self._gate.set_audit_fn(events.append)
+
+        allowed, reason = self._gate.authorize(
+            "read_memory",
+            PrivCtx(
+                caller="test",
+                level=Level.TASK,
+                r_trace="D3 constitution provenance test trace",
+            ),
+        )
+        self.assertTrue(allowed, reason)
+        self.assertEqual(events[-1]["constitution_version"], "1.0.0")
+        self.assertEqual(events[-1]["constitution_sha256"], expected_hash)
+
+
 class MCPPauseTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -351,6 +427,79 @@ class MCPPauseTest(unittest.TestCase):
             environ_base={"REMOTE_ADDR": "127.0.0.1"},
         )
         self.assertEqual(loopback.status_code, 200)
+
+    def test_auth_decision_record_is_structured_and_token_free(self):
+        from app import app
+
+        client = app.test_client()
+        response = client.get(
+            "/api/mcp/tools", environ_base={"REMOTE_ADDR": "127.0.0.1"}
+        )
+        self.assertEqual(response.status_code, 200)
+        entry = [
+            item
+            for item in AuditLog.read_from_disk(200)
+            if item.get("aktion") == "auth_decision"
+        ][-1]
+        for field in (
+            "request_id",
+            "auth_method",
+            "remote_label",
+            "tool",
+            "scope",
+            "allowed",
+            "reason_code",
+            "policy_version",
+            "latency_ms",
+        ):
+            self.assertIn(field, entry)
+        self.assertTrue(entry["allowed"])
+        self.assertEqual(entry["auth_method"], "loopback")
+        self.assertEqual(entry["remote_label"], "loopback")
+        self.assertEqual(entry["reason_code"], "ok")
+        self.assertEqual(entry["policy_version"], "mcp-auth.v1")
+        self.assertIsInstance(entry["latency_ms"], int)
+        self.assertTrue(entry["request_id"])
+
+    def test_auth_decision_record_for_rejected_and_paused_requests(self):
+        from app import app
+
+        os.environ["ISAAC_MCP_API_KEY"] = "test-secret"
+        client = app.test_client()
+
+        rejected = client.get(
+            "/api/mcp/tools",
+            headers={"Authorization": "Bearer wrong-secret"},
+            environ_base={"REMOTE_ADDR": "203.0.113.10"},
+        )
+        self.assertEqual(rejected.status_code, 401)
+        entry = [
+            item
+            for item in AuditLog.read_from_disk(200)
+            if item.get("aktion") == "auth_decision"
+        ][-1]
+        self.assertFalse(entry["allowed"])
+        self.assertEqual(entry["auth_method"], "bearer")
+        self.assertEqual(entry["remote_label"], "remote")
+        self.assertEqual(entry["reason_code"], "invalid_credentials")
+        raw = audit.AUDIT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("wrong-secret", raw)
+        self.assertNotIn("test-secret", raw)
+
+        self._gate._paused = True
+        paused = client.get(
+            "/api/mcp/tools",
+            headers={"Authorization": "Bearer test-secret"},
+            environ_base={"REMOTE_ADDR": "203.0.113.10"},
+        )
+        self.assertEqual(paused.status_code, 423)
+        paused_entry = [
+            item
+            for item in AuditLog.read_from_disk(200)
+            if item.get("aktion") == "auth_decision"
+        ][-1]
+        self.assertFalse(paused_entry["allowed"])
+        self.assertEqual(paused_entry["reason_code"], "isaac_paused")
 
     def test_pause_and_resume_are_audited(self):
         from audit import setup_privilege_audit

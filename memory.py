@@ -494,15 +494,19 @@ class Memory:
             return []
         fts_query = " OR ".join(terms[:8])
         # Temporal bias (Graphiti-inspired, no graph DB):
-        # goal_latest.* before goal_progress.*; then confidence.
-        order_sql = (
-            "ORDER BY "
+        # goal_latest.* before goal_progress.*; C3a: bm25 inside the class,
+        # then confidence.
+        goal_rank_sql = (
             "CASE "
             "WHEN f.key LIKE 'goal_latest.%' THEN 0 "
             "WHEN f.key LIKE 'goal_progress.%' THEN 2 "
-            "ELSE 1 END, "
-            "f.confidence DESC"
+            "ELSE 1 END"
         )
+        # C3a: bm25() bricht nur Gleichstände innerhalb einer Goal-Klasse;
+        # die Goal-Priorität bleibt erstes und autoritatives Kriterium.
+        # FTS5-bm25 ist negativ: ASC = bester Treffer zuerst.
+        order_sql = f"ORDER BY {goal_rank_sql}, bm25(facts_fts) ASC, f.confidence DESC"
+        order_sql_like = f"ORDER BY {goal_rank_sql}, f.confidence DESC"
         with _conn() as con:
             try:
                 rows = con.execute(
@@ -517,7 +521,7 @@ class Memory:
                 rows = con.execute(
                     f"""SELECT f.* FROM facts f
                        WHERE f.key LIKE ? OR f.value LIKE ?
-                       {order_sql} LIMIT ?""",
+                       {order_sql_like} LIMIT ?""",
                     (like, like, max(limit * 2, limit)),
                 ).fetchall()
         facts = [
@@ -534,8 +538,9 @@ class Memory:
     ) -> list[dict]:
         """Prefer goal_latest over goal_progress for the same goal_id.
 
-        Keeps non-goal facts in confidence order. Pure reordering/dedupe —
-        no Graphiti/Zep dependency.
+        C3a: the incoming order is the retrieval rank (bm25 from search_facts);
+        it is preserved inside each group instead of being re-sorted by
+        confidence. Pure reordering/dedupe — no Graphiti/Zep dependency.
         """
         if not facts:
             return []
@@ -561,21 +566,12 @@ class Memory:
             else:
                 other.append(fact)
 
-        ranked: list[dict] = []
-        for fact in sorted(
-            latest_by_goal.values(),
-            key=lambda f: float(f.get("confidence") or 0),
-            reverse=True,
-        ):
-            ranked.append(fact)
-        other.sort(key=lambda f: float(f.get("confidence") or 0), reverse=True)
+        ranked: list[dict] = list(latest_by_goal.values())
         ranked.extend(other)
         # Historical progress only when no current latest for that goal
         for gid, plist in progress_by_goal.items():
-            if gid in latest_by_goal:
-                continue
-            plist.sort(key=lambda f: float(f.get("confidence") or 0), reverse=True)
-            ranked.extend(plist)
+            if gid not in latest_by_goal:
+                ranked.extend(plist)
         return ranked[: max(1, int(limit))]
 
     def supersede_stale_goal_progress(

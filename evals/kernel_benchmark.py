@@ -23,6 +23,7 @@ from memory import get_memory
 import relay
 import executor as executor_mod
 import isaac_core as isaac_core_mod
+from evals.eval_provenance import build_provenance
 from evals.kernel_metrics import KernelMetricsEvaluator
 
 
@@ -207,6 +208,11 @@ async def run_async() -> dict[str, Any]:
         "metrics": metrics_dict,
         "cases": case_results,
     }
+    # G1: der Snapshot nennt Revision, Harness-/Suite-Hash und Ergebnis-Hash.
+    # Der Zeitstempel bleibt außen vor, damit gleiche Ergebnisse denselben Hash ergeben.
+    snapshot_data["provenance"] = build_provenance(
+        {key: value for key, value in snapshot_data.items() if key != "timestamp"}
+    )
 
     snapshot_file = os.path.join(os.path.dirname(__file__), "kernel_benchmark_snapshot.json")
     with open(snapshot_file, "w", encoding="utf-8") as f:
