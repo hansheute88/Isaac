@@ -3471,3 +3471,90 @@ zweites Backup-Medium; Keyset/Rotation; EU-AI-Act-Fenster.
 **Commit dieses Zyklus:** `3a0e66b` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **43** im Artifact (6 neue datierte Fundstellen,
 12 verworfene ohne belegbares Datum). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 34 · 04.12.2026 · Die 27 Widersprüche sind vollständig auffindbar — die Liste sagt jetzt, dass sie gekürzt ist
+
+**Prüfung des Ist-Stands aus Zyklus 33 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits im Verlauf | `3a0e66b` und `303c71f` vorhanden, `HEAD = 303c71f` |
+| Remote-Verweis | `git ls-remote --heads origin fix/kernel-rwx-contract-and-guardrail-recovery` → **`303c71f762a3…`**, identisch mit `HEAD` |
+| Kernel | lief **nicht** (`/healthz` → `000`); sichtbar nur der fremde Prozess `2289` mit leerem `cwd`. Kein Defekt, sondern Taktbeginn — gestartet als **PID 6991** (`/` und `/healthz` je 200) |
+
+Nichts zu reparieren; der Stand aus Zyklus 33 stimmt.
+
+**Recherche (neu seit Liste Rev 43, keine Dublette; Datum = Veröffentlichung/Stand in der Quelle)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| TusharPardhe/quaxar, *2026-11-09 pruned-store-leak* — https://github.com/TusharPardhe/quaxar/blob/main/docs/design/2026-11-09-pruned-store-leak.md | 09.11.2026 | read-only Zensus: „only 444 of the 513 window sequences had owned records, so 69 validated ledgers (13%) were never claimed, in 57 gaps of 1-4" | Eine Zahl ohne ihre Lücken ist keine Messung — die 69 waren die eigentliche Erkenntnis |
+| OpenCoven/coven-threads, *2026-11-10 audit census evidence* — https://github.com/OpenCoven/coven-threads/blob/main/docs/reviews/2026-11-10-audit-census-evidence.md | 10.11.2026 | „artifact presence is insufficient"; jede Zeile mit ihrer Herkunft (owner-IPC, Scheduler, fixture), keine direkt eingefügte Terminal-Zeile | Ein Widerspruch ist eine Aussage über *fehlende* Belege, nicht über vorhandene |
+| fstamatelopoulos/cerefox, *Iteration 51: a complete and accurate audit log* — https://github.com/fstamatelopoulos/cerefox/blob/main/docs/plans/iteration-51-audit-completeness.md | 07.11.2026 („implemented") | Inventur aller Schreibpfade: „some changes leave no entry"; ein Audit-Trail muss das überleben, was er beschreibt | Genau Isaacs Lücke: Ergebniszeile ohne Abschluss-Event — jetzt benannt, nicht gezählt |
+| hoidn/agent-orchestration, *2026-11-13 design corpus rule ledger* — https://github.com/hoidn/agent-orchestration/blob/main/docs/reports/2026-11-13-design-corpus-rule-ledger.md | 13.11.2026 | jede Zeile mit Klasse (`written`/`history`/`open`) und Eigentümer; „the cited report exists" als eigener Prüfpunkt | Ein Befund ohne Eigentümer und Prüfpunkt bleibt eine Meinung |
+| PowerDuck, *When an MCP Tool Returns Too Much: Pagination and Truncation* — https://www.powerduck.com/blog/mcp-tool-result-too-large-pagination-truncation | 02.11.2026 | „an oversized payload either gets truncated silently or pushes the model into a confused state where it acts on an incomplete list" | Stille Kürzung ist der Schaden — die Antwort muss es sagen |
+| AimTune/converger, *ADR-0018: Keyset pagination* — https://github.com/AimTune/converger/blob/main/docs/adr/0018-keyset-pagination.md | 08.10.2026 | „Every user-facing list query is bounded"; `cursor, limit -> next_cursor, has_more` | Begrenzen ist Pflicht, Verschweigen nicht |
+| agent-frontier/wgm, *2026-11-03 telemetry lessons* — https://github.com/agent-frontier/wgm/blob/main/docs/audit/2026-11-03T0540Z_w3-telemetry-lessons-f1-f7.md | 03.11.2026 | „Required ledger fields are not validated; missing unit IDs … can enter figures without missing-field warnings" | Fehlende Felder gehören in die Ausgabe, nicht ins Schweigen |
+
+Nicht aufgenommen: `goern/forgejo-mcp` *output-bounding* (zwei Refs, kein Datum) · `randomparity/kdive` *ADR-0192* ·
+`Parcel-Protocol/utix` *RECONCILIATION* · `openclaw` *cli/audit* · `symphos-ai/orcho-core` *ADR-0191* ·
+`constellation-works/orbit` *audit-trail* · `ristik/bft-core` *f1-acceptance-ledger* · `Escherbridge/fractalengine`
+*doneness-ledger* · `Cygnux-Labs/Tracekit` *capture-and-completeness* · der DEV-Nachdruck des PowerDuck-Beitrags
+(gleicher Text, andere Domain = Dublette). **Bereits vergeben:** Software Patterns Lexicon *Keyset pagination and
+result bounds* (15.11.2026) stand schon in Liste 41 und wurde deshalb **nicht** erneut eingetragen.
+
+**Der geschlossene Punkt: „Widerspruchs-Liste ohne Grenze bekanntgeben" (Liste 43, offener Befund `widerspruch`).**
+Der Bericht zählte **27** Widersprüche und lieferte stillschweigend nur **20** — sieben fehlten, und weder Antwort noch
+Karte sagten das. Die anderen offenen Punkte aus Rev 42/43 sind heute nicht schließbar: R/W/X und Provider
+(Nutzerentscheidung), Berichtssignatur (Schlüssel **und** zweiter Zeitanker), Alarm-Zustellweg (Owner), Aufbewahrung
+je Klasse (Policy), OWASP-Export (Spec nicht belegbar), Browser-Optik (Preview verlangt „Sign-in required"), Trace je
+Lauf / „held" / `record_*` (kernel-blockiert), die vier alten `running`-Läufe (nicht anzufassen).
+
+**Gebaut.** `monitor_evidence._widerspruch_liste()` und `WIDERSPRUCH_LISTE_REGEL`; die Liste bleibt bei
+`WIDERSPRUCH_LISTE = 20`, aber `report()` **und** `behauptung()` tragen jetzt `widerspruch_gezeigt`,
+`widerspruch_obergrenze`, `widerspruch_gekuerzt`, `widerspruch_liste_regel`, `widerspruch_liste_stimmig` und
+`widerspruch_liste_pruefungen`. `gekuerzt` wird aus dem **Rest** abgeleitet (`bool(widersprueche[20:])`), nicht aus
+`anzahl >= obergrenze` — genau an der Grenze (20 von 20) wird also **nichts** behauptet, was nicht stimmt. Zwei
+Prüfungen (`gezeigt = anzahl − Rest`, `gekuerzt = (anzahl > Obergrenze)`) stehen als `formel` in der Antwort. Die
+Prüfstand-Karte nennt „Gezeigt: 20 von 27 — gekürzt (Obergrenze 20); die übrigen 7 stehen als `widerspruch: true`
+in den Seiten des Berichts". Die Zahl der Übrigen ist eine Subtraktion aus zwei Feldern der Antwort, keine Schätzung.
+
+**Echt gemessen am laufenden Kernel (PID 6991, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/report` | **200** · `bestand.laeufe 39`, `db_zeilen 1109` · `widerspruch_anzahl **27**`, `gezeigt **20**`, `obergrenze 20`, **`gekuerzt true`**, `stimmig true` |
+| Listenprüfungen | `gezeigt = anzahl − Rest` → **`20 = 20` ✓** · `gekuerzt = (anzahl > Obergrenze)` → **`1 = 1` ✓** |
+| `GET /api/evidence/behauptung` | **200** · `anzahl 27`, `gezeigt 20`, `gekuerzt true`, `stimmig true` (dieselbe Grenze, zweiter Endpunkt) |
+| vollständige Aufzählung über die Seiten | **4 Seiten** `?limit=10` → **27** Zeilen mit `widerspruch: true`, **27 eindeutig**; `anzahl == 27` und die 20 gezeigten Ids sind **exakt die ersten 20** dieser Seitenordnung |
+| unabhängige Nachrechnung (separater Prozess, `isaac.db`+`audit.jsonl` ro) | `db 1109 · echt 39`; Widerspruch = Ergebniszeile ohne terminalen Status → **27** Ids; **Set-Vergleich mit den 27 der Seiten: GLEICH**; die 20 gezeigten sind Teilmenge (Schnitt 20); `anzahl = gezeigt + 7` |
+| alte Läufe unverändert | `7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920` stehen weiter `running` und sind in den 27 enthalten; terminale Status im Bestand sind nur `failed` und `running` |
+| `belegt`/R1 | **0** bzw. **nicht erreicht** — unverändert, nichts behauptet |
+
+**Was sich gegenüber Zyklus 33 geändert hat — und warum.** Der Bestand ist von 36 auf **39** Läufe und von 1106 auf
+**1109** Zeilen gewachsen: der Boot legte **drei echte Goal-Läufe** an; **einen Chat-Lauf gab es in diesem Takt nicht**
+(bewusst, um die Zahlen nicht doppelt zu verschieben). `widerspruch_anzahl` bleibt **27** — die drei Goal-Läufe enden
+`failed`, sind also `ohne_behauptung` und keine Widersprüche. `belegt 0`, R1 offen; die vier alten `running`-Läufe
+unangetastet. Unverändert: 3 Berichtsgleichungen, 3 Seitenprüfungen, `snapshot`/`etag` aus Zyklus 32/33.
+
+**Prüfungen.** Block A **459 OK** (293,8 s, +4 neue Tests), Block B **114 OK** (73,7 s) = **573**, kein Verlust
+(455/114 → 459/114). `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (1 Scriptblock, 212 497 Zeichen).
+`data/`-Basis **vor** dem Kernelstart (`6724a832…`, 33 Dateien) → nach dem Stopp `db8acce2…`, nach Block A **und** B
+unverändert (Exit 0). Kernel-Schreibvorgänge separat, **8 Dateien**: `audit.jsonl`, `isaac.db` (+3 Goal-Läufe),
+`background_state.json`, `decay_state.json`, `goal_digest_state.json`, `instincts.json`, `owner_goals.json`,
+`task_tool_states.json`. Getrackter Baum (`9035c2a8…`, 822 Dateien, ebenfalls vor dem Kernelstart):
+`monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py` — nach den Blöcken unverändert.
+
+Neu: `test_the_contradiction_list_names_its_bound` (25 Widersprüche → 20 gezeigt, `gekuerzt`, `stimmig`, Ids
+überschneidungsfrei aus dem Bestand), `test_exactly_at_the_bound_is_not_reported_as_truncated` (20 von 20 → **kein**
+`gekuerzt`), `test_the_behauptung_view_names_the_bound_too` (23 → 20, zweiter Endpunkt),
+`test_the_report_card_names_a_truncated_contradiction_list` (Karte: „20 von 25", „die übrigen 5", „Listenprüfung ✓";
+Grenzfall: „die Liste ist vollständig").
+
+**Bewusst nicht geprüft:** Browser-Optik (die Preview verlangt weiter „Sign-in required") — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt (die Zahlen stammen aus Boot + Bestand);
+Signatur des Berichts und zweiter Zeitanker; `belegt`/R1; Provider; R/W/X-Erteilung; zweites Backup-Medium;
+Keyset/Rotation; EU-AI-Act-Fenster.
+
+**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **44** im Artifact.

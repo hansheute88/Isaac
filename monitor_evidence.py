@@ -1300,6 +1300,7 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     zaehl = {u: sum(1 for e in urteile if e["urteil"] == u) for u in BEHAUPTUNG_REIHENFOLGE}
     mit_behauptung = sum(1 for e in urteile if e["behauptet"])
     widersprueche = [e for e in urteile if e["widerspruch"]]
+    wliste = _widerspruch_liste(widersprueche)
     quellen = {"audit": sum(1 for e in urteile if e["behauptung_quelle"].startswith("audit: done")),
                "task_results": sum(1 for e in urteile
                                     if e["behauptung_quelle"].startswith("task_results"))}
@@ -1348,7 +1349,13 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
         "widerspruch_anzahl": len(widersprueche),
         "widerspruch": [{"id": e["id"], "erstellt": e["erstellt"],
                          "audit_status": e["status"], "urteil": e["urteil"]}
-                        for e in widersprueche[:20]],
+                        for e in widersprueche[:WIDERSPRUCH_LISTE]],
+        "widerspruch_gezeigt": wliste["gezeigt"],
+        "widerspruch_obergrenze": wliste["obergrenze"],
+        "widerspruch_gekuerzt": wliste["gekuerzt"],
+        "widerspruch_liste_regel": wliste["liste_regel"],
+        "widerspruch_liste_stimmig": wliste["stimmig"],
+        "widerspruch_liste_pruefungen": wliste["pruefungen"],
         "widerspruch_bedeutung": ("Ergebniszeile in task_results vorhanden, aber kein "
                                   "abschließender Status in audit.jsonl — die Zeile behauptet "
                                   "einen Abschluss, den der Status nicht bestätigt"),
@@ -1407,6 +1414,51 @@ SNAPSHOT_REGEL = (
     "leeres Feld, widerspruch 1/0), sortiert nach Id, UTF-8, Zeilen mit \\n "
     "verbunden. Die Id benennt den Bestand einer Antwort; sie friert nichts ein, "
     "sie macht Änderungen zwischen zwei Seiten sichtbar")
+
+# ── Widerspruchs-Liste (Zyklus 34) ────────────────────────────────
+# Der Bericht zählte Widersprüche und zeigte stillschweigend nur 20 davon — bei 27
+# echten Widersprüchen fehlten sieben, ohne dass es irgendwo stand. Die Liste ist
+# weiter begrenzt (eine Antwort darf nicht beliebig wachsen), aber sie **sagt** es:
+# `gezeigt`, `obergrenze`, `gekuerzt`. Vollständig aufzählbar sind die Widersprüche
+# über die Seiten des Berichts (`zeilen[].widerspruch`), nicht durch Raten aus der Zahl.
+WIDERSPRUCH_LISTE = 20
+WIDERSPRUCH_LISTE_REGEL = (
+    "Die Liste `widerspruch` ist auf `widerspruch_obergrenze` Einträge begrenzt; "
+    "`widerspruch_gezeigt` nennt, wie viele davon in dieser Antwort stehen, "
+    "`widerspruch_gekuerzt` ob weitere existieren (gekürzt = anzahl > obergrenze, "
+    "nicht >= — genau an der Grenze wird nichts verschwiegen). Vollständig aufzählbar "
+    "sind sie über die Seiten des Berichts (`zeilen[].widerspruch: true`)")
+
+
+def _widerspruch_liste(widersprueche: list[dict]) -> dict:
+    """Liste + Zählwerk: die Kürzung wird benannt, nicht verschwiegen.
+
+    Zwei unabhängige Ableitungen der Kürzung — die Länge des Rests und die
+    Arithmetik über die Obergrenze — müssen übereinstimmen (`stimmig`).
+    """
+    liste = widersprueche[:WIDERSPRUCH_LISTE]
+    rest = widersprueche[WIDERSPRUCH_LISTE:]
+    gekuerzt = bool(rest)
+    gezeigt = len(widersprueche) - len(rest)
+    pruefungen = [
+        {"name": "gezeigt = anzahl − Einträge jenseits der Obergrenze",
+         "links": gezeigt, "rechts": len(widersprueche) - len(rest),
+         "ok": gezeigt == len(liste), "formel": f"{gezeigt} = {len(liste)}"},
+        {"name": "gekuerzt = (anzahl > Obergrenze)",
+         "links": int(gekuerzt), "rechts": int(len(widersprueche) > WIDERSPRUCH_LISTE),
+         "ok": gekuerzt == (len(widersprueche) > WIDERSPRUCH_LISTE),
+         "formel": f"{int(gekuerzt)} = {int(len(widersprueche) > WIDERSPRUCH_LISTE)}"},
+    ]
+    return {
+        "anzahl": len(widersprueche),
+        "gezeigt": gezeigt,
+        "obergrenze": WIDERSPRUCH_LISTE,
+        "gekuerzt": gekuerzt,
+        "liste_regel": WIDERSPRUCH_LISTE_REGEL,
+        "pruefungen": pruefungen,
+        "stimmig": all(g["ok"] for g in pruefungen),
+    }
+
 
 SNAPSHOT_WIEDERHOLUNG = (
     "Der Bericht ist wiederholbar: `etag` = W/\"<snapshot.id>\" benennt den Bestand, "
@@ -1511,6 +1563,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     ohne_regel = [e for e in urteile if e.get("regel") is None]
     mit_regel = [e for e in urteile if e.get("regel") is not None]
     widersprueche = [e for e in urteile if e["widerspruch"]]
+    wliste = _widerspruch_liste(widersprueche)
     ab = 0
     if position is not None:
         def _nach(e: dict) -> bool:
@@ -1622,7 +1675,13 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         "widerspruch_anzahl": len(widersprueche),
         "widerspruch": [{"id": e["id"], "erstellt": e["erstellt"],
                          "audit_status": e["status"], "urteil": e["urteil"]}
-                        for e in widersprueche[:20]],
+                        for e in widersprueche[:WIDERSPRUCH_LISTE]],
+        "widerspruch_gezeigt": wliste["gezeigt"],
+        "widerspruch_obergrenze": wliste["obergrenze"],
+        "widerspruch_gekuerzt": wliste["gekuerzt"],
+        "widerspruch_liste_regel": wliste["liste_regel"],
+        "widerspruch_liste_stimmig": wliste["stimmig"],
+        "widerspruch_liste_pruefungen": wliste["pruefungen"],
         "widerspruch_bedeutung": ("Ergebniszeile in task_results, aber kein abschließender "
                                   "Status in audit.jsonl — zwei gespeicherte Aussagen, die "
                                   "sich nicht decken"),

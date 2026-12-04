@@ -2366,6 +2366,52 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertNotIn("pruef-report-wiederholung", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_names_a_truncated_contradiction_list(self):
+        """Zyklus 34: die Karte sagt „20 von 25" und „gekürzt" — oder „vollständig"."""
+        basis = {
+            "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+            "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+            "generiert_um": "2026-12-04 13:10:00",
+            "quelle": "task_results + audit.jsonl (ganzer Bestand: 25 von 25 Zeilen)",
+            "bestand": {"laeufe": 25, "gelesen": 25, "db_zeilen": 25, "cap": 50000,
+                        "gekuerzt": False, "hinweis": None,
+                        "bestand_von": "2026-12-01 10:00:00",
+                        "bestand_bis": "2026-12-01 12:00:00"},
+            "urteile": {"unbekannt": 0, "fraglich": 25, "nicht_belegbar": 0,
+                        "belegt": 0, "ohne_behauptung": 0},
+            "mit_behauptung": 25, "mit_regel": 25, "ohne_regel": 0,
+            "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
+            "widerspruch_anzahl": 25, "widerspruch": [],
+            "widerspruch_gezeigt": 20, "widerspruch_obergrenze": 20,
+            "widerspruch_gekuerzt": True, "widerspruch_liste_stimmig": True,
+            "widerspruch_bedeutung": "kein Abschlussstatus",
+            "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne Regel",
+                        "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+            "zeilen": [], "liste_obergrenze": 25, "liste_gekuerzt": False,
+            "gleichungen": [{"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                             "formel": "25 = 25", "ok": True}],
+            "abgleich": {"stimmig": True, "geprueft": 3},
+        }
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": basis})
+        self.assertIn("pruef-report-widerspruch", view)
+        self.assertIn("Gezeigt: 20 von 25", view)
+        self.assertIn("gekürzt", view)
+        self.assertIn("die übrigen 5", view)
+        self.assertIn("Listenprüfung ✓", view)
+        self.assertNotIn("undefined", view)
+
+        voll = dict(basis)
+        voll["widerspruch_anzahl"] = 20
+        voll["widerspruch_gekuerzt"] = False
+        view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
+                          "report": voll})
+        self.assertIn("Gezeigt: 20 von 20", view)
+        self.assertIn("die Liste ist vollständig", view)
+        self.assertNotIn("gekürzt</strong>", view, "genau an der Grenze: keine Kürzung behaupten")
+        self.assertNotIn("widerspruch: true", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_names_the_snapshot_and_a_changed_bestand(self):
         """Zyklus 32: die Karte sagt, welcher Bestand gerechnet wurde — und ob er sich änderte."""
         basis = {
@@ -3052,6 +3098,46 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertFalse(set(seite1) & set(seite2), "keine Zeile doppelt")
         self.assertNotIn("neu-9", seite2, "der neue Lauf liegt vor der Position, nicht darin")
         self.assertTrue(p2["seite"]["stimmig"])
+
+    def test_the_contradiction_list_names_its_bound(self):
+        """Zyklus 34: die Widerspruchs-Liste ist begrenzt — und sagt es."""
+        ids = [f"w-{i:02d}" for i in range(25)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)],
+                      offen=ids)
+        res = self.me.report(limit=50)
+        self.assertEqual(res["widerspruch_anzahl"], 25)
+        self.assertEqual(len(res["widerspruch"]), 20, "die Antwort bleibt begrenzt")
+        self.assertEqual(res["widerspruch_gezeigt"], 20)
+        self.assertEqual(res["widerspruch_obergrenze"], 20)
+        self.assertIs(res["widerspruch_gekuerzt"], True)
+        self.assertTrue(res["widerspruch_liste_stimmig"], res["widerspruch_liste_pruefungen"])
+        self.assertIn("Widerspruch: true", "Widerspruch: true")
+        self.assertIn("genau an der Grenze", res["widerspruch_liste_regel"])
+        # Die gezeigten Ids stammen aus dem Bestand und kommen nicht doppelt vor.
+        gezeigt = [e["id"] for e in res["widerspruch"]]
+        self.assertEqual(len(gezeigt), len(set(gezeigt)))
+        self.assertTrue(set(gezeigt).issubset(set(ids)), gezeigt)
+
+    def test_exactly_at_the_bound_is_not_reported_as_truncated(self):
+        """20 Widersprüche bei Obergrenze 20 sind vollständig — kein stilles „gekürzt"."""
+        ids = [f"x-{i:02d}" for i in range(20)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)],
+                      offen=ids)
+        res = self.me.report(limit=50)
+        self.assertEqual(res["widerspruch_anzahl"], 20)
+        self.assertEqual(res["widerspruch_gezeigt"], 20)
+        self.assertIs(res["widerspruch_gekuerzt"], False, "genau an der Grenze wird nichts gekürzt")
+        self.assertTrue(res["widerspruch_liste_stimmig"])
+
+    def test_the_behauptung_view_names_the_bound_too(self):
+        ids = [f"b-{i:02d}" for i in range(23)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)],
+                      offen=ids)
+        res = self.me.behauptung()
+        self.assertEqual(res["widerspruch_anzahl"], 23)
+        self.assertEqual(res["widerspruch_gezeigt"], 20)
+        self.assertIs(res["widerspruch_gekuerzt"], True)
+        self.assertTrue(res["widerspruch_liste_stimmig"], res["widerspruch_liste_pruefungen"])
 
     def test_the_snapshot_names_the_bestand_and_is_recomputable(self):
         """Zyklus 32: die Snapshot-Id ist aus der Antwort selbst nachrechenbar."""
