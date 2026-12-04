@@ -24,6 +24,7 @@ erfundener Zustand.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -1376,7 +1377,53 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
     }
 
 
-def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX) -> dict:
+# ── Seitencursor (Zyklus 31) ─────────────────────────────────────────────
+# Der Cursor ist eine **Position** im Bericht, kein Zeilenindex: er trägt Rang,
+# Zeit und Id der zuletzt ausgelieferten Zeile. Damit bleibt „weiter“ richtig,
+# wenn zwischen zwei Seiten Läufe dazukommen — neue Zeilen erscheinen **vor** der
+# Position und verschieben sie nicht. Er ist undurchsichtig (base64url/JSON) und
+# wird bei jedem Fehler abgelehnt (HTTP 400), nie stillschweigend als „Anfang“
+# gedeutet. Die Reihenfolge ist total: Rang, dann Zeit absteigend, dann Id —
+# Gleichstand in Rang und Zeit ist damit auflösbar statt zufällig.
+CURSOR_VERSION = 1
+CURSOR_REGEL = (
+    "Cursor = Position (Rang, Zeit, Id der letzten Zeile), kein Zeilenindex; "
+    "ungültige Cursor werden abgelehnt (400), nie als Anfang gedeutet; die "
+    "Zahlen des Berichts werden auf jeder Seite neu über den ganzen Bestand "
+    "gerechnet")
+
+
+def _cursor_bauen(rang_index: int, eintrag: dict) -> str:
+    roh = json.dumps({"v": CURSOR_VERSION, "rang": int(rang_index),
+                      "erstellt": str(eintrag.get("erstellt") or ""),
+                      "id": str(eintrag.get("id") or "")},
+                     separators=(",", ":"), ensure_ascii=False)
+    return base64.urlsafe_b64encode(roh.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _cursor_lesen(token: str) -> dict:
+    """Liest einen Cursor oder wirft `ValueError` — es gibt keinen stillen Rückfall."""
+    roh = str(token or "").strip()
+    if not roh:
+        raise ValueError("cursor ist leer")
+    if len(roh) > 400:
+        raise ValueError("cursor ist zu lang")
+    try:
+        daten = json.loads(base64.urlsafe_b64decode(roh + "=" * (-len(roh) % 4)))
+    except Exception:
+        raise ValueError("cursor ist kein gültiger Positions-Token")
+    if not isinstance(daten, dict) or daten.get("v") != CURSOR_VERSION:
+        raise ValueError("cursor hat eine unbekannte Version")
+    rang = daten.get("rang")
+    if not isinstance(rang, int) or isinstance(rang, bool) or rang < 0:
+        raise ValueError("cursor ohne gültigen Rang")
+    if not isinstance(daten.get("erstellt"), str) or not isinstance(daten.get("id"), str):
+        raise ValueError("cursor ohne gültige Position")
+    return daten
+
+
+def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
+           after: str | None = None) -> dict:
     """Maschinenlesbarer Belegbericht — je Lauf Behauptung, Urteil, Regel, Quelle.
 
     Kein neues Urteil, keine zweite Lesung: der Bericht ruft dieselbe
@@ -1393,13 +1440,24 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX) -> dict:
     (`gekuerzt`/`gelesen`/`db_zeilen`), Liste auf `limit` gekürzt
     (`liste_gekuerzt`), Quote `null` ohne Nenner, drei selbst nachgerechnete
     Gleichungen mit `stimmig`-Flag. Ungültiges `limit` → `ValueError` (HTTP 400).
+
+    Seit Zyklus 31 seitenweise (`after=<Cursor>`): der Cursor ist eine Position
+    im selben totalen Ordnungsschlüssel (Rang, Zeit, Id), kein Zeilenindex; die
+    Zahlen und Gleichungen werden auf jeder Seite über den **ganzen** Bestand
+    neu gerechnet. Ein ungültiger Cursor → `ValueError` (HTTP 400), nie ein
+    stiller Sprung auf Seite 1.
     """
     limit = int(limit)
     if limit < 1 or limit > 500:
         raise ValueError(f"Liste muss zwischen 1 und 500 Einträgen liegen: {limit}")
+    position = _cursor_lesen(after) if after is not None else None
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
     rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
+    # Totale Ordnung: Rang, Zeit absteigend, Id aufsteigend. Vor Zyklus 31 war
+    # die Id kein Sortierkriterium; bei identischem Rang **und** identischer
+    # Sekunde galt die Lesereihenfolge. Das betrifft nur Gleichstände.
+    urteile.sort(key=lambda u: str(u.get("id") or ""))
     urteile.sort(key=lambda u: str(u.get("erstellt") or ""), reverse=True)
     urteile.sort(key=lambda u: rang.get(u["urteil"], len(rang)))
 
@@ -1408,7 +1466,42 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX) -> dict:
     ohne_regel = [e for e in urteile if e.get("regel") is None]
     mit_regel = [e for e in urteile if e.get("regel") is not None]
     widersprueche = [e for e in urteile if e["widerspruch"]]
-    zeilen = urteile[:limit]
+    ab = 0
+    if position is not None:
+        def _nach(e: dict) -> bool:
+            r = rang.get(e["urteil"], len(rang))
+            t = str(e.get("erstellt") or "")
+            i = str(e.get("id") or "")
+            if r != position["rang"]:
+                return r > position["rang"]
+            if t != position["erstellt"]:
+                return t < position["erstellt"]
+            return i > position["id"]
+
+        ab = next((i for i, e in enumerate(urteile) if _nach(e)), len(urteile))
+    zeilen = urteile[ab:ab + limit]
+    naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)), zeilen[-1])
+                        if zeilen and ab + len(zeilen) < len(urteile) else None)
+    seite = {
+        "cursor_ist_position": True,
+        "position": ab,
+        "von": len(urteile),
+        "zeilen": len(zeilen),
+        "naechster_cursor": naechster_cursor,
+        "hat_mehr": naechster_cursor is not None,
+        "cursor_regel": CURSOR_REGEL,
+        "pruefungen": [],
+    }
+    for name, links, rechts in (
+        ("Position + Zeilen dieser Seite <= Läufe",
+         ab + len(zeilen), min(ab + len(zeilen), len(urteile))),
+        ("hat_mehr = (Position + Zeilen dieser Seite < Läufe)",
+         int(naechster_cursor is not None),
+         int(ab + len(zeilen) < len(urteile))),
+    ):
+        seite["pruefungen"].append({"name": name, "links": links, "rechts": rechts,
+                                    "ok": links == rechts, "formel": f"{links} = {rechts}"})
+    seite["stimmig"] = all(g["ok"] for g in seite["pruefungen"])
     db_zeilen = meta["db_zeilen"] if meta["db_zeilen"] is not None else meta["gelesen"]
     zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
 
@@ -1494,8 +1587,9 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX) -> dict:
             "verweigert": e["verweigert"], "widerspruch": e["widerspruch"],
             "quelle": e["quelle"], "trace_quelle": e["trace_quelle"],
         } for e in zeilen],
+        "seite": seite,
         "liste_obergrenze": limit,
-        "liste_gekuerzt": len(urteile) > limit,
+        "liste_gekuerzt": seite["hat_mehr"],
         "gleichungen": gleichungen,
         "abgleich": {"stimmig": all(g["ok"] for g in gleichungen),
                      "geprueft": len(gleichungen),

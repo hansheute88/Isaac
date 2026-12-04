@@ -3203,3 +3203,81 @@ Policy — beides Nutzerentscheidung); Signatur des Berichts; das Verhalten unte
 Lauf (nur im Test bestanden).
 
 **Commit dieses Zyklus:** `f83f3d2` — Code (`executor.py`), Tests (`tests_isaac_runtime_audit.py`) und dieser Log-Abschnitt; gepusht auf `fix/kernel-rwx-contract-and-guardrail-recovery`. Der Hash-Nachtrag selbst ist ein eigener, zweiter Commit.
+
+### Zyklus 31 · 04.12.2026 · Der Bericht lässt sich blättern — mit einer Position, nicht mit einem Index
+
+**Recherche (neu seit Liste Rev 40, keine Dublette; Datum = Veröffentlichung/Stand im Index)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Photon, *ADS-0006: List Pagination* — https://photon.codes/docs/beta/api-reference/ads/ads-0006 | 28.11.2026 („Updated“) | `pageSize`/`pageToken`/`nextPageToken` als **undurchsichtiger** Token, strenge Grenzprüfung, `nextPageToken` fehlt auf der letzten Seite, einheitliche Fehler | Der Cursor ist ein Token, kein Index — und die letzte Seite sagt es durch Weglassen |
+| MCP Ruby SDK, *Pagination (Server)* — https://ruby.sdk.modelcontextprotocol.io/server/pagination/ | 28.11.2026 | `nextCursor` nur wenn es weitergeht; ungültige Cursor → `-32602 Invalid params` | Ungültiger Cursor ist ein Fehler, keine leere Seite |
+| MCP Ruby SDK, *Pagination (Client)* — https://ruby.sdk.modelcontextprotocol.io/client/pagination/ | 28.11.2026 | jede Anfrage liefert **genau eine** Seite; der Client folgt `nextCursor`, bis er fehlt | Eine Seite ist eine Seite — der Client blättert, nicht der Server |
+| runkora/kora, *ADR 2026-11-25: Runs List Live Stream* — https://github.com/runkora/kora/blob/main/docs/adr/2026-11-25-runs-list-live-stream.md | 25.11.2026 (geändert 26.11.2026) | die Konsole zeichnet eine **vorläufige erste Seite**, bevor sie die gelesene Seite öffnet | Lauf-Listen brauchen eine Position, die auch bei neuen Läufen hält |
+| google-deepmind/amplio, *Dashboard and Run Management UI* — https://deepwiki.com/google-deepmind/amplio/6.2-dashboard-and-run-management-ui | 23.11.2026 | Pagination über einen **absoluten Cursor** (`nextCursor`), `PAGE_SIZE` 25, SSE-Refresh bis `MAX_RUNS_PAGE` 200, ohne auf Seite 1 zurückzuspringen | Neue Läufe dürfen die Ansicht nicht zurücksetzen |
+| Solaris AI Flow, *Execution History* — https://flow.solarisai.io/docs/executions/history | 22.11.2026 („Docs updated“) | „Results are paginated. Scroll down or click Load more to see older runs.“ | Weiterblättern ist ein Knopf, kein Neuladen |
+| DEV, *Freshness-Aware Chunk Windows … Dashboard Pagination* — https://dev.to/rainerbarrett4745/freshness-aware-chunk-windows-for-financial-analyst-search-dashboard-pagination-lda | 22.11.2026 | Cursor über `(score, document_id, chunk_version)`; Offset-Pagination über eine lebende Rangliste „shifts rows, so pages repeat or skip“; Snapshot für Audits | Genau die Begründung gegen Offset |
+| DEV, *… Semantic Pagination Under Alert Pressure* — https://dev.to/ellsworthpierce7528/research-dashboard-retrieval-architecture-for-semantic-pagination-under-alert-pressure-16an | 20.11.2026 | „snapshot-bound cursor … attach the snapshot ID to every page“; sonst jagt der Leser Belegen nach, die sich zwischen Seiten bewegt haben | Seiten brauchen eine benannte Position |
+| Software Patterns Lexicon, *Keyset pagination and result bounds* — https://softwarepatternslexicon.com/rust-systems-design/query-paths/keyset-pagination-and-result-bounds | 15.11.2026 | Ordnung über ein **vollständiges Tupel**, definierte Regel für gleichzeitige Änderungen, Cursor an die Bedeutung der Anfrage gebunden | Rang + Zeit + Id ist so ein Tupel; Gleichstand braucht eine Regel |
+
+**Der geschlossene Punkt: „Cursor für große Bestände — `limit` endet bei 500“ (Rev 40, Punkt 5).**
+Die anderen Kandidaten aus Rev 40 sind heute **nicht** schließbar und deshalb nicht gewählt: R/W/X-Erteilung und
+Provider sind Nutzerentscheidungen; „Bericht signieren“ hängt an Schlüssel/Zeitanker-Politik; „Alarm ab Schwelle“
+braucht einen Zustellweg (Owner); „Aufbewahrung je Klasse“ ist eine Policy-Entscheidung; „historische `running`-Läufe
+kennzeichnen“ ist in Rev 40 ausdrücklich als **nicht** zu bauen vermerkt (wäre erfunden). Punkt 5 dagegen braucht nur
+den vorhandenen Bestand, den vorhandenen Handler und eine ehrliche Positionsrechnung.
+
+**Gebaut.** `report(limit=…, after=<Cursor>)` in `monitor_evidence.py`: ein Cursor aus Rang, Zeit und Id der zuletzt
+ausgelieferten Zeile (base64url/JSON, Version 1), gelesen von `_cursor_lesen`; jeder Fehler → `ValueError` → **400**.
+Der Bericht hat jetzt einen `seite`-Block: `cursor_ist_position`, `position`, `von`, `zeilen`, `naechster_cursor`
+(`null` auf der letzten Seite), `hat_mehr`, `cursor_regel` und **zwei eigene, nachgerechnete Seitenprüfungen**
+(`Position + Zeilen ≤ Läufe`, `hat_mehr = (Position + Zeilen < Läufe)`) mit `stimmig`. Die drei Berichtsgleichungen
+bleiben unverändert bei drei (`abgleich.geprueft 3`) — die Seitenprüfung ist additiv, kein Leser von Rev 39/40
+verliert eine Zusage. Die Ordnung ist jetzt **total**: Rang, dann Zeit absteigend, dann Id aufsteigend; vorher galt bei
+gleichem Rang **und** gleicher Sekunde die Lesereihenfolge. Das betrifft nur Gleichstände (heute: die drei
+Goal-Läufe mit identischem Zeitstempel) und ändert **keine Zahl**. `GET /api/evidence/report?cursor=…` reicht den
+Token unverändert an dieselbe Funktion; ein **leerer** Cursor (`?cursor=`) ist ein Fehler (400 „cursor ist leer“),
+kein stiller Sprung auf Seite 1. Die Prüfstand-Karte nennt Position/von, „weitere Seiten vorhanden“ bzw. „letzte
+Seite“, die Seitenprüfung ✓ und blättert über den Knopf „Nächste Seite“ (`ladeReportWeiter()`), ohne etwas
+nachzurechnen.
+
+**Echt gemessen am laufenden Kernel (PID 21950, `GET /` und `/healthz` je 200)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Seitenlauf `?limit=10` über echtes HTTP | **4 Seiten**: Position 0/10/20/30 von 31, Zeilen 10/10/10/1, `hat_mehr` true/true/true/**false**, `seite.stimmig` je Seite true — **31 Zeilen, 31 eindeutig, keine Doppelte** |
+| Seiten-Ids gegen Rohdaten | die Menge der 31 gelieferten Ids ist **identisch** mit der unabhängig aus `task_results`/`audit.jsonl` nachgerechneten Menge echter Läufe |
+| Vollbericht `GET /api/evidence/report` | **HTTP 200**, `bestand {laeufe 31, gelesen 1101, db_zeilen 1101, gekuerzt false}`; `urteile {fraglich 5, nicht_belegbar 22, ohne_behauptung 4, belegt 0}`; `mit_behauptung 27`; `quote_belegt 0.0`; `unknown.anzahl 0`; `widerspruch_anzahl 27` |
+| Gleichungen | `27 = 27` · `0 = 0` · `31 = 31` — `abgleich.stimmig true`, 3 Gleichungen (unverändert) |
+| unabhängige Nachrechnung (separater Prozess) | `db 1101 · echt 31 · {nicht_belegbar 22, fraglich 5, ohne_behauptung 4} · 0 ohne Regel · 27 Widersprüche` → **GLEICH** |
+| ungültige Parameter | `?cursor=abc` **400** („kein gültiger Positions-Token“) · `?cursor=` **400** („cursor ist leer“) · `?cursor=AAAAAAAA` **400** · `?limit=0` **400** · `?limit=1000` **400** · `?limit=500` **200** |
+| Zusagen unverändert | `behauptung`: `31 / 27 / belegt 0 / fraglich 5 / nicht_belegbar 22 / unknown 0 / widerspruch 27`, `abgleich true`; `pruef-behauptung`-Karte und Berichtskarte im Harness grün |
+
+**Was sich gegenüber Zyklus 30 geändert hat — und warum.** Der Bestand ist von 28 auf **31** Läufe und von 1098 auf
+**1101** Zeilen gewachsen: der Boot legte drei echte Goal-Läufe an (`7c20e59d`, `605dbb58`, `fdb0a120`,
+„Ersten Arbeitsplan für: Systemstabilität“, 05:15:52/53), und **alle drei enden jetzt `failed`** — geschrieben von
+der Zyklus-30-Korrektur, nicht von Hand. Deshalb `ohne_behauptung 1 → 4`; `widerspruch_anzahl` bleibt **27**, weil
+die vier vor der Korrektur entstandenen Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) unverändert
+`running` bleiben — die Korrektur wirkt nur vorwärts. `belegt` bleibt **0** und R1 ist im echten Bestand weiter nicht
+erreicht (kein Provider, keine `data/rwx_policies.json` → implicit-deny); daran hat dieser Takt nichts behauptet.
+
+**Prüfungen.** Block A **447 OK** (260,3 s, +5 neue Tests), Block B **114 OK** (76,4 s) = **561**, kein Verlust.
+`sanity_check.py` → `Ergebnis: OK`; `node --check` → OK (164 290 Zeichen). `data/` mit **gestopptem** Kernel als
+Basis `938aeab3…` (33 Dateien) → nach Block A **und** nach Block B unverändert, Exit 0. Boot-Schreibvorgänge des
+Kernels separat: `data/` war `ba357e9b…` (Zyklus-30-Ende) und ist jetzt `938aeab3…`; geändert haben sich
+`audit.jsonl`, `isaac.db` (+3 Läufe), `background_state.json`, `decay_state.json`, `goal_digest_state.json`,
+`instincts.json`, `owner_goals.json`, `task_tool_states.json` (8 Dateien). Getrackter Baum: `monitor_evidence.py`,
+`monitor_server.py`, `dashboard.html`, `tests_dashboard_render.py`; die Baum-Basis `/tmp/tree31_vor.json` wurde
+**nach** den ersten beiden dieser Änderungen erfasst (Reihenfolge-Fehler wie in Zyklus 29/30, hier benannt), sie zeigt
+deshalb nur die letzten zwei — der volle Umfang steht in `git status`.
+
+Neu: `test_the_report_card_offers_the_next_page_with_the_cursor`,
+`test_the_report_card_has_no_next_page_button_on_the_last_page`,
+`test_the_report_walks_the_bestand_page_by_page`,
+`test_an_invalid_cursor_is_refused_and_not_read_as_the_start`,
+`test_a_new_run_appears_before_the_position_not_inside_the_walk`; `TestReportHTTP` prüft zusätzlich Seite 2 und
+`?cursor=abc`/`?cursor=` als 400 über echtes HTTP.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind Markup im
+Node-Harness und echte HTTP-Antworten; ein Blättern, das *während* eines Seitenwechsels neue Läufe einsammelt, ist nur
+im Test (mit echtem Zwischenstand) belegt, nicht am laufenden Kernel; Signatur des Berichts; `belegt`/R1.

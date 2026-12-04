@@ -2941,9 +2941,10 @@ function behauptungBlock() {
    Schema-Kennung zuerst und einer ausdrücklichen unknown-Warteschlange. Die
    Karte zeigt den Bericht, nicht eine zweite Rechnung: Zahlen und Gleichungen
    kommen aus der Server-Antwort. */
-async function ladeReport() {
+async function ladeReport(cursor) {
+  const q = cursor ? ('?cursor=' + encodeURIComponent(cursor)) : '';
   try {
-    const res = await fetch('/api/evidence/report', { cache: 'no-store' });
+    const res = await fetch('/api/evidence/report' + q, { cache: 'no-store' });
     const body = await res.json();
     STATE.report = (body && typeof body === 'object')
       ? body
@@ -2952,6 +2953,16 @@ async function ladeReport() {
     STATE.report = { ok: false, fehler: (e && e.message) || 'Server nicht erreichbar' };
   }
   renderStage();
+}
+
+/* Zyklus 31: weiterblättern über die Position aus der Antwort. Der Cursor ist
+   undurchsichtig — die Karte schickt ihn unverändert zurück und rechnet nichts
+   nach; ungültige Cursor lehnt der Server mit 400 ab. */
+async function ladeReportWeiter() {
+  const r = STATE.report;
+  const c = r && r.seite && r.seite.naechster_cursor;
+  if (!c) return;
+  await ladeReport(c);
 }
 
 function reportBlock() {
@@ -2986,6 +2997,8 @@ function reportBlock() {
         : `<div class="why" style="margin-top:6px;">Kein Lauf mit einem Status außerhalb der bekannten Menge — die Warteschlange ist leer, weil keine Behauptung ohne Regel vorliegt (nicht, weil sie nicht geprüft würde).</div>`}
       ${r.unknown && r.unknown.liste_gekuerzt ? `<div class="origin-pfad">unknown-Liste auf ${esc(r.unknown.liste_obergrenze)} Einträge begrenzt — die Anzahl oben ist vollständig.</div>` : ''}
       ${r.abgleich ? `<div class="origin-pfad" id="pruef-report-abgleich" ${r.abgleich.stimmig ? '' : 'style="font-weight:600;"'}>Gleichungen ${r.abgleich.stimmig ? '✓' : 'stimmen nicht ✗'}: ${(r.gleichungen || []).map(g => `${esc(g.formel)} ${g.ok ? '✓' : '✗'}`).join(' · ')} — ${esc(r.abgleich.geprueft)} aus den Zahlen des Berichts nachgerechnet.${r.abgleich.stimmig ? '' : ' Nicht stimmig: ' + (r.gleichungen || []).filter(g => !g.ok).map(g => esc(g.name)).join(', ')}</div>` : ''}
+      ${r.seite && typeof r.seite.position === 'number' ? `<div class="origin-pfad" id="pruef-report-seite">Seite ab Position ${esc(r.seite.position)} von ${esc(r.seite.von)} · ${esc(r.seite.zeilen)} Zeilen${r.seite.hat_mehr ? ' · weitere Seiten vorhanden' : ' · letzte Seite'}${r.seite.cursor_ist_position ? ' · Cursor ist eine Position, kein Zeilenindex' : ''}${r.seite.stimmig ? ' · Seitenprüfung ✓' : ' · Seitenprüfung ✗'}</div>` : ''}
+      ${r.seite && r.seite.naechster_cursor ? `<div class="pruef-kopf no-print" style="margin-top:6px;"><button type="button" class="btn btn-sm" id="pruef-report-weiter" onclick="ladeReportWeiter()" title="Nächste Seite desselben Berichts — Position, kein Zeilenindex">Nächste Seite</button></div>` : ''}
       <div class="origin-pfad">Widersprüche: ${esc(r.widerspruch_anzahl || 0)} — ${esc(r.widerspruch_bedeutung || '')}.</div>
       <div class="origin-pfad">${r.liste_gekuerzt ? `Liste auf ${esc(r.liste_obergrenze)} Läufe begrenzt (die Zahlen oben sind vollständig). ` : ''}Bestand: ${esc(r.bestand && r.bestand.gelesen)} gelesen, ${esc(r.bestand && r.bestand.db_zeilen)} in der Datenbank${r.bestand && r.bestand.gekuerzt ? ' — <strong>GEKÜRZT</strong>' : ', nicht gekürzt'} · erzeugt ${esc(r.generiert_um || '—')}</div>
       <div class="origin-pfad">${esc(r.schema_regel || '')}</div>

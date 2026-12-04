@@ -127,6 +127,19 @@ async def evidence_behauptung_handler(request):
         return web.json_response({"ok": False, "fehler": str(e)}, status=500)
 
 
+def _cursor_aus_query(request) -> str | None:
+    """`cursor` lesen — leer heißt erste Seite, alles andere geht unverändert weiter.
+
+    Der Token wird hier **nicht** geprüft: die Prüfung liegt in `report()` und
+    wirft `ValueError`, damit Betrieb und Test denselben Pfad haben.
+    """
+    if "cursor" not in request.query:
+        return None
+    # Ein vorhandener, aber leerer Cursor ist ungültig — nicht "erste Seite".
+    # Sonst wäre ein abgeschnittener Token ein stiller Sprung auf Seite 1.
+    return str(request.query.get("cursor") or "").strip()
+
+
 async def evidence_report_handler(request):
     """Maschinenlesbarer Belegbericht mit Schema-Kennung und unknown-Liste."""
     from aiohttp import web
@@ -134,8 +147,14 @@ async def evidence_report_handler(request):
         limit = _limit_aus_query(request)
     except ValueError as e:
         return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+    cursor = _cursor_aus_query(request)
     try:
-        return web.json_response(report(limit=limit) if limit is not None else report())
+        kwargs: dict = {}
+        if limit is not None:
+            kwargs["limit"] = limit
+        if cursor is not None:
+            kwargs["after"] = cursor
+        return web.json_response(report(**kwargs))
     except ValueError as e:
         return web.json_response({"schema": REPORT_SCHEMA, "ok": False,
                                   "fehler": str(e)}, status=400)

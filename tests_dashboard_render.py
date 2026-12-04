@@ -2243,6 +2243,83 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("zwischen 1 und 500", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_report_card_offers_the_next_page_with_the_cursor(self):
+        """Zyklus 31: die Karte nennt die Position und blättert über den Cursor."""
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 10:02:00",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 3 von 3 Zeilen)",
+                "bestand": {"laeufe": 5, "gelesen": 5, "db_zeilen": 5, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 14:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 5, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 0},
+                "mit_behauptung": 5, "mit_regel": 5, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 0,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                         "abschließender Status in audit.jsonl",
+                "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne deckende Regel",
+                            "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 5,
+                          "zeilen": 3, "naechster_cursor": "eyJ2IjoxfQ",
+                          "hat_mehr": True,
+                          "cursor_regel": "Cursor = Position (Rang, Zeit, Id der letzten Zeile)",
+                          "stimmig": True},
+                "zeilen": [], "liste_obergrenze": 3, "liste_gekuerzt": True,
+                "gleichungen": [
+                    {"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                     "formel": "5 = 5", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 3},
+            }})
+        self.assertIn("pruef-report-seite", view)
+        self.assertIn("Seite ab Position 0 von 5", view)
+        self.assertIn("weitere Seiten vorhanden", view)
+        self.assertIn("Cursor ist eine Position, kein Zeilenindex", view)
+        self.assertIn("Seitenprüfung ✓", view)
+        self.assertIn("pruef-report-weiter", view)
+        self.assertIn("Nächste Seite", view)
+        self.assertIn("Liste auf 3 Läufe begrenzt", view)
+        self.assertNotIn("undefined", view)
+
+    def test_the_report_card_has_no_next_page_button_on_the_last_page(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": None, "abdeckung": None,
+            "report": {
+                "schema": "isaac-evidence-report/1", "version": 1, "ok": True,
+                "schema_regel": "Leser prüfen `schema`/`version` zuerst",
+                "generiert_um": "2026-12-04 10:03:00",
+                "quelle": "task_results + audit.jsonl (ganzer Bestand: 1 von 1 Zeilen)",
+                "bestand": {"laeufe": 1, "gelesen": 1, "db_zeilen": 1, "cap": 50000,
+                            "gekuerzt": False, "hinweis": None,
+                            "bestand_von": "2026-12-01 10:00:00",
+                            "bestand_bis": "2026-12-01 10:00:00"},
+                "urteile": {"unbekannt": 0, "fraglich": 1, "nicht_belegbar": 0,
+                            "belegt": 0, "ohne_behauptung": 0},
+                "mit_behauptung": 1, "mit_regel": 1, "ohne_regel": 0,
+                "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung — nicht alle Läufe",
+                "widerspruch_anzahl": 0,
+                "widerspruch_bedeutung": "Ergebniszeile in task_results, aber kein "
+                                         "abschließender Status in audit.jsonl",
+                "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne deckende Regel",
+                            "laeufe": [], "liste_obergrenze": 50, "liste_gekuerzt": False},
+                "seite": {"cursor_ist_position": True, "position": 0, "von": 1,
+                          "zeilen": 1, "naechster_cursor": None, "hat_mehr": False,
+                          "cursor_regel": "Cursor = Position", "stimmig": True},
+                "zeilen": [], "liste_obergrenze": 50, "liste_gekuerzt": False,
+                "gleichungen": [
+                    {"name": "belegt + fraglich + nicht_belegbar = mit Behauptung",
+                     "formel": "1 = 1", "ok": True}],
+                "abgleich": {"stimmig": True, "geprueft": 3},
+            }})
+        self.assertIn("letzte Seite", view)
+        self.assertNotIn("pruef-report-weiter", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_report_card_shows_schema_and_unknown_queue(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": None, "abdeckung": None,
@@ -2827,6 +2904,59 @@ class TestBelegAbdeckung(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.me.report(limit=bad)
 
+    def test_the_report_walks_the_bestand_page_by_page(self):
+        """Zyklus 31: Seiten über eine Position — jede Zeile genau einmal."""
+        ids = [f"lauf-{i}" for i in range(7)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)])
+        gesehen: list[str] = []
+        cursor, seiten = None, 0
+        while True:
+            res = self.me.report(limit=3, after=cursor)
+            seiten += 1
+            self.assertTrue(res["seite"]["stimmig"], res["seite"]["pruefungen"])
+            self.assertEqual(res["seite"]["position"], len(gesehen))
+            self.assertEqual(res["seite"]["von"], 7)
+            self.assertTrue(res["abgleich"]["stimmig"], "Zahlen gelten je Seite für den Bestand")
+            self.assertEqual(res["bestand"]["laeufe"], 7)
+            gesehen += [z["id"] for z in res["zeilen"]]
+            cursor = res["seite"]["naechster_cursor"]
+            self.assertEqual(res["liste_gekuerzt"], cursor is not None)
+            if cursor is None:
+                break
+            self.assertLess(seiten, 10, "die Schleife muss terminieren")
+        self.assertEqual(seiten, 3)
+        self.assertEqual(sorted(gesehen), sorted(ids))
+        self.assertEqual(len(gesehen), len(set(gesehen)), "keine Zeile über die Seitengrenze doppelt")
+
+    def test_an_invalid_cursor_is_refused_and_not_read_as_the_start(self):
+        import base64 as b64
+        self._bestand([(self.ids[0], "2026-12-01T10:00:00")])
+        falsch = [
+            "abc", "!!!", "",
+            b64.urlsafe_b64encode(b'{"v":1}').decode().rstrip("="),
+            b64.urlsafe_b64encode(b'{"v":2,"rang":0,"erstellt":"","id":"x"}').decode().rstrip("="),
+            b64.urlsafe_b64encode(b'{"v":1,"rang":-1,"erstellt":"","id":"x"}').decode().rstrip("="),
+        ]
+        for token in falsch:
+            with self.assertRaises(ValueError, msg=repr(token)):
+                self.me.report(after=token)
+
+    def test_a_new_run_appears_before_the_position_not_inside_the_walk(self):
+        """Der Cursor ist eine Position: ein neuer Lauf verschiebt die nächste Seite nicht."""
+        ids = [f"alt-{i}" for i in range(5)]
+        eintraege = [(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)]
+        self._bestand(eintraege)
+        p1 = self.me.report(limit=2)
+        self.assertEqual(p1["bestand"]["laeufe"], 5)
+        self._bestand(eintraege + [("neu-9", "2026-12-02T09:00:00")])
+        p2 = self.me.report(limit=2, after=p1["seite"]["naechster_cursor"])
+        self.assertEqual(p2["bestand"]["laeufe"], 6, "die Zahlen gelten für den Bestand von jetzt")
+        seite1 = [z["id"] for z in p1["zeilen"]]
+        seite2 = [z["id"] for z in p2["zeilen"]]
+        self.assertFalse(set(seite1) & set(seite2), "keine Zeile doppelt")
+        self.assertNotIn("neu-9", seite2, "der neue Lauf liegt vor der Position, nicht darin")
+        self.assertTrue(p2["seite"]["stimmig"])
+
     def test_a_report_without_claims_has_no_quote(self):
         """Kein Nenner → keine Quote; die Gleichungen bleiben stimmig."""
         self._bestand([(self.ids[0], "2026-12-01T10:00:00")],
@@ -3007,9 +3137,14 @@ class TestReportHTTP(unittest.TestCase):
             async with ClientSession() as session:
                 for name, query in (("voll", ""), ("klein", "?limit=1"),
                                     ("null", "?limit=0"), ("abc", "?limit=abc"),
-                                    ("gross", "?limit=1000")):
+                                    ("gross", "?limit=1000"), ("kaputt", "?cursor=abc"),
+                                    ("leer", "?cursor=")):
                     async with session.get(base + query) as res:
                         aus[name] = (res.status, await res.json())
+                token = (aus["klein"][1].get("seite") or {}).get("naechster_cursor")
+                if token:
+                    async with session.get(base + f"?limit=1&cursor={token}") as res:
+                        aus["seite2"] = (res.status, await res.json())
         finally:
             await runner.cleanup()
         return aus
@@ -3058,8 +3193,22 @@ class TestReportHTTP(unittest.TestCase):
         self.assertEqual(klein["bestand"]["laeufe"], 2)
         self.assertEqual(klein["unknown"]["anzahl"], 1)
 
-        for name in ("null", "abc", "gross"):
+        for name in ("null", "abc", "gross", "kaputt", "leer"):
             status, body = aus[name]
             self.assertEqual(status, 400, name)
             self.assertFalse(body["ok"], name)
             self.assertIn("fehler", body)
+
+        # Zyklus 31: weiterblättern über echtes HTTP, derselbe Handler.
+        self.assertTrue(klein["seite"]["cursor_ist_position"])
+        self.assertEqual(klein["seite"]["position"], 0)
+        self.assertTrue(klein["seite"]["hat_mehr"])
+        self.assertTrue(klein["seite"]["stimmig"])
+        status, seite2 = aus["seite2"]
+        self.assertEqual(status, 200)
+        self.assertEqual(seite2["seite"]["position"], 1)
+        self.assertEqual([z["id"] for z in seite2["zeilen"]], ["lauf-gut"])
+        self.assertIsNone(seite2["seite"]["naechster_cursor"])
+        self.assertFalse(seite2["seite"]["hat_mehr"])
+        self.assertTrue(seite2["seite"]["stimmig"])
+        self.assertEqual(seite2["bestand"]["laeufe"], 2, "die Zahlen gelten für den ganzen Bestand")
