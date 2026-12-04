@@ -30,6 +30,7 @@ import os
 import re
 import sqlite3
 import time
+from datetime import datetime
 from pathlib import Path
 
 from evidence_signing import (CANON_FORMAT, anchor_chain_head, backup_dir, key_identity,
@@ -871,6 +872,21 @@ def pruefe_beleg(name: str) -> dict:
     return ergebnis
 
 
+def _ts_wert(ts) -> datetime | None:
+    """Zeitstempel aus `task_results` und aus dem Manifest gleich lesen."""
+    text = str(ts or "").strip()[:19]
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _ts_text(wert: datetime | None) -> str | None:
+    return wert.strftime("%Y-%m-%d %H:%M:%S") if wert else None
+
+
 def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
     """Was der Beleg zeigt — und was der Bestand kennt: die Vollständigkeitsfrage.
 
@@ -895,6 +911,9 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "gescannt": 0, "smoke": 0, "echt": 0, "db_zeilen": None,
         "gelesen": 0, "cap": int(cap), "gekuerzt": False, "hinweis": None,
         "ohne_gate_anzahl": 0, "ohne_gate": [],
+        "beleg_bis": None, "bestand_von": None, "bestand_bis": None,
+        "nach_beleg_anzahl": 0, "nach_beleg": [], "veraltet": False,
+        "alter_s": None, "gemessen_um": None,
     }
     if not man_file.is_file():
         ergebnis["fehler"] = f"Manifest fehlt: {man_file.name}"
@@ -929,6 +948,17 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
             "pruefungen": len(trace),
             "verweigert": sum(1 for g in trace if g.get("allowed") is not True),
         })
+    # Zeitfenster (Zyklus 24): jede Zahl dieses Blattes gilt für einen Ausschnitt
+    # der Zeit. Ein grüner Beleg ist ein Schnappschuss — Läufe **nach** seinem
+    # jüngsten Lauf stehen in keinem Beleg, egal wie vollständig er wirkt.
+    beleg_zeiten = [t for t in (_ts_wert(r.get("ts")) for r in rows) if t]
+    bestand_zeiten = [t for t in (_ts_wert(r.get("erstellt")) for r in alle) if t]
+    beleg_bis = max(beleg_zeiten) if beleg_zeiten else _ts_wert(_stempel(roh))
+    nach_beleg = sorted((r for r in alle
+                         if beleg_bis and (_ts_wert(r.get("erstellt")) or beleg_bis) > beleg_bis),
+                        key=lambda r: str(r.get("erstellt") or ""), reverse=True)
+    jetzt = datetime.now()
+
     nicht_im_bestand = [i for i in beleg_ids if i not in bestand_ids]
     zeilen = meta["db_zeilen"] if meta["db_zeilen"] is not None else meta["gelesen"]
     quelle = (f"manifest.laeufe vs. task_results + audit.jsonl (GEKÜRZT: {meta['gelesen']} "
@@ -960,6 +990,18 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "hinweis": meta["hinweis"],
         "smoke": meta["smoke"],
         "echt": meta["echt"],
+        "beleg_bis": _ts_text(beleg_bis),
+        "bestand_von": _ts_text(min(bestand_zeiten)) if bestand_zeiten else None,
+        "bestand_bis": _ts_text(max(bestand_zeiten)) if bestand_zeiten else None,
+        "nach_beleg_anzahl": len(nach_beleg),
+        "nach_beleg": [{"id": str(r.get("id")),
+                        "erstellt": r.get("erstellt"),
+                        "status": r.get("status") or r.get("status_letzter"),
+                        "provider": r.get("provider")}
+                       for r in nach_beleg[:20]],
+        "veraltet": bool(nach_beleg),
+        "alter_s": int((jetzt - beleg_bis).total_seconds()) if beleg_bis else None,
+        "gemessen_um": jetzt.strftime("%Y-%m-%d %H:%M:%S"),
     })
     return ergebnis
 

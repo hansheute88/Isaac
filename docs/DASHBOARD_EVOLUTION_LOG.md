@@ -2736,3 +2736,55 @@ genau die Verwechslung, die die Karte jetzt auflöst.
 sind Markup im Node-Harness und echte HTTP-Antworten. Die Blindstellenliste ist auf 20 Einträge
 begrenzt (`ohne_gate[:20]`), die **Zahl** daneben ist vollständig — die Kürzung der Liste ist
 keine Kürzung der Aussage.
+
+### Zyklus 24 · 04.12.2026 · Jede Zahl hat ein Zeitfenster — und der Beleg einen Rand
+
+**Recherche (neu seit Liste Rev 31, Datum = Veröffentlichung im Index; ohne Datum wird das gesagt)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Tacavar, *The Beautiful Dashboard That Hid a Dead Agent Stack* — https://tacavar.com/blog/empty-dashboard-observability-trap/ | 29.11.2026 | 59 von 59 Traces waren derselbe Heartbeat; leere Panels rendern schön statt rot; Disziplin: die Abfrage hinter jedem Panel prüfen, Zeilen zählen, leeres Ergebnis = Fehler | Genau die Linie: Zahlen ohne Bezugsgröße sind Deko |
+| Softprobe, *How Softprobe lists AI agent runs without scanning every trace* — https://www.softprobe.ai/blog/how-softprobe-lists-ai-agent-runs-without-scanning-every-trace | 30.11.2026 | Verzeichnis statt Trace-Scan; Preis ist Frische: Einträge können veralten, „stale oder fehlend“ wird benannt statt still | Vorbild für benannte Kürzung/Frische |
+| PDQ, *Endpoint inventory data freshness: Measure it field by field* — https://www.pdq.com/blog/endpoint-inventory-data-freshness/ | 03.12.2026 | Frische je Feld, `field age = report time − last successful collection`; eine junge Prüfmarke macht eine alte Softwareliste nicht frisch | Zeitachse gehört an die einzelne Zahl |
+| TheThings, *IoT Data Freshness: How to Avoid Decisions Based on Stale Readings* — https://thethings.io/uncategorised/iot-data-freshness/ | 03.12.2026 | Wert + Messzeit + Alter + Status zusammen zeigen: „58 °C · gemessen 10:02 · vor 18 min · Stale“ | Muster für die Abdeckungskarte |
+| dev.to, *A stale label needs its last reading* — https://dev.to/ilya_mozerov_867dbdd91feb/a-stale-label-needs-its-last-reading-2op2 | 02.12.2026 | „letzte Beobachtung“ und „Zusammenfassung geschrieben“ sind nicht dasselbe; kein Alter raten | Beleg-Zeit ≠ Bestands-Zeit |
+| dev.to, *The week the hidden periods stopped being hidden* — https://dev.to/ilya_mozerov_867dbdd91feb/the-week-the-hidden-periods-stopped-being-hidden-2mbk | 27.11.2026 | übersprungene Zeilen tragen jetzt letzten echten Wert **und** Alter; „UNKNOWN“ für den einen Client statt grün für alle | Lücke sichtbar als Lücke |
+| MLflow, *Datadog LLM Observability vs Open-Source Tools: MLflow, Langfuse, Phoenix* — https://mlflow.org/articles/datadog-llm-observability-vs-open-source-tools | 24.11.2026 | Vergleich nach Hosting, Aufbewahrung, Preis; Datadog 15 Tage Standard-Retention | Aufbewahrungsfenster ist eine Aussage, kein Detail |
+| Rustrak, *Agent traces and conversations* — https://www.greptile.com/grepository/rustrak/rustrak/docs/agent-traces-and-conversations | **ohne Datum im Index** | Guard-Tabelle: Widgets mit verschiedenen Zeitfenstern widersprechen sich; „nur die erste Trace-Seite“ zeigt einen plausiblen, unvollständigen Lauf | Zwei Karten mit verschiedenen Fenstern dürfen sich nicht widersprechen |
+
+**Gebaut: Zeitfenster und Rand des Belegs.** Die Abdeckung sagte bisher *ob* etwas fehlt, aber nicht
+*seit wann* sie gilt. Neu in `beleg_abdeckung()` — aus **demselben** Voll-Lesen, `gelesen`/
+`db_zeilen`/`gekuerzt` stehen unverändert daneben:
+
+- `beleg_bis` — jüngster Lauf **im Beleg** (aus `manifest.laeufe[].ts`, sonst aus dem Dateinamen),
+- `bestand_von` / `bestand_bis` — Spannweite der gelesenen echten Läufe,
+- `nach_beleg_anzahl` / `nach_beleg` (max. 20 mit ID, Zeit, Status, Provider) — Läufe **nach** dem Beleg; die Zahl ist vollständig,
+- `veraltet`, `alter_s`, `gemessen_um`.
+
+Die Karte zeigt: „Zeitfenster: Beleg endet … (vor 2.4 Std) · gelesener Bestand … bis … · **1 Lauf/Läufe nach dem Beleg** — nicht in ihm enthalten; seine Zahlen sind ein Schnappschuss, kein Stand von jetzt.“ Ohne Nachläufer: „keine Läufe nach dem Beleg — die Zahlen reichen bis zum jüngsten Lauf.“
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` | `beleg_bis: 2026-12-01 16:30:28`, `bestand_von: 2026-11-30 04:22:24`, `bestand_bis: 2026-12-01 21:04:58`, `nach_beleg_anzahl: 1`, `veraltet: true`, `alter_s: 206396`, `gemessen_um: 2026-12-04 01:50:24`; Nachläufer `f74bee3e…` (running, 21:04:58) |
+| unverändert daneben | `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `echt: 20`, `ohne_gate_anzahl: 15`, `bestand_laeufe: 5`, `abgedeckt: 5` |
+| `?md=../../etc/passwd` | HTTP 400 |
+| getrackter Baum (822 Dateien) vor/nach | `3862526c…` → `3862526c…`, Exit 0 |
+| `data/` (33 Dateien) vor/nach | `567770b3…` → `567770b3…`, Exit 0 |
+| Block A / Block B | **414 OK** (177,5 s) / **110 OK** (74,4 s) = **524**, kein Drop-out (+4 Tests) |
+
+Neu: `test_the_leaf_ends_before_newer_runs_and_says_so`,
+`test_a_leaf_that_reaches_the_newest_run_is_not_stale`,
+`test_the_window_after_the_leaf_is_shown_in_the_card`,
+`test_a_leaf_without_newer_runs_is_not_called_stale`.
+
+**Nebenbefund (Hygiene, wichtig):** ein Aufräum-`pgrep -f "isaac_core.py"` traf die eigene
+Shell-Zeile und beendete die Kommando-Shell (Exit −1). Seither nur noch das enge Muster
+`\.venv/bin/python isaac_core\.py` plus `readlink /proc/<pid>/cwd`; der Zombie `31264` (leeres
+`cwd`, Parent bereits tot) ist kein laufender Kernel, Port 3004 meldet `000`.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft
+sind Markup im Node-Harness und echte HTTP-Antworten. Die Zeitangaben beziehen sich auf die
+**gespeicherten** Zeitstempel (`task_results.ts`, `manifest.laeufe[].ts`), nicht auf
+Empfangszeiten; `alter_s` ist die Differenz zur Serveruhr, keine garantierte Wanduhr-Genauigkeit.

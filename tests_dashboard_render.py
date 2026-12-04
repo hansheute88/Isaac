@@ -2101,6 +2101,57 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_window_after_the_leaf_is_shown_in_the_card(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                                     "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                          "md": "beleg-20261203-042131.md", "ok": True,
+                          "vollstaendig": True, "beleg_laeufe": 5,
+                          "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                          "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                          "gelesen": 1090, "db_zeilen": 1090, "cap": 50000,
+                          "gekuerzt": False, "smoke": 1070, "echt": 20,
+                          "ohne_gate_anzahl": 15, "ohne_gate": [],
+                          "beleg_bis": "2026-12-03 04:21:31",
+                          "bestand_von": "2026-11-30 22:41:28",
+                          "bestand_bis": "2026-12-04 01:13:59",
+                          "nach_beleg_anzahl": 3, "nach_beleg": [],
+                          "veraltet": True, "alter_s": 7200,
+                          "gemessen_um": "2026-12-04 06:21:31"},
+        })
+        self.assertIn("pruef-fenster", view)
+        self.assertIn("Beleg endet 2026-12-03 04:21:31", view)
+        self.assertIn("vor 2.0 Std", view)
+        self.assertIn("2026-11-30 22:41:28", view)
+        self.assertIn("3 Lauf/Läufe nach dem Beleg", view)
+        self.assertIn("Schnappschuss", view)
+        self.assertNotIn("keine Läufe nach dem Beleg", view)
+        self.assertNotIn("undefined", view)
+
+    def test_a_leaf_without_newer_runs_is_not_called_stale(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                                     "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                          "md": "beleg-20261203-042131.md", "ok": True,
+                          "vollstaendig": True, "beleg_laeufe": 5,
+                          "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                          "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                          "gelesen": 1090, "db_zeilen": 1090, "cap": 50000,
+                          "gekuerzt": False, "smoke": 1070, "echt": 5,
+                          "ohne_gate_anzahl": 0, "ohne_gate": [],
+                          "beleg_bis": "2026-12-03 04:21:31",
+                          "bestand_von": "2026-11-30 22:41:28",
+                          "bestand_bis": "2026-12-03 04:21:31",
+                          "nach_beleg_anzahl": 0, "nach_beleg": [],
+                          "veraltet": False, "alter_s": 7200,
+                          "gemessen_um": "2026-12-04 06:21:31"},
+        })
+        self.assertIn("keine Läufe nach dem Beleg", view)
+        self.assertNotIn("Schnappschuss", view)
+        self.assertNotIn("undefined", view)
+
     def test_a_blind_spot_is_named_in_the_card(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": self.PRUEFUNG,
@@ -2290,6 +2341,28 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIn("Obergrenze 2", res["hinweis"])
         self.assertIn("GEKÜRZT", res["quelle"])
         self.assertIn("2 von 3", res["quelle"])
+
+    def test_the_leaf_ends_before_newer_runs_and_says_so(self):
+        """Zyklus 24: ein grüner Beleg ist ein Schnappschuss, kein Stand von jetzt."""
+        spaet = "2026-12-09 23:00:00"
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)]
+                      + [("neu-1", spaet)])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertEqual(res["bestand_bis"], spaet)
+        self.assertEqual(res["nach_beleg_anzahl"], 1)
+        self.assertTrue(res["veraltet"])
+        self.assertEqual(res["nach_beleg"][0]["id"], "neu-1")
+        self.assertTrue(res["beleg_bis"])
+        self.assertIsNotNone(res["alter_s"])
+        self.assertIsNotNone(res["gemessen_um"])
+
+    def test_a_leaf_that_reaches_the_newest_run_is_not_stale(self):
+        self._bestand([(tid, "2026-11-01T10:00:00") for tid in self.ids])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertEqual(res["nach_beleg_anzahl"], 0)
+        self.assertFalse(res["veraltet"])
+        self.assertEqual(res["nach_beleg"], [])
+        self.assertEqual(res["bestand_bis"], "2026-11-01 10:00:00")
 
     def test_a_run_without_a_gate_event_is_named_as_not_provable(self):
         """Zyklus 23: „vollständig" heißt nur „für belegbare Läufe vollständig"."""
