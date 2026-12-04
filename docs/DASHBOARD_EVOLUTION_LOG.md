@@ -3933,5 +3933,6 @@ Node-Harness und echte HTTP-Antworten; kein Chat-Lauf in diesem Takt; keine Sign
 `belegt`/R1; Provider, R/W/X-Erteilung, Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster bleiben
 Nutzerentscheidung. Die vier alten `running`-Läufe (`7c2624d4`, `cd421536`, `7bd3ebcd`, `f65e4920`) sind unangetastet.
 
-**Commit dieses Zyklus:** folgt unten als Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
-(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **48** im Artifact.
+**Commit dieses Zyklus:** `02d3bba` — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **48** im Artifact (9 neue datierte Fundstellen,
+keine undatierten Kandidaten). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
