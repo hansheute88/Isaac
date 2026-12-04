@@ -1089,6 +1089,7 @@ const STATE = {
   paareAt: 0,
   pruefung: null,
   abdeckung: null,
+  aufbewahrung: null,
   theme: localStorage.getItem('isaac.theme') || 'studio-dark',
   themeChosen: false,
   themeServer: '',
@@ -2838,6 +2839,42 @@ async function pruefeBeleg(name) {
    welche Läufe mit Gate-Event im Bestand stehen und im Beleg fehlen. Das ist
    die Vollständigkeitsfrage, die ein Dokument nicht über sich selbst
    beantworten kann. Rein lesend, dieselbe Quelle wie das Belegblatt. */
+async function ladeAufbewahrung() {
+  try {
+    const res = await fetch('/api/evidence/aufbewahrung', { cache: 'no-store' });
+    const body = await res.json();
+    STATE.aufbewahrung = (body && typeof body === 'object')
+      ? body
+      : { ok: false, fehler: 'Leere Antwort des Servers' };
+  } catch (e) {
+    STATE.aufbewahrung = { ok: false, fehler: (e && e.message) || 'Server nicht erreichbar' };
+  }
+  renderStage();
+}
+
+function aufbewahrungBlock() {
+  const a = STATE.aufbewahrung;
+  if (!a) return '';
+  if (a.fehler) {
+    return `<div class="origin-card warn" id="pruef-aufbewahrung" role="alert" data-zustand="fehler">
+        <div class="origin-head"><span class="badge badge-rose">Aufbewahrung nicht prüfbar</span>
+        <span class="origin-satz">${esc(a.fehler)}</span></div>
+      </div>`;
+  }
+  const raus = (a.eintraege || []).filter(e => e.im_fenster === false);
+  return `<div class="origin-card${a.ausserhalb ? ' warn' : ''}" id="pruef-aufbewahrung" data-zustand="${a.ausserhalb ? 'warn' : 'ok'}">
+      <div class="origin-head">
+        <span class="badge ${a.ausserhalb ? 'badge-rose' : 'badge-emerald'}">${a.ausserhalb
+          ? esc(a.ausserhalb) + ' Beleg(e) älter als das Fenster'
+          : 'alle Belege im Fenster'}</span>
+        <span class="origin-satz">${esc(a.im_fenster)} im Fenster · ${esc(a.ausserhalb)} älter · ${esc(a.ohne_datum)} ohne Datum · Fenster ${esc(a.fenster_tage)} Tage (Vorgabe ${esc(a.vorgabe)}, Setzung dieses Repos)</span>
+      </div>
+      <div class="origin-pfad">Geprüft: ${esc(a.geprueft)} Belege — gelesen bis zur Obergrenze ${esc(a.scan)}${a.gekuerzt ? ' · GEKÜRZT, ältere Belege können fehlen' : ', nicht gekürzt'}; ältester ${a.aeltester_tage === null ? '—' : esc(a.aeltester_tage) + ' Tag(e)'}, jüngster ${a.juengster_tage === null ? '—' : esc(a.juengster_tage) + ' Tag(e)'}. Quelle: ${esc(a.quelle)}</div>
+      ${raus.length ? `<div class="origin-pfad">Ausserhalb: ${raus.map(e => esc(e.md) + ' (' + esc(e.alter_tage) + ' Tage)').join(' · ')}</div>` : ''}
+      ${a.liste_gekuerzt ? `<div class="origin-pfad">Liste auf ${esc(a.liste_obergrenze)} Einträge begrenzt — die Zahlen oben sind vollständig.</div>` : ''}
+    </div>`;
+}
+
 async function ladeAbdeckung() {
   const sel = document.getElementById('pruef-beleg');
   const p = STATE.pruefung;
@@ -2915,6 +2952,8 @@ function pruefstandPanel() {
          <button type="button" class="btn btn-sm" onclick="pruefeBeleg()">Nachprüfen</button>
          <button type="button" class="btn btn-sm" onclick="ladeAbdeckung()"
            title="Vergleicht den Beleg mit allen Läufen mit Gate-Event im Bestand">Abdeckung prüfen</button>
+         <button type="button" class="btn btn-sm" onclick="ladeAufbewahrung()"
+           title="Zeigt, welche Belege älter als das Aufbewahrungsfenster sind">Aufbewahrung prüfen</button>
        </div>`
     : `<div class="why" id="pruef-leer">Kein Blatt/Manifest-Paar gefunden${paare && paare.verzeichnis ? ' in ' + esc(paare.verzeichnis) : ''}. ${paare && paare.fehler ? 'Server: ' + esc(paare.fehler) : 'Der Prüfstand beginnt mit dem ersten Export.'}</div>`;
   let ergebnis = '';
@@ -2959,6 +2998,7 @@ function pruefstandPanel() {
         ${wahl}
         ${ergebnis}
         ${abdeckungBlock()}
+        ${aufbewahrungBlock()}
       </section>`;
 }
 

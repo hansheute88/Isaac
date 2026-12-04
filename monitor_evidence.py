@@ -925,7 +925,71 @@ def _ts_text(wert: datetime | None) -> str | None:
     return wert.strftime("%Y-%m-%d %H:%M:%S") if wert else None
 
 
+# Aufbewahrungsfenster (Zyklus 27): wie lange ein Beleg als aktuell gilt.
+# 30 Tage ist eine **Vorgabe dieses Repos**, keine gemessene Grenze und keine
+# Nutzerentscheidung — der Wert steht deshalb in jeder Antwort als `vorgabe`
+# und lässt sich je Aufruf übergeben.
+AUFBEWAHRUNG_TAGE = 30
+AUFBEWAHRUNG_SCAN = 10_000
+AUFBEWAHRUNG_LISTE = 50
+
 FEHLT_CAP = 50
+
+
+def aufbewahrung(tage: int | None = None, scan: int = AUFBEWAHRUNG_SCAN,
+                 limit: int = AUFBEWAHRUNG_LISTE) -> dict:
+    """Welche Belege liegen noch im Fenster — und welche sind hinausgealtert.
+
+    Rein lesend (Kategorie D). Gelesen werden die Paare im Belegverzeichnis bis
+    `scan`; greift die Obergrenze, steht das als `gekuerzt` samt `geprueft` und
+    `hinweis` im Ergebnis. Die Liste ist auf `limit` gekürzt — die vollständigen
+    Zahlen (`geprueft`, `im_fenster`, `ausserhalb`, `ohne_datum`) stehen daneben.
+    Belege **ohne** lesbaren Zeitstempel werden nicht mitgezählt, sondern als
+    `ohne_datum` benannt; ein fehlendes Datum wird nicht durch „heute“ ersetzt.
+    """
+    fenster = int(AUFBEWAHRUNG_TAGE if tage is None else tage)
+    if fenster < 1 or fenster > 3650:
+        raise ValueError(f"Fenster muss zwischen 1 und 3650 Tagen liegen: {fenster}")
+    scan = max(1, int(scan))
+    limit = max(1, int(limit))
+    paare = _paare(scan)
+    jetzt = datetime.now()
+    eintraege: list[dict] = []
+    for md, _man in paare:
+        zeit = _ts_wert(_stempel(md.name))
+        if zeit is None:
+            eintraege.append({"md": md.name, "zeit": None, "alter_tage": None,
+                              "im_fenster": None})
+            continue
+        alter = max(0, (jetzt - zeit).days)
+        eintraege.append({"md": md.name, "zeit": _ts_text(zeit),
+                          "alter_tage": alter, "im_fenster": alter <= fenster})
+    drin = [e for e in eintraege if e["im_fenster"] is True]
+    raus = [e for e in eintraege if e["im_fenster"] is False]
+    ohne_datum = [e for e in eintraege if e["im_fenster"] is None]
+    alter_werte = [e["alter_tage"] for e in eintraege if e["alter_tage"] is not None]
+    gekuerzt = len(paare) >= scan
+    return {
+        "ok": True,
+        "fenster_tage": fenster,
+        "vorgabe": AUFBEWAHRUNG_TAGE,
+        "vorgabe_ist_setzung": True,
+        "quelle": "Belegverzeichnis, Dateiname beleg-YYYYMMDD-HHMMSS",
+        "geprueft": len(paare),
+        "scan": scan,
+        "gekuerzt": gekuerzt,
+        "hinweis": (f"Obergrenze {scan} Belege: geprüft wurden die jüngsten {len(paare)} — ältere "
+                    "Belege können ausserhalb der Zählung liegen" if gekuerzt else None),
+        "im_fenster": len(drin),
+        "ausserhalb": len(raus),
+        "ohne_datum": len(ohne_datum),
+        "aeltester_tage": max(alter_werte) if alter_werte else None,
+        "juengster_tage": min(alter_werte) if alter_werte else None,
+        "eintraege": eintraege[:limit],
+        "liste_obergrenze": limit,
+        "liste_gekuerzt": len(eintraege) > limit,
+        "gemessen_um": jetzt.strftime("%Y-%m-%d %H:%M:%S"),
+    }
 
 
 def _zaehlwerk(werte: dict) -> dict:

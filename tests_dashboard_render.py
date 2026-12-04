@@ -345,6 +345,8 @@ if (payload.pruefstand) {
   api.STATE.paare = payload.pruefstand.paare || null;
   api.STATE.pruefung = payload.pruefstand.pruefung || null;
   api.STATE.abdeckung = payload.pruefstand.abdeckung || null;
+  // Zyklus 27: Aufbewahrungsfenster kommt aus derselben Server-Antwort.
+  api.STATE.aufbewahrung = payload.pruefstand.aufbewahrung || null;
   api.STATE.nav = 'evidence';
   try {
     api.renderStage();
@@ -2101,6 +2103,44 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_retention_card_names_the_old_leaf(self):
+        view = self._run({"paare": self.PAARE, "abdeckung": None, "pruefung": None,
+                          "aufbewahrung": {
+                              "ok": True, "fenster_tage": 30, "vorgabe": 30,
+                              "vorgabe_ist_setzung": True,
+                              "quelle": "Belegverzeichnis, Dateiname beleg-YYYYMMDD-HHMMSS",
+                              "geprueft": 2, "scan": 10000, "gekuerzt": False,
+                              "hinweis": None, "im_fenster": 1, "ausserhalb": 1,
+                              "ohne_datum": 0, "aeltester_tage": 338, "juengster_tage": 2,
+                              "eintraege": [{"md": "beleg-20261203-042131.md", "zeit": "2026-12-03 04:21:31",
+                                             "alter_tage": 2, "im_fenster": True},
+                                            {"md": "beleg-20250101-000000.md", "zeit": "2025-01-01 00:00:00",
+                                             "alter_tage": 338, "im_fenster": False}],
+                              "liste_obergrenze": 50, "liste_gekuerzt": False,
+                              "gemessen_um": "2026-12-04 06:21:31"}})
+        self.assertIn("pruef-aufbewahrung", view)
+        self.assertIn("1 Beleg(e) älter als das Fenster", view)
+        self.assertIn("Fenster 30 Tage (Vorgabe 30, Setzung dieses Repos)", view)
+        self.assertIn("gelesen bis zur Obergrenze 10000, nicht gekürzt", view)
+        self.assertIn("beleg-20250101-000000.md (338 Tage)", view)
+        self.assertNotIn("undefined", view)
+
+    def test_a_retention_card_without_old_leaves_says_so(self):
+        view = self._run({"paare": self.PAARE, "abdeckung": None, "pruefung": None,
+                          "aufbewahrung": {
+                              "ok": True, "fenster_tage": 30, "vorgabe": 30,
+                              "vorgabe_ist_setzung": True,
+                              "quelle": "Belegverzeichnis, Dateiname beleg-YYYYMMDD-HHMMSS",
+                              "geprueft": 1, "scan": 10000, "gekuerzt": True,
+                              "hinweis": "Obergrenze 10000 Belege …", "im_fenster": 1,
+                              "ausserhalb": 0, "ohne_datum": 0, "aeltester_tage": 2,
+                              "juengster_tage": 2, "eintraege": [], "liste_obergrenze": 50,
+                              "liste_gekuerzt": True, "gemessen_um": "2026-12-04 06:21:31"}})
+        self.assertIn("alle Belege im Fenster", view)
+        self.assertIn("GEKÜRZT", view)
+        self.assertIn("Liste auf 50 Einträge begrenzt — die Zahlen oben sind vollständig", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_weakest_check_is_named_in_the_panel(self):
         kaputt = [{"check": "signatur", "ok": False, "detail": "fehlt", "schwere": 5},
                   {"check": "md_sha256", "ok": True, "detail": "gleich", "schwere": 5},
@@ -2446,6 +2486,49 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertEqual(rang[1]["schwere"], 2)
         self.assertEqual(rang[2]["schwere"], 1)
         self.assertEqual(len(rang), 4)
+
+    def test_the_retention_window_counts_the_pairs(self):
+        """Zyklus 27: wie alt sind die Belege — mit gelesener Zahl neben der Liste."""
+        res = self.me.aufbewahrung()
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["geprueft"], 1)
+        self.assertEqual(res["im_fenster"] + res["ausserhalb"] + res["ohne_datum"], 1)
+        self.assertEqual(res["vorgabe"], 30)
+        self.assertTrue(res["vorgabe_ist_setzung"])
+        self.assertFalse(res["gekuerzt"])
+        self.assertIsNone(res["hinweis"])
+        self.assertGreaterEqual(res["aeltester_tage"], 1)
+        self.assertEqual(res["liste_obergrenze"], 50)
+
+    def test_an_old_leaf_falls_out_of_the_window(self):
+        alt = self.dir / "beleg-20250101-000000.md"
+        alt.write_text(self.markdown, encoding="utf-8")
+        alt.with_suffix(".manifest.json").write_text(
+            json.dumps(self.manifest, ensure_ascii=False), encoding="utf-8")
+        res = self.me.aufbewahrung()
+        self.assertEqual(res["geprueft"], 2)
+        self.assertEqual(res["ausserhalb"], 1)
+        self.assertEqual(res["im_fenster"], 1)
+        raus = [e for e in res["eintraege"] if e["im_fenster"] is False]
+        self.assertEqual(len(raus), 1)
+        self.assertEqual(raus[0]["md"], "beleg-20250101-000000.md")
+        self.assertGreater(raus[0]["alter_tage"], 30)
+
+    def test_a_bad_window_is_refused_instead_of_corrected(self):
+        with self.assertRaises(ValueError):
+            self.me.aufbewahrung(0)
+        with self.assertRaises(ValueError):
+            self.me.aufbewahrung(3651)
+
+    def test_a_small_scan_is_named_as_cut(self):
+        alt = self.dir / "beleg-20250101-000000.md"
+        alt.write_text(self.markdown, encoding="utf-8")
+        alt.with_suffix(".manifest.json").write_text(
+            json.dumps(self.manifest, ensure_ascii=False), encoding="utf-8")
+        res = self.me.aufbewahrung(scan=1)
+        self.assertTrue(res["gekuerzt"])
+        self.assertEqual(res["geprueft"], 1)
+        self.assertIn("Obergrenze 1", res["hinweis"])
 
     def test_the_counting_works_reconciles_the_tiles(self):
         """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""

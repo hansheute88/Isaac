@@ -29,7 +29,7 @@ from task_tool_state import get_task_tool_state_store
 from monitor_evidence import (
     merge_runs as merge_evidence_runs, write_evidence,
     persisted_gate_summary, herkunft_report, beleg_paare, pruefe_beleg,
-    beleg_abdeckung,
+    beleg_abdeckung, aufbewahrung,
 )
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
@@ -1250,6 +1250,28 @@ class DashboardHTTPServer:
                         {"ok": False, "vollstaendig": False, "fehler": str(e)}, status=500)
 
             app.router.add_get("/api/evidence/paare", evidence_paare)
+
+            async def evidence_aufbewahrung(request):
+                """Wie alt sind die Belege — was fällt aus dem Fenster? Rein lesend.
+
+                Das Fenster ist eine Vorgabe des Repos (`AUFBEWAHRUNG_TAGE`) und
+                steht als `vorgabe`/`vorgabe_ist_setzung` in der Antwort; ein
+                ungültiger Wert ist ein 400, keine stillschweigende Korrektur.
+                """
+                roh = str(request.query.get("tage") or "").strip()
+                try:
+                    tage = int(roh) if roh else None
+                except ValueError:
+                    return web.json_response(
+                        {"ok": False, "fehler": f"Tage müssen eine Zahl sein: {roh}"}, status=400)
+                try:
+                    return web.json_response(aufbewahrung(tage))
+                except ValueError as e:
+                    return web.json_response({"ok": False, "fehler": str(e)}, status=400)
+                except Exception as e:            # nie eine erfundene Zahl
+                    return web.json_response({"ok": False, "fehler": str(e)}, status=500)
+
+            app.router.add_get("/api/evidence/aufbewahrung", evidence_aufbewahrung)
             app.router.add_get("/api/evidence/abdeckung", evidence_abdeckung)
             app.router.add_post("/api/evidence/pruefen", evidence_pruefen)
             app.router.add_post("/api/evidence/export", export_evidence)

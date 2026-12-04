@@ -2899,3 +2899,59 @@ Repos; sie ändern die Reihenfolge, nicht das Urteil (`ok` bleibt `verify_pair()
 **Nebenbefund (Hygiene):** ein `pgrep -f` mit dem Muster traf erneut die eigene Kommando-Zeile
 (Exit −1, kein Schaden). Ab jetzt ausschließlich `pgrep -f "^\.venv/bin/python isaac_core\.py$"`
 (verankert) plus `readlink /proc/<pid>/cwd`.
+
+### Zyklus 27 · 04.12.2026 · Wie lange ein Beleg gilt
+
+**Recherche (neu seit Liste Rev 35; Datum = Veröffentlichung im Index, „kein Datum im Index“ heißt genau das)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Grafana Cloud, *Data handling and privacy — Agent Observability* — https://grafana.com/docs/grafana-cloud/observe-and-act/agent-observability/privacy-and-access/privacy | **kein Datum im Index** | 30 Tage Standard, min. 14, länger in 30-Tage-Schritten bis 1 Jahr; „Retention changes aren't retroactive“ | Fenster ist eine Zahl mit Grenzen, nicht „unbegrenzt“ |
+| Laminar, *AI Agent Audit Trail* — https://laminar.sh/article/ai-agent-audit-trail | 19.11.2026 | 7 Tage Free / 30 Tage Starter / 6 Monate Pro; das Audit-Log **protokolliert Löschung**, bewahrt den Trace nicht | Löschen ist ein Ereignis, das sichtbar bleiben muss |
+| Google Cloud, *Observability overview — Gemini Enterprise Agent Platform* — https://docs.cloud.google.com/gemini-enterprise-agent-platform/optimize/observability/overview | 01.12.2026 | Audit-Logs unveränderlich; `_Required`-Bucket 400 Tage fest, Standard-Bucket 30 Tage | zwei Klassen: unveränderlich vs. rollierend |
+| dev.to/windwhisperboren33, *Nightly Pipeline Evidence* — https://dev.to/windwhisperboren33/nightly-pipeline-evidence-a-guide-to-metrics-dashboard-creation-tradeoffs-3nf9 | 02.12.2026 | Erfolgsdetails nach drei Nächten unvollständig, nach dreißig abgelaufen; „Accept that investigative limit“ | genau Isaacs Fall: der Beleg ist ein Ausschnitt mit Verfallsdatum |
+| nimitsolanki, *Observability and tracing for AI agents* — https://nimitsolanki.com/skills/observability-and-tracing.html | 02.12.2026 | „delete them on a schedule“, Redaktion vor dem Speichern, Traces über Business-IDs auffindbar | Plan statt Zufall |
+| OpenObserve, *Open-Source SIEM vs Log Management* — https://openobserve.ai/blog/open-source-siem | 01.12.2026 | Aufbewahrung **je Stream**: Audit/Auth ein Jahr, Debug eine Woche | ein Fenster für alle ist zu grob |
+| uvik.net, *AI Agent Observability for Production Tool Calls* — https://uvik.net/blog/ai-agent-observability/ | 21.11.2026 (Stand 02.12.2026) | „A tracing dashboard by itself is not proof that a task completed“; ausgewählte Diagnose-Traces unter Zugriffskontrolle behalten | bestätigt die Linie |
+| vdf.ai, *AI Agent Audit Trail: What to Log and How Long to Keep It* — https://vdf.ai/blog/ai-agent-audit-trail | 06.11.2026 | EU AI Act Art. 19/26(6): mindestens sechs Monate, Annex III ab 02.12.2027 | später: Rechtsfenster ≠ Standardfenster |
+| gravity.fast, *AI Agent Audit Trails 2026* — https://gravity.fast/blog/ai-agent-audit-trails/ | 21.05.2026 | Aufbewahrung folgt der strengsten Regel; Manipulationsschutz braucht append-only plus Hash-Kette | Isaacs Kette erfüllt den zweiten Teil |
+
+**Gebaut: Aufbewahrungsfenster je Beleg.** Der Prüfstand sagte, *ob* ein Beleg unversehrt ist, aber nie,
+*wie alt* er ist und ob er noch als aktuell gilt. Neu `aufbewahrung()` plus Route
+`GET /api/evidence/aufbewahrung?tage=`:
+
+- Fenster-Vorgabe `AUFBEWAHRUNG_TAGE = 30` — **Setzung dieses Repos**, keine Messung und keine
+  Nutzerentscheidung; jeder Aufruf kann `tage` übergeben (1…3650), ungültige Werte sind **400**,
+  keine stille Korrektur.
+- Gelesen wird das Belegverzeichnis bis `AUFBEWAHRUNG_SCAN = 10 000` Paare; greift die Obergrenze,
+  steht `gekuerzt: true` samt `geprueft` und `hinweis` in der Antwort.
+- Vollständige Zahlen: `geprueft`, `im_fenster`, `ausserhalb`, `ohne_datum`, `aeltester_tage`,
+  `juengster_tage`; die Liste ist auf `AUFBEWAHRUNG_LISTE = 50` gekürzt und sagt das
+  (`liste_gekuerzt`), die Zahlen daneben bleiben vollständig.
+- Belege ohne lesbaren Zeitstempel werden als `ohne_datum` gezählt, **nicht** mit „heute“ ersetzt.
+- Karte im Prüfstand: Knopf „Aufbewahrung prüfen“, Badge „N Beleg(e) älter als das Fenster“ bzw.
+  „alle Belege im Fenster“, darunter „Geprüft: N Belege — gelesen bis zur Obergrenze 10 000, nicht
+  gekürzt; ältester … Tag(e), jüngster … Tag(e)“ und die Namen der hinausgealterten Belege.
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/aufbewahrung` | `ok: true`, `fenster_tage: 30`, `vorgabe: 30`, `vorgabe_ist_setzung: true`, `geprueft: 20`, `scan: 10000`, `gekuerzt: false`, `hinweis: null`, `im_fenster: 20`, `ausserhalb: 0`, `ohne_datum: 0`, `aeltester_tage: 2`, `juengster_tage: 0`, `liste_obergrenze: 50`, `liste_gekuerzt: false`; 20 Einträge mit Namen und Alter |
+| `?tage=1` (Fenster greift wirklich) | `im_fenster: 5`, `ausserhalb: 15`, `geprueft: 20` — dieselben 20 Belege, andere Grenze |
+| `?tage=0` / `?tage=abc` | **400** / **400** |
+| Zusagen unverändert | `abdeckung`: `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `beleg_bis: 2026-12-01 16:30:28`, `bestand_bis: 2026-12-01 21:04:58`, `nach_beleg_anzahl: 1`, `ohne_gate_anzahl: 15`, `echt: 20`, `zaehlwerk.stimmig: true`; `pruefen`: `ok: true`, `anzahl_geprueft: 10`, `anzahl_offen: 0`, `schwaechste: null`; `?md=../../etc/passwd` → **400** |
+| getrackter Baum (822 Dateien) vor/nach | `72ba641f…` → `72ba641f…`, Exit 0 |
+| `data/` (33 Dateien) vor/nach | `44671c18…` → `44671c18…`, Exit 0 |
+| Block A / Block B | **428 OK** (217,2 s) / **110 OK** (77,7 s) = **538**, kein Drop-out (+6 Tests) |
+
+Neu: `test_the_retention_window_counts_the_pairs`, `test_an_old_leaf_falls_out_of_the_window`,
+`test_a_bad_window_is_refused_instead_of_corrected`, `test_a_small_scan_is_named_as_cut`,
+`test_the_retention_card_names_the_old_leaf`, `test_a_retention_card_without_old_leaves_says_so`.
+Ein Fehlversuch war echt: die Karte wurde im Harness nicht gerendert, weil `HARNESS_JS` den neuen
+Payload-Schlüssel nicht kannte — der Harness übergibt jetzt `aufbewahrung` wie `abdeckung`.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind
+Markup im Node-Harness und echte HTTP-Antworten. Die 30 Tage sind eine Vorgabe, kein Rechtsfenster;
+die EU-AI-Act-Sechs-Monats-Regel (Art. 26(6), ab 02.12.2027 für Annex III) ist bewusst **nicht**
+eingebaut, weil sie vom Risikoregime abhängt — das ist eine Nutzerentscheidung.
