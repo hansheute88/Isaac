@@ -2101,6 +2101,41 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_the_weakest_check_is_named_in_the_panel(self):
+        kaputt = [{"check": "signatur", "ok": False, "detail": "fehlt", "schwere": 5},
+                  {"check": "md_sha256", "ok": True, "detail": "gleich", "schwere": 5},
+                  {"check": "schema", "ok": True, "detail": "v1", "schwere": 2}]
+        view = self._run({"paare": self.PAARE, "abdeckung": None,
+                          "pruefung": {"quelle": "verify_pair()", "md": "beleg-20261203-042131.md",
+                                       "manifest": "beleg-20261203-042131.manifest.json",
+                                       "ok": False, "zustand": "warn", "fehler": None,
+                                       "checks": kaputt, "rangfolge": kaputt,
+                                       "schwaechste": "signatur", "schwaechste_schwere": 5,
+                                       "anzahl_geprueft": 3, "anzahl_offen": 1,
+                                       "pruefungen": {"ok": 2, "gesamt": 3, "fehlend": ["signatur"]},
+                                       "chain_head": "5d10ab57a123", "rows": 5, "sha256": "b101f7019cf3"}})
+        self.assertIn("pruef-schwaechste", view)
+        self.assertIn("Schwächste Prüfung: signatur (Schwere 5)", view)
+        self.assertIn("1 von 3 Prüfungen offen", view)
+        self.assertLess(view.index("signatur"), view.index("md_sha256"))
+        self.assertNotIn("undefined", view)
+
+    def test_a_clean_pair_says_no_check_is_open(self):
+        sauber = [{"check": "md_sha256", "ok": True, "detail": "gleich", "schwere": 5},
+                  {"check": "schema", "ok": True, "detail": "v1", "schwere": 2}]
+        view = self._run({"paare": self.PAARE, "abdeckung": None,
+                          "pruefung": {"quelle": "verify_pair()", "md": "beleg-20261203-042131.md",
+                                       "manifest": "beleg-20261203-042131.manifest.json",
+                                       "ok": True, "zustand": "ok", "fehler": None,
+                                       "checks": sauber, "rangfolge": sauber,
+                                       "schwaechste": None, "schwaechste_schwere": None,
+                                       "anzahl_geprueft": 2, "anzahl_offen": 0,
+                                       "pruefungen": {"ok": 2, "gesamt": 2, "fehlend": []},
+                                       "chain_head": "5d10ab57a123", "rows": 5, "sha256": "b101f7019cf3"}})
+        self.assertIn("Keine Abweichung — alle 2 Prüfungen bestanden", view)
+        self.assertNotIn("Schwächste Prüfung", view)
+        self.assertNotIn("undefined", view)
+
     def test_the_counting_works_is_shown_in_the_card(self):
         base = {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
                            "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
@@ -2382,6 +2417,35 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIn("Obergrenze 2", res["hinweis"])
         self.assertIn("GEKÜRZT", res["quelle"])
         self.assertIn("2 von 3", res["quelle"])
+
+    def test_the_failed_check_comes_first_and_is_named(self):
+        """Zyklus 26: schwächste Prüfung zuerst — die Reihenfolge folgt der Schwere."""
+        res = self.me.pruefe_beleg("beleg-20261201-210000.md")
+        # Die Zahl kommt aus der Prüfung selbst — kein fest verdrahteter Wert.
+        self.assertEqual(res["anzahl_geprueft"], len(res["checks"]))
+        self.assertGreaterEqual(len(res["checks"]), 10)
+        self.assertEqual(res["anzahl_offen"], 0)
+        self.assertIsNone(res["schwaechste"])
+        self.assertEqual(len(res["rangfolge"]), len(res["checks"]))
+        schweren = [c["schwere"] for c in res["rangfolge"]]
+        self.assertEqual(schweren, sorted(schweren, reverse=True))
+        self.assertEqual({c["check"] for c in res["rangfolge"]},
+                         {c["check"] for c in res["checks"]})
+
+    def test_a_broken_check_moves_to_the_top_with_its_severity(self):
+        rang, schwaechste = self.me._rangfolge([
+            {"check": "schema", "ok": False, "detail": "alt"},
+            {"check": "md_sha256", "ok": True, "detail": "gleich"},
+            {"check": "signatur", "ok": False, "detail": "fehlt"},
+            {"check": "neue_pruefung", "ok": False, "detail": "unbekannt"},
+        ])
+        self.assertEqual([c["check"] for c in rang], ["signatur", "schema", "neue_pruefung", "md_sha256"])
+        self.assertEqual(schwaechste, "signatur")
+        self.assertEqual(rang[0]["schwere"], 5)
+        self.assertEqual(rang[1]["check"], "schema")
+        self.assertEqual(rang[1]["schwere"], 2)
+        self.assertEqual(rang[2]["schwere"], 1)
+        self.assertEqual(len(rang), 4)
 
     def test_the_counting_works_reconciles_the_tiles(self):
         """Zyklus 25: die Kacheln müssen sich aus den angezeigten Zahlen addieren."""

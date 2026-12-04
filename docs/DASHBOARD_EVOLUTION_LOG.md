@@ -2840,3 +2840,62 @@ ist: eine falsche Kachel liefert `stimmig: false` und nennt genau die eine gebro
 Markup im Node-Harness und echte HTTP-Antworten. Das Zählwerk prüft die **Arithmetik der Karte**,
 nicht die Wahrheit der Daten: stimmt die Lesung falsch, stimmen die Gleichungen trotzdem — genau
 deshalb bleiben `gelesen`, `db_zeilen` und `gekuerzt` daneben stehen.
+
+### Zyklus 26 · 04.12.2026 · Die schwächste Prüfung steht oben
+
+**Recherche (neu seit Liste Rev 34; Datum = Veröffentlichung im Index, „kein Datum im Index“ heißt genau das)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| Dash0, *Analyze Eval Results* (Docs) — https://www.dash0.com/docs/dash0/ai/observability/evals/analyze-eval-results | **kein Datum im Index** | im Span-Sidebar „one card per eval, with failing evals first“; Filter in der URL, leerer Zustand je Zeitfenster | Bauauftrag dieses Zyklus (Reihenfolge) |
+| Dash0, *Get alerted when your evals get worse* — https://www.dash0.com/changelog/get-alerted-when-your-evals-get-worse | 19.11.2026 | Eval-Ergebnisse als Metriken, Alarm erst ab 20 Urteilen im 1-h-Fenster („so a few early verdicts don't page you“) | Schwellen statt Einzelbefund — später |
+| Kuaray Tech, *AI Agent Observability: What to Log in Production* — https://www.kuaray.tech/en/articles/ai-agent-observability-in-production | 30.11.2026 | Feldtabelle je Frage (`guardrail_outcome`, `tool_result_shape`, `terminal_status`, `human_override`); „steps per completed task“ neben Erfolgsrate | Feldnamen als Prüfliste, kein Bau |
+| ericmjl, *Agent observability is a lifecycle, not a dashboard* — https://ericmjl.github.io/autolearn-knowledge-graph/Evergreen-Notes/agent-observability-is-a-lifecycle-not-a-dashboard | 27.11.2026 | „Read the component metrics, not the average“; Sampling/Redaktion/Aufbewahrung vor dem Start entscheiden | bestätigt Komponenten- statt Durchschnittssicht |
+| evalship, *LLM observability and evaluation tools, sorted by the job they do* — https://evalship.com/articles/llm-observability-and-evaluation-tools | 26.11.2026 | 19 Tools vor dem Merge; in fünf öffentlichen Repos fiel ein bestandener Eval im nächsten Lauf ~1 zu 40 durch | Rauschen ist normal — ein Lauf beweist wenig |
+| revos.ai, *AI Agent Evaluation: How Teams Write Evals in 2026* — https://www.revos.ai/blog/ai-agent-evaluation | 25.11.2026 | drei Versuche je Fall, `pass^k`; Regressionsset blockiert, Fähigkeitsset nicht | später: Wiederholungen im Beleg |
+| IoT Digital Twin PLM, *How to Gate AI Agent Releases with Eval Checks* — https://iotdigitaltwinplm.com/how-to-gate-ai-agent-releases-with-evals-cloudwatch-omni-agent-experiments-2026 | 02.12.2026 | Gate-Matrix: Wilson-Untergrenze, McNemar, `pass^k`, Judge-Kalibrierung | Vergleichsbild für ein späteres Gate |
+| theagenticcpo, *AI Agent Observability Stack* — https://theagenticcpo.ai/essays/the-agent-observability-stack/ | 23.11.2026 | sechs Schichten, „observability agent, read-only with nightly findings“, jeder bestätigte Befund wird ein Eval-Fall | read-only + Befund → Fall |
+| ClawSweeper, *Agent operational metrics* (Docs) — https://clawsweeper.bot/agent-performance-metrics.html | **kein Datum im Index** | Seiten-Eigentümerschaft je Diagramm, „observer-only and never changes queue admission“ | bestätigt die read-only-Grenze |
+
+**Gebaut: Rangfolge der Prüfungen — fehlgeschlagene zuerst, nach Schwere.** `pruefe_beleg()` gab die
+elf Prüfungen in Schema-Reihenfolge zurück; ein Leser musste die eine rote Zeile zwischen zehn
+grünen suchen. Neu:
+
+- `CHECK_SCHWERE` — Gewicht 1–5 je Prüfung (5: `md_sha256`, `kette`, `signatur`, `identitaet`;
+  4: `zeitanker`, `kette_gegen_kennzahlen`; 3: `server_abgleich`, `zahlen_blatt_manifest`,
+  `herkunft_reihe`; 2: `schema`, `bytes`). **Die Schwere ist eine Bewertung dieses Repos, keine
+  Messung** — unbekannte Prüfungen bekommen 1 und fallen nicht stillschweigend nach hinten.
+- `_rangfolge()` liefert alle Prüfungen (keine Obergrenze, nichts abgeschnitten), sortiert
+  fehlgeschlagene zuerst, dann nach Schwere; dazu `schwaechste`, `schwaechste_schwere`,
+  `anzahl_geprueft`, `anzahl_offen`.
+- Die Prüfstand-Karte zeigt „Schwächste Prüfung: md_sha256 (Schwere 5) — 2 von 10 Prüfungen offen,
+  fehlgeschlagene zuerst“ bzw. „Keine Abweichung — alle N Prüfungen bestanden, nach Schwere
+  sortiert“ und stellt die Tabelle in dieser Reihenfolge dar.
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `POST /api/evidence/pruefen` mit `beleg-20261203-042131.md` | `ok: true`, `anzahl_geprueft: 10`, `anzahl_offen: 0`, `schwaechste: null`; erste Zeilen: `identitaet` (5), `kette` (5), `md_sha256` (5), `signatur` (5) — nach Schwere, alle ✓ |
+| zweiter Kernel mit `ISAAC_EVIDENCE_DIR=/tmp/ev26` und **einem angehängten Leerzeichen** im Blatt | `ok: false`, `anzahl_offen: 2`, `schwaechste: md_sha256` (Schwere 5); Reihenfolge `md_sha256` ✗ (Datei `0a6f2444…` · Manifest `b101f701…`), `bytes` ✗ (4 971 B vs. 4 970 B), dann die bestandenen nach Schwere |
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` (unverändert) | `gelesen: 1090`, `db_zeilen: 1090`, `gekuerzt: false`, `bestand_laeufe: 5`, `abgedeckt: 5`, `echt: 20`, `ohne_gate_anzahl: 15`, `beleg_bis: 2026-12-01 16:30:28`, `bestand_bis: 2026-12-01 21:04:58`, `nach_beleg_anzahl: 1`; `zaehlwerk.stimmig: true` |
+| Pfad-Ausbruch | `GET …?md=../../etc/passwd` → **400**, `POST /api/evidence/pruefen` mit `../../etc/passwd` → **400** |
+| getrackter Baum (822 Dateien) vor/nach | `a3a4fc63…` → `a3a4fc63…`, Exit 0 |
+| `data/` vor/nach (in diesem Zyklus) | `5c41f8ef…` → `5c41f8ef…` (31 Dateien; zwei Dateien weniger als in Zyklus 25 — der Kernel hat beim Lauf aufgeräumt, nicht dieser Commit: `git status` führt `data/` nicht) |
+| Block A / Block B | **422 OK** (202,2 s) / **110 OK** (74,8 s) = **532**, kein Drop-out (+4 Tests) |
+
+Neu: `test_the_failed_check_comes_first_and_is_named`,
+`test_a_broken_check_moves_to_the_top_with_its_severity` (die Schwere-Ordnung wird direkt gegen
+`_rangfolge` geprüft, inkl. unbekannter Prüfung mit Schwere 1),
+`test_the_weakest_check_is_named_in_the_panel`, `test_a_clean_pair_says_no_check_is_open`.
+Zwei eigene Testerwartungen waren zuerst falsch (Sortierung bei Gleichstand alphabetisch; das
+Testpaar hat 10 statt 11 Prüfungen, weil `server_abgleich` nur mit `expected_persisted` läuft) —
+korrigiert wurden die Erwartungen, nicht der Code.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind
+Markup im Node-Harness und echte HTTP-Antworten. Die Schwere-Gewichte sind eine Setzung dieses
+Repos; sie ändern die Reihenfolge, nicht das Urteil (`ok` bleibt `verify_pair()`).
+
+**Nebenbefund (Hygiene):** ein `pgrep -f` mit dem Muster traf erneut die eigene Kommando-Zeile
+(Exit −1, kein Schaden). Ab jetzt ausschließlich `pgrep -f "^\.venv/bin/python isaac_core\.py$"`
+(verankert) plus `readlink /proc/<pid>/cwd`.

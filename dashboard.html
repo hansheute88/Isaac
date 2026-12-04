@@ -2926,11 +2926,17 @@ function pruefstandPanel() {
   } else if (p) {
     const pr = p.pruefungen || {};
     const fehlend = Array.isArray(pr.fehlend) ? pr.fehlend : [];
-    const zeilen = (p.checks || []).map(c => `<tr>
-          <td>${esc(c.check)}</td>
+    const geordnet = Array.isArray(p.rangfolge) && p.rangfolge.length ? p.rangfolge : (p.checks || []);
+    const zeilen = geordnet.map(c => `<tr>
+          <td>${esc(c.check)}${c.schwere ? ` <span class="why">· Schwere ${esc(c.schwere)}</span>` : ''}</td>
           <td class="${c.ok ? 'ok' : 'fehl'}">${c.ok ? '✓' : '✗'}</td>
           <td class="why">${esc(c.detail || '—')}</td>
         </tr>`).join('');
+    const rang = (Array.isArray(p.rangfolge) && p.rangfolge.length)
+      ? (p.schwaechste
+        ? `<div class="origin-pfad" id="pruef-schwaechste" style="font-weight:600;">Schwächste Prüfung: ${esc(p.schwaechste)} (Schwere ${esc(p.schwaechste_schwere)}) — ${esc(p.anzahl_offen)} von ${esc(p.anzahl_geprueft)} Prüfungen offen, fehlgeschlagene zuerst.</div>`
+        : `<div class="origin-pfad" id="pruef-schwaechste">Keine Abweichung — alle ${esc(p.anzahl_geprueft)} Prüfungen bestanden, nach Schwere sortiert.</div>`)
+      : '';
     ergebnis = `<div class="origin-card${p.ok ? '' : ' warn'}" id="pruef-ergebnis" data-zustand="${esc(p.zustand || '')}"${p.ok ? '' : ' role="alert"'}>
           <div class="origin-head">
             <span class="badge ${p.ok ? 'badge-emerald' : 'badge-rose'}">${p.ok
@@ -2938,6 +2944,7 @@ function pruefstandPanel() {
               : 'Abweichung · ' + esc(fehlend.length) + ' Check(s) offen'}</span>
             <span class="origin-satz">${esc(p.md || '—')}${p.zeit ? ' · ' + esc(p.zeit) : ''} · ${esc(pr.ok)}/${esc(pr.gesamt)} Prüfungen</span>
           </div>
+          ${rang}
           <table class="pruef-checks">
             <thead><tr><th>Check</th><th> </th><th>Befund</th></tr></thead>
             <tbody>${zeilen}</tbody>

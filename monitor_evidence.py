@@ -825,6 +825,35 @@ def beleg_paare(limit: int = PRUEFSTAND_LIMIT) -> dict:
             "eintraege": eintraege}
 
 
+# Schwere einer Prüfung (Zyklus 26): was ein Fehlschlag für die Aussage bedeutet.
+# 5 = der Beleg ist als Herkunftsnachweis wertlos, 2 = Formfehler. Grundlage:
+# Agenta v0.132 (30.11.2026) stellt die schwächste Metrik zuerst; Dash0 zeigt in
+# der Eval-Seite die fehlgeschlagenen Urteile zuerst (Changelog, ohne Datum im
+# Index). Die Schwere ist eine Bewertung dieses Repos, keine Messung.
+CHECK_SCHWERE = {
+    "md_sha256": 5, "kette": 5, "signatur": 5, "identitaet": 5,
+    "zeitanker": 4, "kette_gegen_kennzahlen": 4,
+    "server_abgleich": 3, "zahlen_blatt_manifest": 3, "herkunft_reihe": 3,
+    "schema": 2, "bytes": 2,
+}
+
+
+def _rangfolge(checks: list[dict]) -> tuple[list[dict], str | None]:
+    """Fehlgeschlagene zuerst, dann nach Schwere — nicht nach Schema-Reihenfolge.
+
+    Alle Prüfungen bleiben in der Liste (keine Obergrenze, nichts abgeschnitten);
+    die Reihenfolge ändert sich, die Menge nicht. Unbekannte Namen bekommen
+    Schwere 1, damit neue Prüfungen nicht stillschweigend nach hinten fallen.
+    """
+    geordnet = [{"check": c.get("check"), "ok": bool(c.get("ok")),
+                 "detail": c.get("detail"),
+                 "schwere": int(CHECK_SCHWERE.get(str(c.get("check")), 1))}
+                for c in checks]
+    geordnet.sort(key=lambda c: (0 if not c["ok"] else 1, -c["schwere"], str(c["check"])))
+    schwaechste = next((c["check"] for c in geordnet if not c["ok"]), None)
+    return geordnet, schwaechste
+
+
 def pruefe_beleg(name: str) -> dict:
     """Ein gewähltes Paar prüfen — `verify_pair()`, derselbe Pfad wie die CLI.
 
@@ -842,7 +871,10 @@ def pruefe_beleg(name: str) -> dict:
                       "md": roh, "manifest": man_file.name, "zeit": _stempel(roh),
                       "ok": False, "zustand": "fehler", "fehler": None,
                       "checks": [], "pruefungen": None, "sha256": None,
-                      "chain_head": None, "rows": 0, "bytes": None}
+                      "chain_head": None, "rows": 0, "bytes": None,
+                      "rangfolge": [], "schwaechste": None,
+                      "schwaechste_schwere": None,
+                      "anzahl_geprueft": 0, "anzahl_offen": 0}
     if not md_file.is_file():
         ergebnis["fehler"] = f"Beleg nicht gefunden: {roh}"
         return ergebnis
@@ -860,7 +892,13 @@ def pruefe_beleg(name: str) -> dict:
     checks = [{"check": c.get("check"), "ok": bool(c.get("ok")),
                "detail": c.get("detail")} for c in (result.get("checks") or [])]
     fehlend = [c["check"] for c in checks if not c["ok"]]
+    rangfolge, schwaechste = _rangfolge(checks)
     ergebnis.update({
+        "rangfolge": rangfolge,
+        "schwaechste": schwaechste,
+        "schwaechste_schwere": (next((c["schwere"] for c in rangfolge if not c["ok"]), None)),
+        "anzahl_geprueft": len(rangfolge),
+        "anzahl_offen": len(fehlend),
         "ok": bool(result.get("ok")),
         "zustand": "ok" if result.get("ok") else "warn",
         "checks": checks,
