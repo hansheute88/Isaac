@@ -26,6 +26,10 @@ from config   import get_config, Level
 from privilege import get_gate, steffen_ctx
 from audit    import AuditLog
 from task_tool_state import get_task_tool_state_store
+from monitor_evidence import (
+    merge_runs as merge_evidence_runs, write_evidence,
+    persisted_gate_summary, herkunft_report,
+)
 from memory   import get_memory
 from executor import get_executor, TaskType, TaskStatus
 from relay    import get_relay
@@ -69,6 +73,17 @@ def _is_port_in_use(host: str, port: int) -> bool:
 def is_localhost_request(remote: str) -> bool:
     """Dashboard-Resume/Checkpoints nur von localhost (Phase 3.4.3)."""
     return (remote or "").strip() in {"127.0.0.1", "::1", "localhost", ""}
+
+
+def _tasks_payload(executor, limit: int = 200) -> dict:
+    """Live-Puffer plus persistierte Läufe (task_results + audit.jsonl).
+
+    Zyklus 9: nach einem Neustart ist der Live-Puffer leer, die Läufe stehen
+    aber in `task_results`. `merge_runs` ergänzt sie, ohne live Gesehenes zu
+    überschreiben; fehlende Traces bleiben als Lücke markiert.
+    """
+    tasks, meta = merge_evidence_runs(executor.all_tasks(limit), limit)
+    return {"typ": "tasks", "tasks": tasks, "herkunft_meta": meta}
 
 
 def _request_json(request):
@@ -181,7 +196,7 @@ class MonitorServer:
         log.info("Client (aiohttp/ws): %s", request.remote)
 
         await self._send(adapter, {"typ": "init", "state": self._build_state()})
-        await self._send(adapter, {"typ": "tasks", "tasks": self.executor.all_tasks(100)})
+        await self._send(adapter, _tasks_payload(self.executor, 100))
         await self._send(adapter, {"typ": "audit", "entries": AuditLog.recent(60)})
 
         try:
@@ -226,7 +241,7 @@ class MonitorServer:
         log.info(f"Client: {ws.remote_address}")
 
         await self._send(ws, {"typ": "init", "state": self._build_state()})
-        await self._send(ws, {"typ": "tasks", "tasks": self.executor.all_tasks(100)})
+        await self._send(ws, _tasks_payload(self.executor, 100))
         await self._send(ws, {"typ": "audit", "entries": AuditLog.recent(60)})
 
         try:
@@ -260,7 +275,7 @@ class MonitorServer:
         elif t == "state_request":
             await self._send(ws, {"typ": "state", "state": self._build_state()})
         elif t == "tasks_request":
-            await self._send(ws, {"typ": "tasks", "tasks": self.executor.all_tasks(200)})
+            await self._send(ws, _tasks_payload(self.executor, 200))
         elif t == "audit_request":
             await self._send(ws, {"typ": "audit", "entries": AuditLog.recent(msg.get("n", 100))})
         elif t == "ping":
@@ -393,6 +408,7 @@ class MonitorServer:
             "auto_provision_all_providers": bool(getattr(self.cfg, "auto_provision_all_providers", True)),
             "free_only_providers": bool(getattr(self.cfg, "free_only_providers", False)),
             "multi_tool_mode": bool(getattr(self.cfg, "multi_tool_mode", False)),
+            "ui_theme": str(getattr(self.cfg, "ui_theme", "studio-dark")),
         }
 
         now_snap: dict = {}
@@ -1103,6 +1119,13 @@ class DashboardHTTPServer:
                 })
 
             app = web.Application()
+            # Statische Assets (lokale Schriften fuer das Dashboard).
+            # Rein additiv: keine Routing-, Kernel- oder Persistenzaenderung.
+            _assets_dir = Path(__file__).parent / "assets"
+            if _assets_dir.is_dir():
+                import mimetypes as _mimetypes
+                _mimetypes.add_type("font/woff2", ".woff2")
+                app.router.add_static("/assets", _assets_dir, show_index=False, follow_symlinks=False)
             app.router.add_get("/", serve)
             app.router.add_get("/monitor_config", monitor_config)
             app.router.add_get("/api/tools", list_tools)
@@ -1118,7 +1141,65 @@ class DashboardHTTPServer:
             app.router.add_post("/api/tools/toggle", toggle_tool)
             app.router.add_post("/api/tools/suggest", suggest_tool)
             app.router.add_get("/api/runtime/settings", runtime_settings)
+            async def export_evidence(request):
+                """Schreibt das Belegblatt als Datei (Kategorie D, nur lokal).
+
+                Der Inhalt kommt aus der Ansicht; hier wird nichts nachgerechnet,
+                damit Datei und Bildschirm nicht auseinanderlaufen.
+                """
+                if not is_localhost_request(request.remote):
+                    return web.json_response(
+                        {"ok": False, "error": "Beleg-Export nur von localhost"}, status=403)
+                data = await _request_json(request)
+                manifest = data.get("manifest")
+                # Unabhängiger Gegencheck: der Server liest selbst aus
+                # task_results/audit.jsonl und vergleicht mit dem Manifest.
+                own = persisted_gate_summary() if isinstance(manifest, dict) else None
+                try:
+                    # Signieren und verankern passiert in write_evidence, vor dem
+                    # Schreiben. Die Browser-Kopie ist damit nicht die endgültige:
+                    # der Browser lädt die signierte Serverfassung.
+                    result = write_evidence(
+                        data.get("markdown"), data.get("payload") or {},
+                        manifest=manifest,
+                        expected_persisted=(own or {}).get("laeufe_mit_gate"),
+                    )
+                except ValueError as e:
+                    return web.json_response({"ok": False, "error": str(e)}, status=400)
+                except OSError as e:
+                    return web.json_response(
+                        {"ok": False, "error": f"Schreiben fehlgeschlagen: {e}"}, status=500)
+                except RuntimeError as e:
+                    # Ohne Signatur kein Herkunftsnachweis: dann lieber ein
+                    # klarer Fehler als ein Beleg, der mehr verspricht.
+                    return web.json_response(
+                        {"ok": False, "error": f"Herkunftsnachweis nicht möglich: {e}"}, status=500)
+                verification = result.get("verification") or {}
+                body = {"ok": True, **result}
+                body["close"] = {
+                    "stimmig": bool(verification.get("ok")),
+                    "eigene_werte": {k: (own or {}).get(k) for k in
+                                     ("laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")},
+                }
+                return web.json_response(body)
+
+            async def evidence_herkunft(request):
+                """Herkunft des jüngsten Belegs — dieselbe Prüfung wie der CLI-Prüfer.
+
+                Kategorie D, rein lesend: der Bericht kommt aus `verify_pair()`
+                und `verify_backup()`, nicht aus einer zweiten Zählung.
+                """
+                try:
+                    limit = int(request.query.get("limit") or 5)
+                    return web.json_response(
+                        herkunft_report(mit_historie=max(1, min(limit, 20))))
+                except Exception as e:            # nie ein erfundener Zustand
+                    return web.json_response(
+                        {"ok": False, "zustand": "leer", "fehler": str(e)}, status=500)
+
             app.router.add_post("/api/runtime/settings", update_runtime_settings)
+            app.router.add_get("/api/evidence/herkunft", evidence_herkunft)
+            app.router.add_post("/api/evidence/export", export_evidence)
             app.router.add_get("/api/providers", providers_list)
             app.router.add_post("/api/providers/upsert", providers_upsert)
             app.router.add_post("/api/providers/delete", providers_delete)

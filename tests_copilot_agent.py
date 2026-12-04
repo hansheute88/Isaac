@@ -1,5 +1,7 @@
 """Regression: GitHub Copilot companion wiring (opt-in, prefix, selection)."""
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import os
 import unittest

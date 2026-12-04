@@ -1,0 +1,988 @@
+"""Persistierte Läufe und Beleg-Export für das Dashboard (Kategorie D).
+
+Am realen Bestand geprüft (2026-12-01, `data/isaac.db` und `data/audit.jsonl`):
+
+  task_results(id, ts, description, result, score, iterations, provider, tags)
+      89 Zeilen — **keine** Spalte für den Decision Trace.
+
+  audit.jsonl  typ="task"        (task_id, status, score, detail, ts)
+               typ="capability"  (task_id, allowed, resource, policy_source,
+                                  reason, ts)
+      344 task-Events, 105 capability-Events, 9 Task-IDs mit Gate-Prüfung;
+      alle 89 task_results-IDs kommen in den task-Events vor.
+
+Daraus folgt der Vertrag dieser Schicht: der Lauf kommt aus `task_results`, der
+Status aus dem letzten `task`-Event, die Gate-Prüfungen aus den
+`capability`-Events. Es wird **nichts** ergänzt, was nicht gespeichert ist —
+fehlt ein Trace, steht `trace_vorhanden: False` im Datensatz und die UI nennt
+die Lücke, statt eine 0 zu zählen.
+
+Lesend, ohne Kernel-Import: keine Abhängigkeit zu `executor.py`, `tool_policy.py`
+oder `memory.py`. Fehler beim Lesen werden als leere Liste behandelt, nie als
+erfundener Zustand.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+from evidence_signing import (CANON_FORMAT, anchor_chain_head, backup_dir, key_identity,
+                              pin_path, read_pin, sign_manifest, verify_anchor,
+                              verify_backup, verify_signature)
+
+# Am Bestand gemessen: audit.jsonl schreibt die Status `created`, `running`,
+# `done` und `tool_result` — **kein** `failed`. Für Läufe, die nur `created`
+# und `running` haben, ist der Ausgang also nicht gespeichert. Er wird deshalb
+# nicht übernommen, sondern als `status_letzter` offengelegt.
+_TERMINAL = {"done", "failed", "error", "cancelled", "canceled", "aborted",
+             "timeout", "rejected", "skipped"}
+
+# Der WebSocket-Poll läuft im 0.5-s-Takt; ohne Cache würde jede Anfrage die
+# 1,3 MB audit.jsonl neu parsen.
+_CACHE: dict = {"key": None, "at": 0.0, "runs": [], "scan": 0}
+_CACHE_TTL = 2.0
+
+MAX_MARKDOWN_BYTES = 512 * 1024
+
+
+def _data_dir() -> Path:
+    return Path(os.getenv("ISAAC_DATA_DIR") or "data")
+
+
+def db_path() -> Path:
+    return _data_dir() / "isaac.db"
+
+
+def audit_path() -> Path:
+    return _data_dir() / "audit.jsonl"
+
+
+def _stat_key() -> tuple:
+    key = []
+    for p in (db_path(), audit_path()):
+        try:
+            st = p.stat()
+            key.append((str(p), st.st_mtime_ns, st.st_size))
+        except OSError:
+            key.append((str(p), None, None))
+    return tuple(key)
+
+
+def _read_audit() -> tuple[dict, dict]:
+    """Liest audit.jsonl einmal und liefert (status_je_task, gate_je_task)."""
+    status: dict = {}
+    gates: dict = {}
+    path = audit_path()
+    if not path.exists():
+        return status, gates
+    try:
+        fh = path.open("r", encoding="utf-8", errors="replace")
+    except OSError:
+        return status, gates
+    with fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(event, dict):
+                continue
+            typ = event.get("typ")
+            task_id = str(event.get("task_id") or "")
+            if not task_id:
+                continue
+            if typ == "task":
+                # Audit ist append-only und chronologisch: der letzte Status gilt.
+                status[task_id] = {
+                    "status": str(event.get("status") or ""),
+                    "ts": str(event.get("ts") or ""),
+                    "detail": str(event.get("detail") or ""),
+                }
+            elif typ == "capability":
+                gates.setdefault(task_id, []).append({
+                    "allowed": event.get("allowed") is True,
+                    "policy_source": str(event.get("policy_source") or ""),
+                    "resource": str(event.get("resource") or ""),
+                    "reason": str(event.get("reason") or ""),
+                    "ts": str(event.get("ts") or ""),
+                })
+    return status, gates
+
+
+# ── Smoke-/Test-Artefakte (Zyklus 11) ─────────────────────────────────────
+# Am Bestand gemessen (2026-12-01): 25 der 102 Zeilen in `task_results` stammen
+# nicht aus einem echten Lauf, sondern aus der Testsuite bzw. dem Smoke-Pfad.
+# Sie tragen `provider` "stub" (Suche/Code) oder "mock-provider" (CHAT) und
+# Test-IDs mit Präfix `cp_`. Keiner dieser Läufe hat ein Gate-Event, sie
+# verzerren aber jede Zählung „Task-Läufe sichtbar". Sie werden deshalb
+# markiert und aus dem Belegblatt und dem Kettenkopf ausgeschlossen — nicht
+# gelöscht: die Zeile bleibt lesbar, nur nicht mitgezählt.
+# Gemessen am 2026-12-01 nach einem vollen Testlauf: `benchmark-provider`
+# (188 Zeilen), `mock-provider` (27) und Stub-Zeilen ohne Provider (57) sind
+# Testartefakte; echte Läufe tragen groq/gemini/openrouter/weather_api/none.
+SMOKE_PROVIDER_TOKENS = ("stub", "mock", "benchmark", "fake", "dummy")
+SMOKE_BESCHREIBUNGEN = {"code: sortiere eine Liste", "Suche: Wetter Berlin",
+                        "unterbrochener CHAT"}
+SMOKE_REGEL = ("provider enthält stub/mock/benchmark/fake/dummy · id beginnt mit cp_ · "
+               "Testbeschreibung (code: sortiere eine Liste / Suche: Wetter Berlin / "
+               "unterbrochener CHAT)")
+
+
+def smoke_reason(task_id, description: str = "", provider: str = "") -> str | None:
+    """Grund, warum eine Zeile kein echter Lauf ist — oder None."""
+    prov = str(provider or "").lower()
+    tid = str(task_id or "")
+    desc = str(description or "")
+    for token in SMOKE_PROVIDER_TOKENS:
+        if token in prov:
+            return f"provider:{prov}"
+    if tid.startswith("cp_"):
+        return "test-id"
+    if desc in SMOKE_BESCHREIBUNGEN:
+        return "testbeschreibung"
+    return None
+
+
+def _gate_trace(gates: list[dict]) -> list[dict]:
+    """Baut Trace-Einträge, die das Dashboard wie echte Gate-Events liest.
+
+    Nur die im Audit-Event vorhandenen Felder werden gesetzt. `mode` und
+    `declared` fehlen dort — die UI zeigt sie damit als „unbekannt", nicht als 0.
+    """
+    return [
+        {
+            "event": "tool_execution_capability",
+            "ts": g["ts"],
+            "data": {
+                "allowed": g["allowed"],
+                "policy_source": g["policy_source"],
+                "resource": g["resource"],
+                "reason": g["reason"],
+                "herkunft": "audit.jsonl",
+            },
+        }
+        for g in gates
+    ]
+
+
+def persisted_runs(limit: int = 200, include_smoke: bool = True) -> list[dict]:
+    """Läufe aus task_results, Status und Gate-Prüfungen aus audit.jsonl.
+
+    Gelesen wird ein größeres Fenster als angezeigt (`limit * 5`): nach einem
+    Testlauf stehen hunderte Benchmark-Zeilen oben in `task_results` und würden
+    die echten Läufe sonst aus dem Fenster drängen. Echte Läufe werden zuerst
+    zurückgegeben; Smoke-Zeilen bleiben sichtbar, verdrängen aber nichts.
+    """
+    limit = max(1, int(limit))
+    need_scan = min(5000, max(limit * 5, 400))
+    key = _stat_key()
+    now = time.time()
+    fresh = (_CACHE["key"] == key and (now - _CACHE["at"]) < _CACHE_TTL
+             and int(_CACHE.get("scan") or 0) >= need_scan)
+    if not fresh:
+        _read_runs(need_scan)
+        _CACHE.update({"key": key, "at": now, "scan": need_scan})
+
+    runs = list(_CACHE["runs"])
+    real = [r for r in runs if not r.get("smoke")]
+    if not include_smoke:
+        return real[:limit]
+    smoke = [r for r in runs if r.get("smoke")]
+    return real[:limit] + smoke[:max(10, limit // 10)]
+
+
+def _read_runs(scan: int) -> None:
+    """Liest `scan` Zeilen und füllt den Cache (ohne Filter)."""
+    path = db_path()
+    if not path.exists():
+        _CACHE.update({"runs": []})
+        return
+    rows: list[tuple] = []
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            rows = con.execute(
+                "SELECT id, ts, description, result, score, iterations, provider "
+                "FROM task_results ORDER BY ts DESC, rowid DESC LIMIT ?",
+                (int(scan),),
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        rows = []
+
+    status_map, gate_map = _read_audit()
+    runs: list[dict] = []
+    for task_id, ts, description, result, score, iterations, provider in rows:
+        task_id = str(task_id or "")
+        if not task_id:
+            continue
+        audit_status = status_map.get(task_id) or {}
+        gates = gate_map.get(task_id) or []
+        letzter = str(audit_status.get("status") or "")
+        status_final = letzter.lower() in _TERMINAL
+        grund = smoke_reason(task_id, description, provider)
+        runs.append({
+            "smoke": bool(grund),
+            "smoke_grund": grund,
+            "id": task_id,
+            "erstellt": str(ts or ""),
+            "status": letzter if status_final else None,
+            "status_final": status_final,
+            "status_letzter": letzter or None,
+            "beschreibung": str(description or ""),
+            "ergebnis": str(result or ""),
+            "score": score,
+            "iterationen": iterations,
+            "provider": str(provider or ""),
+            "herkunft": "task_results",
+            "trace_vorhanden": bool(gates),
+            "trace_quelle": "audit.jsonl" if gates else None,
+            "decision_trace": _gate_trace(gates),
+        })
+
+    _CACHE.update({"runs": runs})
+
+
+def merge_runs(live: list[dict] | None, limit: int = 200) -> tuple[list[dict], dict]:
+    """Live-Puffer zuerst; persistierte Läufe nur, wenn ihre ID nicht live ist."""
+    live_list = [t for t in (live or []) if isinstance(t, dict)]
+    live_ids = {str(t.get("id") or "") for t in live_list}
+    merged = list(live_list)
+    added = mit_trace = ohne_trace = 0
+    for run in persisted_runs(limit, include_smoke=False):
+        if run["id"] in live_ids:
+            continue
+        merged.append(run)
+        added += 1
+        if run["trace_vorhanden"]:
+            mit_trace += 1
+        else:
+            ohne_trace += 1
+    merged.sort(key=lambda t: str(t.get("erstellt") or ""), reverse=True)
+    stats = scan_stats()
+    meta = {
+        "live": len(live_list),
+        "persistiert": added,
+        "persistiert_mit_trace": mit_trace,
+        "persistiert_ohne_trace": ohne_trace,
+        # Markiert, nicht gelistet: die Gesamtzahl steht hier, damit das Blatt
+        # sie nennen kann, ohne sie als Läufe zu zählen.
+        "smoke": stats["smoke"],
+        "gescannt": stats["gescannt"],
+        "real_gesamt": stats["echt"],
+        "smoke_regel": SMOKE_REGEL,
+        "quelle": "task_results + audit.jsonl",
+    }
+    return merged[:limit], meta
+
+
+# ── Manifest und Offline-Prüfung (Zyklus 10) ────────────────────────────────
+# Der Kettenkopf deckt genau die Zeilen, die das Blatt als „Läufe mit
+# Gate-Event" zeigt. Am Bestand entschieden (2026-12-01): `task_results` liefert
+# `id` und `ts`, `audit.jsonl` die Zahl der Prüfungen und Verweigerungen je
+# `task_id`, die Herkunft (`live` / `task_results`) steht im Datensatz. Status,
+# `mode` und `declared` sind **nicht** gespeichert — sie gehören deshalb nicht
+# in den Kopf; ein Kopf über erfundene Felder wäre wertlos.
+MANIFEST_SCHEMA = "isaac-evidence-manifest/2"
+# Belege aus Zyklus 10 tragen noch Schema 1 und keine Herkunft. Sie bleiben mit
+# `pruefe_herkunft=False` (/--legacy) prüfbar — aber ausdrücklich nur auf
+# Integrität, nicht auf Herkunft.
+MANIFEST_SCHEMA_LEGACY = "isaac-evidence-manifest/1"
+CHAIN_FORMAT = "sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''"
+CHAIN_FIELDS = ("id", "ts", "checks", "denied", "allowed", "quelle", "prev")
+
+
+def chain_link(task_id: str, ts: str, checks: int, denied: int, quelle: str, prev: str) -> str:
+    """Ein Glied des Kettenkopfs — dieselbe Zeichenkette wie im Browser."""
+    checks = int(checks or 0)
+    denied = int(denied or 0)
+    allowed = max(0, checks - denied)
+    raw = "|".join([str(task_id or ""), str(ts or ""), str(checks), str(denied),
+                    str(allowed), str(quelle or "live"), str(prev or "")])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def chain_rows(runs) -> tuple[list[dict], str]:
+    """Baut die Kette in Manifest-Reihenfolge (ts, id aufsteigend)."""
+    ordered = sorted(
+        (r for r in (runs or []) if isinstance(r, dict)),
+        key=lambda r: (str(r.get("ts") or ""), str(r.get("id") or "")),
+    )
+    rows: list[dict] = []
+    prev = ""
+    for r in ordered:
+        checks = int(r.get("checks") or 0)
+        denied = int(r.get("denied") or 0)
+        quelle = str(r.get("quelle") or "live")
+        link = chain_link(r.get("id"), r.get("ts"), checks, denied, quelle, prev)
+        rows.append({
+            "id": str(r.get("id") or ""), "ts": str(r.get("ts") or ""),
+            "checks": checks, "denied": denied, "allowed": max(0, checks - denied),
+            "quelle": quelle, "prev_hash": prev, "hash": link,
+        })
+        prev = link
+    return rows, prev
+
+
+def _walk_chain(rows: list[dict]) -> tuple[str, list[str]]:
+    """Rechnet die Manifest-Kette in ihrer eigenen Reihenfolge nach."""
+    prev = ""
+    problems: list[str] = []
+    for i, row in enumerate(rows, 1):
+        if str(row.get("prev_hash") or "") != prev:
+            problems.append(f"Glied {i} ({row.get('id')}): prev_hash passt nicht zur Vorgängerkette")
+        expect = chain_link(row.get("id"), row.get("ts"), row.get("checks", 0),
+                            row.get("denied", 0), row.get("quelle"), prev)
+        if str(row.get("hash") or "") != expect:
+            problems.append(f"Glied {i} ({row.get('id')}): hash passt nicht zu den Feldern")
+        prev = expect
+    return prev, problems
+
+
+def parse_markdown_numbers(markdown: str) -> dict:
+    """Liest die Kennzahlen aus der Zählwerk-Tabelle des Belegblatts."""
+    wanted = {
+        "Task-Läufe sichtbar": "task_laeufe",
+        "Läufe mit Gate-Event": "laeufe_mit_gate",
+        "Gate-Prüfungen": "pruefungen",
+        "davon verweigert": "verweigert",
+        "davon erlaubt": "erlaubt",
+    }
+    found: dict = {}
+    in_section = False
+    for line in (markdown or "").splitlines():
+        if line.startswith("## "):
+            in_section = line[3:].strip() == "Zählwerk"
+            continue
+        if not in_section or not line.startswith("| "):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:-1]]
+        if len(cells) < 2:
+            continue
+        key = wanted.get(cells[0])
+        if not key:
+            continue
+        try:
+            found[key] = int(cells[1])
+        except ValueError:
+            found[key] = cells[1]
+    return found
+
+
+REIHEN_ZUSTAENDE = ("ok", "unpin", "warn")
+
+
+def _pruefe_herkunft_reihe(reihe) -> tuple[bool, str]:
+    """Prüft die Herkunftsreihe des Manifests gegen ihre eigenen Angaben.
+
+    Die Reihe liegt in der signierten Form, ist also nachträglich nur mit dem
+    Schlüssel änderbar. Geprüft wird, ob sie sich selbst trägt: `anzahl` gegen
+    die Liste, der Gesamtzustand gegen den schlechtesten Einzelzustand, und je
+    Eintrag die Prüfquote (`ok` + `fehlend` = `gesamt`) sowie die Bedeutung von
+    „ok" (gepinnt, gleicher `key_id`, kein fehlender Check). Belege vor Zyklus 16
+    führen die Reihe nicht; das steht als Befund da und gilt nicht als Fehler.
+    """
+    if not isinstance(reihe, dict):
+        return True, "nicht enthalten (Beleg vor Zyklus 16) — nichts zu prüfen"
+    eintraege = reihe.get("eintraege")
+    if not isinstance(eintraege, list):
+        return False, "eintraege fehlt oder ist keine Liste"
+
+    probleme: list[str] = []
+    zustaende: list[str] = []
+    for i, e in enumerate(eintraege):
+        if not isinstance(e, dict):
+            probleme.append(f"Eintrag {i} ist kein Objekt")
+            continue
+        fehlend_felder = [k for k in ("md", "manifest", "zeit", "zustand", "erwartet",
+                                      "gefunden", "gepinnt", "pruefungen") if k not in e]
+        if fehlend_felder:
+            probleme.append(f"Eintrag {i}: Feld(er) {', '.join(fehlend_felder)} fehlen")
+        zustand = e.get("zustand")
+        if zustand not in REIHEN_ZUSTAENDE:
+            probleme.append(f"Eintrag {i}: Zustand {zustand!r} ist keiner der drei")
+        zustaende.append(zustand)
+        pr = e.get("pruefungen") if isinstance(e.get("pruefungen"), dict) else {}
+        ok_zahl, gesamt = pr.get("ok"), pr.get("gesamt")
+        fehlt = pr.get("fehlend") if isinstance(pr.get("fehlend"), list) else []
+        if not isinstance(ok_zahl, int) or not isinstance(gesamt, int):
+            probleme.append(f"Eintrag {i}: Prüfzahlen fehlen")
+        else:
+            if not 0 <= ok_zahl <= gesamt:
+                probleme.append(f"Eintrag {i}: {ok_zahl}/{gesamt} ist unmöglich")
+            elif len(fehlt) != gesamt - ok_zahl:
+                probleme.append(f"Eintrag {i}: {len(fehlt)} fehlende Checks passen nicht "
+                                f"zu {ok_zahl}/{gesamt}")
+        if zustand == "ok":
+            if not e.get("gepinnt"):
+                probleme.append(f"Eintrag {i}: 'ok' ohne Pin")
+            if str(e.get("gefunden") or "") != str(e.get("erwartet") or ""):
+                probleme.append(f"Eintrag {i}: 'ok' mit erwartet {e.get('erwartet')} "
+                                f"≠ gefunden {e.get('gefunden')}")
+            if fehlt:
+                probleme.append(f"Eintrag {i}: 'ok' trotz fehlender Checks "
+                                f"{', '.join(str(c) for c in fehlt)}")
+        elif zustand == "unpin" and e.get("gepinnt"):
+            probleme.append(f"Eintrag {i}: 'unpin' mit gesetztem Pin")
+
+    if reihe.get("anzahl") != len(eintraege):
+        probleme.append(f"anzahl {reihe.get('anzahl')} ≠ {len(eintraege)} Einträge")
+    erwartet_zustand = ("warn" if "warn" in zustaende
+                        else "unpin" if "unpin" in zustaende
+                        else "ok" if eintraege else "leer")
+    if reihe.get("zustand") != erwartet_zustand:
+        probleme.append(f"Gesamtzustand {reihe.get('zustand')!r} ≠ {erwartet_zustand!r} "
+                        "aus den Einträgen")
+    if probleme:
+        return False, "; ".join(probleme[:3]) + (f" (+{len(probleme) - 3} weitere)"
+                                                 if len(probleme) > 3 else "")
+    return True, (f"{len(eintraege)} Einträge · Zustand {reihe.get('zustand')} "
+                  f"· alle Prüfquoten stimmen")
+
+
+def verify_pair(markdown: str, manifest: dict, expected_persisted: int | None = None,
+                pruefe_herkunft: bool = True, tsa_ca: str | None = None,
+                pinned_key_id: str | None = None, use_pin: bool = True) -> dict:
+    """Prüft Blatt + Manifest ohne Dashboard. Reine Funktion, kein Zustand.
+
+    `pruefe_herkunft` verlangt zusätzlich eine gültige Ed25519-Signatur und einen
+    RFC-3161-Zeitanker über den Kettenkopf. Ein Manifest ohne beides ist damit
+    nicht „ok" — Integrität ohne Herkunft wäre wieder nur Selbstauskunft.
+    """
+    checks: list[dict] = []
+
+    def add(name: str, ok: bool, detail: str = "") -> bool:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        return bool(ok)
+
+    if not isinstance(manifest, dict):
+        return {"ok": False, "checks": [{"check": "manifest", "ok": False,
+                                         "detail": "kein Manifest-Objekt"}],
+                "numbers": {}, "chain_head": None}
+
+    erlaubte_schemata = {MANIFEST_SCHEMA} if pruefe_herkunft else {MANIFEST_SCHEMA, MANIFEST_SCHEMA_LEGACY}
+    add("schema", manifest.get("schema") in erlaubte_schemata, str(manifest.get("schema")))
+    raw = (markdown or "").encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    add("md_sha256", digest == manifest.get("md_sha256"),
+        f"Datei {digest[:12]}… · Manifest {str(manifest.get('md_sha256'))[:12]}…")
+    try:
+        size = int(manifest.get("bytes"))
+    except (TypeError, ValueError):
+        size = -1
+    add("bytes", len(raw) == size, f"Datei {len(raw)} B · Manifest {size} B")
+
+    numbers = parse_markdown_numbers(markdown)
+    declared = manifest.get("kennzahlen") if isinstance(manifest.get("kennzahlen"), dict) else {}
+    diffs = [f"{k}: Blatt {numbers.get(k)} ≠ Manifest {declared.get(k)}"
+             for k in ("task_laeufe", "laeufe_mit_gate", "pruefungen", "verweigert", "erlaubt")
+             if numbers.get(k) != declared.get(k)]
+    add("zahlen_blatt_manifest", not diffs, "; ".join(diffs) or "alle fünf Kennzahlen gleich")
+
+    rows = [r for r in (manifest.get("laeufe") or []) if isinstance(r, dict)]
+    head, problems = _walk_chain(rows)
+    add("kette", not problems and head == (manifest.get("chain_head") or ""),
+        "; ".join(problems[:3]) or f"Kopf {head[:12]}… aus {len(rows)} Gliedern")
+    add("kette_gegen_kennzahlen",
+        len(rows) == declared.get("laeufe_mit_gate")
+        and sum(int(r.get("checks") or 0) for r in rows) == declared.get("pruefungen")
+        and sum(int(r.get("denied") or 0) for r in rows) == declared.get("verweigert")
+        and sum(int(r.get("allowed") or 0) for r in rows) == declared.get("erlaubt"),
+        f"{len(rows)} Glieder · {sum(int(r.get('checks') or 0) for r in rows)} Prüfungen")
+
+    if expected_persisted is not None:
+        persisted = sum(1 for r in rows if str(r.get("quelle") or "") == "task_results")
+        add("server_abgleich", persisted == expected_persisted,
+            f"Manifest nennt {persisted} persistierte Läufe · Server liest {expected_persisted}")
+
+    herkunft = None
+    if pruefe_herkunft:
+        # Erwartete Identität: ausdrücklicher Parameter gewinnt, sonst der
+        # hinterlegte Pin. Ohne beides bleibt die Signatur ein Nachweis der
+        # Unversehrtheit — das steht als eigener Befund im Ergebnis, nicht als
+        # Nebensatz.
+        erwartet = (str(pinned_key_id).strip().lower() if pinned_key_id
+                    else (read_pin() or "" if use_pin else ""))
+        sig = verify_signature(manifest, erwartet or None)
+        add("signatur", sig["ok"], sig["detail"])
+        anker = verify_anchor(manifest.get("zeitanker") or {}, head, ca_file=tsa_ca)
+        add("zeitanker", anker["ok"], anker["detail"])
+        gefunden = str(sig.get("gefunden") or sig.get("key_id") or "")
+        if not erwartet:
+            ident_ok = True
+            ident_detail = ("ungepinnt — Unversehrtheit belegt, Urheberschaft nicht "
+                            "(Pin: --key-id, --pin-file oder data/evidence_key_id.pin)")
+        elif not gefunden:
+            ident_ok = False
+            ident_detail = f"erwartet {erwartet} · gefunden — (keine Signatur lesbar)"
+        else:
+            ident_ok = gefunden == erwartet
+            ident_detail = f"erwartet {erwartet} · gefunden {gefunden}"
+            if not ident_ok:
+                ident_detail += " — Signatur-Identität weicht ab, Beleg nicht von der gepinnten Identität"
+        add("identitaet", ident_ok, ident_detail)
+        reihe_ok, reihe_detail = _pruefe_herkunft_reihe(manifest.get("herkunft_reihe"))
+        add("herkunft_reihe", reihe_ok, reihe_detail)
+        herkunft = {"signatur": sig, "zeitanker": anker,
+                    "identitaet": {"erwartet": erwartet or None, "gefunden": gefunden or None,
+                                   "gepinnt": bool(erwartet), "wechsel": not ident_ok}}
+
+    return {"ok": all(c["ok"] for c in checks), "checks": checks,
+            "numbers": numbers, "chain_head": head,
+            "rows": len(rows), "bytes": len(raw), "sha256": digest,
+            "herkunft": herkunft}
+
+
+def scan_stats() -> dict:
+    """Wie viele Zeilen das Lesefenster enthält — echt und markiert."""
+    runs = list(_CACHE.get("runs") or [])
+    smoke = sum(1 for r in runs if isinstance(r, dict) and r.get("smoke"))
+    return {"gescannt": len(runs), "smoke": smoke, "echt": len(runs) - smoke}
+
+
+def persisted_gate_summary(limit: int = 30) -> dict:
+    """Was der Server selbst sieht: Läufe mit Gate im selben Fenster wie das Blatt."""
+    runs = [r for r in persisted_runs(200, include_smoke=False)
+            if r.get("trace_vorhanden")]
+    runs = sorted(runs, key=lambda r: str(r.get("erstellt") or ""))[-limit:]
+    checks = sum(len(r.get("decision_trace") or []) for r in runs)
+    denied = sum(1 for r in runs for g in (r.get("decision_trace") or [])
+                 if isinstance(g, dict) and g.get("allowed") is not True)
+    return {
+        "laeufe_mit_gate": len(runs),
+        "pruefungen": checks,
+        "verweigert": denied,
+        "erlaubt": max(0, checks - denied),
+        "ids": [str(r.get("id") or "") for r in runs],
+    }
+
+
+def evidence_dir() -> Path:
+    override = os.getenv("ISAAC_EVIDENCE_DIR")
+    return Path(override) if override else Path("workspace") / "evidence"
+
+
+# ── Herkunftsbericht für die Ansicht (Zyklus 13) ────────────────────────────
+# Eine Wahrheit: dieser Bericht ruft dieselben Funktionen wie `verify_evidence.py`
+# (`verify_pair`) und wie die Sicherungs-CLI (`verify_backup`). Er zählt nichts
+# nach und erfindet keinen Zustand — das Dashboard rendert nur, was hier steht.
+
+def _neuestes_paar() -> tuple[Path | None, Path | None]:
+    """Das zuletzt geschriebene Blatt mit vorhandenem Manifest."""
+    target = evidence_dir()
+    if not target.is_dir():
+        return None, None
+    try:
+        kandidaten = sorted(target.glob("beleg-*.md"),
+                            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None, None
+    for md in kandidaten:
+        man = md.with_suffix(".manifest.json")
+        if man.is_file():
+            return md, man
+    return None, None
+
+
+def _backup_state() -> dict:
+    """Zustand der zweiten Ablage — dieselbe Prüfung wie `evidence_signing.py status`."""
+    try:
+        check = verify_backup()
+        return {"ok": True, "pfad": check["pfad"], "dateien": len(check["dateien"]),
+                "key_id": check["key_id"], "fehler": None}
+    except (OSError, RuntimeError) as exc:
+        return {"ok": False, "pfad": str(backup_dir()), "dateien": 0,
+                "key_id": None, "fehler": str(exc)}
+
+
+def herkunft_report(md_path: str | Path | None = None,
+                    manifest_path: str | Path | None = None,
+                    backup: dict | None = None,
+                    mit_historie: int = 0) -> dict:
+    """Zustand der Herkunft: erwarteter/gefundener `key_id`, Pin, Backup, Beleg."""
+    if md_path and manifest_path:
+        md_file, man_file = Path(md_path), Path(manifest_path)
+    else:
+        md_file, man_file = _neuestes_paar()
+
+    report: dict = {
+        "quelle": "verify_pair() — dieselbe Prüfung wie verify_evidence.py",
+        "zustand": "leer",
+        "beleg": None,
+        "identitaet": None,
+        "signatur": None,
+        "zeitanker": None,
+        "pruefungen": None,
+        "pin": {"datei": str(pin_path()), "gesetzt": bool(read_pin())},
+        "backup": None,
+        "arbeits_key": None,
+        "fehler": None,
+    }
+
+    try:
+        report["arbeits_key"] = key_identity()["key_id"]
+    except (FileNotFoundError, RuntimeError):
+        report["arbeits_key"] = None
+
+    report["backup"] = backup if backup is not None else _backup_state()
+
+    def _mit_historie() -> dict:
+        if mit_historie:
+            report["historie"] = herkunft_history(mit_historie, backup=report["backup"])
+        return report
+
+    if not (md_file and md_file.is_file() and man_file and man_file.is_file()):
+        return _mit_historie()
+
+    try:
+        markdown = md_file.read_text(encoding="utf-8")
+        manifest = json.loads(man_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        report["fehler"] = f"Beleg/Manifest nicht lesbar: {exc}"
+        return _mit_historie()
+
+    result = verify_pair(markdown, manifest)
+    herkunft = result.get("herkunft") or {}
+    sig = herkunft.get("signatur") or {}
+    anker = herkunft.get("zeitanker") or {}
+    ident = herkunft.get("identitaet") or {}
+    checks = result.get("checks") or []
+    sig_block = manifest.get("signatur") if isinstance(manifest.get("signatur"), dict) else {}
+
+    report.update({
+        "beleg": {"md": md_file.name, "manifest": man_file.name,
+                  "erzeugt": manifest.get("erzeugt_iso") or manifest.get("erzeugt"),
+                  "sha256": result.get("sha256"), "chain_head": result.get("chain_head")},
+        "identitaet": {"erwartet": ident.get("erwartet"), "gefunden": ident.get("gefunden"),
+                       "gepinnt": bool(ident.get("gepinnt")),
+                       "wechsel": bool(ident.get("wechsel"))},
+        "signatur": {"ok": bool(sig.get("ok")), "alg": str(sig_block.get("alg") or "—"),
+                     "key_id": sig.get("key_id")},
+        "zeitanker": {"ok": bool(anker.get("ok")), "gen_time": anker.get("gen_time"),
+                      "tsa": anker.get("tsa")},
+        "pruefungen": {"ok": sum(1 for c in checks if c.get("ok")), "gesamt": len(checks),
+                       "fehlend": [c["check"] for c in checks if not c.get("ok")]},
+        "zustand": ("warn" if not result.get("ok")
+                    else ("ok" if ident.get("gepinnt") else "unpin")),
+    })
+    return _mit_historie()
+
+
+def _stempel(name: str) -> str | None:
+    """`beleg-20261201-211218.md` → `2026-12-01 21:12:18` (Schreibzeit des Servers)."""
+    m = re.match(r"beleg-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})", str(name or ""))
+    if not m:
+        return None
+    j, mo, d, h, mi, s = m.groups()
+    return f"{j}-{mo}-{d} {h}:{mi}:{s}"
+
+
+def _paare(limit: int = 5) -> list[tuple[Path, Path]]:
+    """Die jüngsten Blatt/Manifest-Paare, neueste zuerst."""
+    target = evidence_dir()
+    if not target.is_dir():
+        return []
+    try:
+        kandidaten = sorted(target.glob("beleg-*.md"),
+                            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    paare: list[tuple[Path, Path]] = []
+    for md in kandidaten:
+        man = md.with_suffix(".manifest.json")
+        if man.is_file():
+            paare.append((md, man))
+        if len(paare) >= max(1, int(limit)):
+            break
+    return paare
+
+
+def herkunft_history(limit: int = 5, backup: dict | None = None) -> dict:
+    """Beleg-Historie: je Paar der Zustand aus `herkunft_report` — keine zweite Prüfung.
+
+    Ein Eintrag ist genau das, was `verify_pair` über dieses Paar sagt; der
+    Gesamtzustand ist der schlechteste Einzelzustand (warn vor unpin vor ok).
+    """
+    backup = backup if backup is not None else _backup_state()
+    eintraege: list[dict] = []
+    for md, man in _paare(limit):
+        rep = herkunft_report(md, man, backup=backup)
+        ident = rep.get("identitaet") or {}
+        beleg = rep.get("beleg") or {}
+        eintraege.append({
+            "md": beleg.get("md") or md.name,
+            "manifest": beleg.get("manifest") or man.name,
+            # Der Dateiname trägt die Schreibzeit des Servers (`beleg-YYYYMMDD-HHMMSS`);
+            # das Manifest trägt die Browserzeit des Exports. Die Datei ist die
+            # belastbare Zeitachse, der Manifestwert bleibt als `zeit_browser`.
+            "zeit": _stempel(md.name) or beleg.get("erzeugt"),
+            "zeit_browser": beleg.get("erzeugt"),
+            "zustand": rep.get("zustand"),
+            "erwartet": ident.get("erwartet"),
+            "gefunden": ident.get("gefunden"),
+            "gepinnt": bool(ident.get("gepinnt")),
+            "pruefungen": rep.get("pruefungen"),
+            "fehler": rep.get("fehler"),
+        })
+    zustaende = [e["zustand"] for e in eintraege]
+    zustand = ("warn" if "warn" in zustaende
+               else "unpin" if "unpin" in zustaende
+               else "ok" if eintraege else "leer")
+    return {"limit": max(1, int(limit)), "anzahl": len(eintraege), "zustand": zustand,
+            "eintraege": eintraege}
+
+
+HISTORIE_LIMIT = 5
+HERKUNFT_ABSCHNITT = "## Herkunft der Belege"
+_HERKUNFT_TITEL = "herkunft der belege"
+
+
+def herkunft_reihe(hist: dict | None) -> dict:
+    """Die Herkunftsreihe fürs Manifest — gleiche Feldnamen wie der Bericht.
+
+    Im Blatt ist sie Prosa, im JSON die volle Antwort; im Manifest ist sie der
+    Befund „diese Paare hat der Server zum Signierzeitpunkt mit `verify_pair()`
+    geprüft“. Sie steht in der signierten Form, ist also nachträglich nicht
+    unbemerkt änderbar (jede Änderung bricht die `signatur`).
+    """
+    hist = hist if isinstance(hist, dict) else {}
+    eintraege: list[dict] = []
+    for e in hist.get("eintraege") or []:
+        if not isinstance(e, dict):
+            continue
+        pr = e.get("pruefungen") if isinstance(e.get("pruefungen"), dict) else {}
+        eintraege.append({
+            "md": e.get("md"),
+            "manifest": e.get("manifest"),
+            "zeit": e.get("zeit"),
+            "zustand": e.get("zustand"),
+            "erwartet": e.get("erwartet"),
+            "gefunden": e.get("gefunden"),
+            "gepinnt": bool(e.get("gepinnt")),
+            "pruefungen": {"ok": pr.get("ok"), "gesamt": pr.get("gesamt"),
+                           "fehlend": [str(c) for c in (pr.get("fehlend") or [])]},
+        })
+    return {
+        "quelle": "herkunft_history() → herkunft_report() → verify_pair()",
+        "limit": hist.get("limit") or HISTORIE_LIMIT,
+        "anzahl": len(eintraege),
+        "zustand": hist.get("zustand") or "leer",
+        "hinweis": ("Stand beim Signieren; der eigene Beleg dieses Exports entsteht "
+                    "danach und ist der nächste Eintrag."),
+        "eintraege": eintraege,
+    }
+
+
+def _kopf_stufe(zeile: str) -> tuple[int, str] | None:
+    """`## Text` → (2, 'Text'); alles, was kein ATX-Kopf ist, → None."""
+    m = re.match(r"^ {0,3}(#{1,6})\s+(.*)$", zeile or "")
+    return (len(m.group(1)), m.group(2)) if m else None
+
+
+def _herkunft_abschnitt_entfernen(markdown: str) -> tuple[str, int]:
+    """Entfernt jeden mitgeschickten Abschnitt gleichen Namens.
+
+    Der Herkunftsabschnitt ist eine Aussage des Servers über seine eigenen
+    Dateien. Ein Client, der eine gleichnamige Überschrift mitschickt — aus
+    Irrtum oder Absicht —, bekommt sie ersetzt, nicht gedoppelt und nicht als
+    Ersatz akzeptiert. Geschnitten wird bis zur nächsten Überschrift gleicher
+    oder höherer Stufe; Abschnitte, die im Text als Zitat in einem Codeblock
+    stehen, bleiben unangetastet (dort stehen sie nicht als Überschrift).
+    """
+    zeilen = (markdown or "").splitlines()
+    behalten: list[str] = []
+    entfernt = 0
+    im_code = False
+    i = 0
+    while i < len(zeilen):
+        zeile = zeilen[i]
+        if zeile.lstrip().startswith(("```", "~~~")):
+            im_code = not im_code
+        kopf = None if im_code else _kopf_stufe(zeile)
+        if kopf and " ".join(kopf[1].split()).casefold() == _HERKUNFT_TITEL:
+            entfernt += 1
+            stufe = kopf[0]
+            i += 1
+            while i < len(zeilen):
+                if zeilen[i].lstrip().startswith(("```", "~~~")):
+                    im_code = not im_code
+                naechste = None if im_code else _kopf_stufe(zeilen[i])
+                if naechste and naechste[0] <= stufe:
+                    break
+                i += 1
+            while behalten and not behalten[-1].strip():
+                behalten.pop()
+            continue
+        behalten.append(zeile)
+        i += 1
+    return "\n".join(behalten), entfernt
+
+
+def herkunft_markdown(report: dict | None, ersetzt: int = 0) -> str:
+    """Der Herkunftsabschnitt für die exportierte Datei.
+
+    Reine Wiedergabe von `herkunft_report()` — hier wird nicht geprüft und
+    nicht gezählt. Wer den Beleg als Datei weitergibt, soll dieselben Zustände
+    sehen wie das Dashboard und `verify_evidence.py`. `ersetzt` nennt, wie viele
+    mitgeschickte Abschnitte gleichen Namens dafür verworfen wurden.
+    """
+    hist = (report or {}).get("historie") or {}
+    eintraege = hist.get("eintraege") or []
+    grenze = hist.get("limit") or HISTORIE_LIMIT
+    zeilen = ["", HERKUNFT_ABSCHNITT, "",
+              "Geprüft mit `verify_pair()` — derselbe Pfad wie `verify_evidence.py`. "
+              f"Neueste zuerst, {len(eintraege)} von {grenze}.", ""]
+    if ersetzt:
+        zeilen += [f"> {ersetzt} mitgeschickte(r) Abschnitt gleichen Namens wurde(n) ersetzt — "
+                   "dieser Abschnitt stammt vom Server.", ""]
+    for e in eintraege:
+        pr = e.get("pruefungen") or {}
+        fehlt = [str(c) for c in (pr.get("fehlend") or []) if c]
+        urteil = (f"{pr.get('ok', '—')}/{pr.get('gesamt', '—')}"
+                  + (f" (fehlt: {', '.join(fehlt)})" if fehlt else "")) if pr else "—"
+        zeilen.append("- `" + str(e.get("md") or "—") + "` · " + str(e.get("zustand") or "—")
+                      + " · erwartet " + str(e.get("erwartet") or "—")
+                      + " · gefunden " + str(e.get("gefunden") or "—")
+                      + " · " + urteil
+                      + " · " + str(e.get("zeit") or "—"))
+    if not eintraege:
+        zeilen.append("- noch kein früheres Paar geprüft")
+    warnend = [e for e in eintraege if e.get("zustand") == "warn"]
+    if warnend:
+        zeilen += ["", f"**Warnung:** {len(warnend)} von {len(eintraege)} Belegen stammt von einem "
+                   "anderen Schlüssel als dem erwarteten. Das Blatt ist unversehrt, aber nicht von "
+                   "der gepinnten Identität — nicht weiterreichen, bevor der Wechsel erklärt ist."]
+    elif eintraege and not any(e.get("gepinnt") for e in eintraege):
+        zeilen += ["", "**Ungepinnt:** es ist kein `key_id` hinterlegt; die Unversehrtheit ist "
+                   "belegt, die Urheberschaft nicht."]
+    zeilen += ["", "Grenzen: ein Dateisystem (das Backup liegt außerhalb des Repos, aber auf "
+               "derselben Maschine), TOFU-Pin (gilt global für alle Belege), kein "
+               "Endorsement/Keyset. Keine dieser Grenzen ist in diesem Beleg geschlossen.", ""]
+    return "\n".join(zeilen)
+
+
+def write_evidence(markdown: str, payload: dict, manifest: dict | None = None,
+                   verification: dict | None = None,
+                   expected_persisted: int | None = None,
+                   signieren: bool = True, tsa_url: str | None = None) -> dict:
+    """Schreibt Belegblatt, Nutzlast und Manifest; liefert Pfade und Prüfsumme.
+
+    Der Inhalt kommt aus der Ansicht (ein Modell, zwei Ausgaben); alle Zahlen
+    bleiben die der Ansicht. Ergänzt wird allein der Herkunftsabschnitt aus
+    `herkunft_report()` — und dann auch dessen Prüfsumme.
+
+    Reihenfolge ist bindend: erst signieren (Ed25519 über die kanonische Form),
+    dann den Kettenkopf per RFC 3161 verankern, dann prüfen, dann schreiben.
+    `verification`, `herkunft` und `zeitanker` stehen nicht in der signierten
+    Form — sonst würde das Prüfergebnis die eigene Signatur brechen.
+    """
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise ValueError("markdown fehlt")
+    # Die Herkunft reist mit: derselbe Bericht, den das Blatt zeigt
+    # (`herkunft_report` → `verify_pair`), als ruhiger Abschnitt am Ende. Der
+    # Abschnitt kommt **immer** vom Server: ein mitgeschickter Abschnitt
+    # gleichen Namens wird entfernt, nicht als Ersatz übernommen.
+    herkunft = herkunft_report(mit_historie=HISTORIE_LIMIT)
+    markdown, vom_client = _herkunft_abschnitt_entfernen(markdown)
+    markdown = markdown.rstrip("\n") + "\n" + herkunft_markdown(herkunft, ersetzt=vom_client)
+    herkunft["abschnitt"] = {"quelle": "server", "client_teile_ersetzt": vom_client}
+    raw = markdown.encode("utf-8")
+    if len(raw) > MAX_MARKDOWN_BYTES:
+        raise ValueError(f"markdown zu groß ({len(raw)} B > {MAX_MARKDOWN_BYTES} B)")
+
+    target = evidence_dir()
+    target.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    md_path = target / f"beleg-{stamp}.md"
+    json_path = target / f"beleg-{stamp}.json"
+    md_path.write_text(markdown, encoding="utf-8")
+    # Dieselben Feldnamen wie die Server-Antwort, damit ein Prüfer die Werte
+    # direkt vergleichen kann (`historie.eintraege[].erwartet|gefunden|zustand`).
+    nutzlast = dict(payload) if isinstance(payload, dict) else {}
+    nutzlast["herkunft"] = herkunft
+    json_path.write_text(
+        json.dumps(nutzlast, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    result = {
+        "md": str(md_path),
+        "json": str(json_path),
+        "md_bytes": md_path.stat().st_size,
+        "json_bytes": json_path.stat().st_size,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "erzeugt": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "markdown": markdown,
+        "herkunft_abschnitt": herkunft["abschnitt"],
+    }
+
+    if isinstance(manifest, dict):
+        stored = dict(manifest)
+        # Der Herkunftsabschnitt gehört in die Datei, also in ihre Prüfsumme —
+        # sonst zeigte das Manifest auf einen Text, den niemand hat.
+        stored["md_sha256"] = hashlib.sha256(raw).hexdigest()
+        stored["bytes"] = len(raw)
+        # Die Herkunftsreihe gehört in die **signierte** Form: sie beschreibt,
+        # welche Paare der Server zum Signierzeitpunkt geprüft hat, und darf
+        # nicht nachträglich umgeschrieben werden können. Sie liegt zeitlich vor
+        # der Signatur fest (die Datei dieses Exports existiert noch nicht) —
+        # der eigene Beleg ist deshalb der nächste, nicht der erste Eintrag.
+        stored["herkunft_reihe"] = herkunft_reihe(herkunft.get("historie"))
+        # Jeder hereinkommende Text wird umgeschrieben (der Abschnitt wird
+        # angehängt), also deckte eine mitgeschickte Signatur den falschen Text.
+        stored.pop("signatur", None)
+        verification = None
+        if signieren and not isinstance(stored.get("signatur"), dict):
+            stored = sign_manifest(stored)
+        if signieren and not isinstance(stored.get("zeitanker"), dict):
+            stored["zeitanker"] = anchor_chain_head(stored.get("chain_head") or "",
+                                                    tsa_url=tsa_url)
+        if not isinstance(verification, dict):
+            verification = verify_pair(markdown, stored,
+                                       expected_persisted=expected_persisted)
+        sig = stored.get("signatur") if isinstance(stored.get("signatur"), dict) else {}
+        anker = stored.get("zeitanker") if isinstance(stored.get("zeitanker"), dict) else {}
+        stored["verification"] = {
+            "geprueft_am": result["erzeugt"],
+            "ok": verification["ok"],
+            "checks": verification["checks"],
+        }
+        # Kurzfassung der Herkunft, damit ein Leser nicht das ganze Token
+        # entziffern muss. Sie steht außerhalb der signierten Form.
+        stored["herkunft"] = {
+            "signatur": {"alg": sig.get("alg"), "key_id": sig.get("key_id"),
+                         "ueber": sig.get("ueber") or CANON_FORMAT},
+            "zeitanker": {"typ": anker.get("typ"), "status": anker.get("status"),
+                          "gen_time": anker.get("gen_time"), "tsa": anker.get("tsa"),
+                          "imprint": anker.get("imprint"),
+                          "fehler": anker.get("fehler")},
+            "identitaet": (verification.get("herkunft") or {}).get("identitaet") if isinstance(
+                verification.get("herkunft"), dict) else None,
+        }
+        manifest_path = target / f"beleg-{stamp}.manifest.json"
+        manifest_text = json.dumps(stored, ensure_ascii=False, indent=2)
+        manifest_path.write_text(manifest_text, encoding="utf-8")
+        result["manifest"] = str(manifest_path)
+        result["manifest_bytes"] = manifest_path.stat().st_size
+        result["manifest_text"] = manifest_text
+        result["manifest_sha256"] = hashlib.sha256(manifest_text.encode("utf-8")).hexdigest()
+        result["schema"] = stored.get("schema")
+        result["signatur"] = {"alg": sig.get("alg"), "key_id": sig.get("key_id")}
+        result["zeitanker"] = {"status": anker.get("status"), "gen_time": anker.get("gen_time"),
+                              "tsa": anker.get("tsa"), "fehler": anker.get("fehler")}
+        result["identitaet"] = (verification.get("herkunft") or {}).get("identitaet") \
+            if isinstance(verification.get("herkunft"), dict) else None
+        result["herkunft_reihe"] = {"anzahl": stored["herkunft_reihe"]["anzahl"],
+                                   "zustand": stored["herkunft_reihe"]["zustand"],
+                                   "signiert": bool(isinstance(stored.get("signatur"), dict))}
+        result["verification"] = verification
+    return result
