@@ -11,6 +11,7 @@ import asyncio
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -4737,3 +4738,168 @@ class TestPhase4Connect(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestToolArgumentGuard(unittest.TestCase):
+    """Runde 4: Argumente werden gegen das deklarierte inputSchema geprüft, bevor Dispatch passiert."""
+
+    SCHEMA = {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "pattern": r"^(?!/)(?!.*\.\.)[\w./-]+$"},
+            "max_bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
+            "encoding": {"type": "string", "enum": ["utf8", "base64"]},
+            "lines": {"type": "array", "items": {"type": "integer"}, "maxItems": 3},
+        },
+        "required": ["path"],
+        "additionalProperties": False,
+    }
+
+    def _bridge(self, schema=True):
+        tool = {"name": "read_file", "description": "Read a file."}
+        if schema:
+            tool["inputSchema"] = self.SCHEMA
+        return {"source": "remote", "url": "http://example.invalid/mcp", "tools": [tool]}
+
+    def test_valid_arguments_produce_no_failures(self):
+        from tool_argument_guard import validate_arguments
+
+        good = {"path": "notes/a.md", "max_bytes": 4096, "encoding": "utf8", "lines": [1, 2]}
+        self.assertEqual(validate_arguments(self.SCHEMA, good), [])
+
+    def test_values_are_not_coerced(self):
+        from tool_argument_guard import validate_arguments
+
+        failures = validate_arguments(self.SCHEMA, {"path": "notes/a.md", "max_bytes": "4096"})
+        self.assertEqual(failures, ["$.max_bytes: '4096' is not of type 'integer'"])
+
+    def test_nested_items_and_unknown_properties_are_named_by_path(self):
+        from tool_argument_guard import validate_arguments
+
+        failures = validate_arguments(
+            self.SCHEMA,
+            {"path": "notes/a.md", "lines": [1, "2"], "recursive": True},
+        )
+        self.assertIn("$.lines[1]: '2' is not of type 'integer'", failures)
+        self.assertIn("$: Additional properties are not allowed ('recursive' was unexpected)", failures)
+
+    def test_pattern_rejects_traversal_and_absolute_paths(self):
+        from tool_argument_guard import validate_arguments
+
+        for bad in ("../../etc/passwd", "/etc/passwd"):
+            failures = validate_arguments(self.SCHEMA, {"path": bad})
+            self.assertEqual(len(failures), 1, failures)
+            self.assertTrue(failures[0].startswith("$.path: "), failures)
+            self.assertIn("does not match", failures[0])
+
+    def test_missing_required_and_wrong_enum(self):
+        from tool_argument_guard import validate_arguments
+
+        self.assertIn(
+            "$: 'path' is a required property",
+            validate_arguments(self.SCHEMA, {"max_bytes": 10}),
+        )
+        self.assertIn(
+            "$.encoding: 'UTF8' is not one of ['utf8', 'base64']",
+            validate_arguments(self.SCHEMA, {"path": "a.md", "encoding": "UTF8"}),
+        )
+
+    def test_unknown_schema_type_fails_closed(self):
+        from tool_argument_guard import validate_arguments
+
+        failures = validate_arguments({"type": "interger"}, 5)
+        self.assertEqual(len(failures), 1, failures)
+        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
+        self.assertIn("interger", failures[0])
+
+    def test_refs_and_unions_are_validated_not_ignored(self):
+        from tool_argument_guard import validate_arguments
+
+        schema = {
+            "type": "object",
+            "properties": {"target": {"anyOf": [{"$ref": "#/$defs/non_empty"}, {"type": "integer"}]}},
+            "required": ["target"],
+            "$defs": {"non_empty": {"type": "string", "minLength": 1}},
+        }
+        self.assertEqual(validate_arguments(schema, {"target": "notes/a.md"}), [])
+        self.assertEqual(validate_arguments(schema, {"target": 7}), [])
+        self.assertEqual(
+            validate_arguments(schema, {"target": None}),
+            ["$.target: None is not valid under any of the given schemas"],
+        )
+
+    def test_invoke_blocks_invalid_arguments_before_any_client(self):
+        from tool_runtime import invoke_mcp_tool
+
+        def boom(*args, **kwargs):
+            raise AssertionError("MCPClient must not be constructed for invalid arguments")
+
+        with patch("tool_runtime.MCPClient", boom):
+            result = asyncio.run(invoke_mcp_tool("read_file", {"max_bytes": 10}, bridge=self._bridge()))
+
+        self.assertFalse(result["ok"])
+        self.assertIn("invalid_tool_arguments", result["error"])
+        self.assertIn("'path' is a required property", result["error"])
+        self.assertIn("required property", str(result["metadata"]))
+
+    def test_invoke_dispatches_valid_arguments_unchanged(self):
+        from tool_runtime import MCP_SOURCE, invoke_mcp_tool
+
+        recorded = {}
+
+        class StubClient:
+            def __init__(self, url):
+                self.api_base = url
+
+            async def invoke_tool(self, name, args):
+                recorded["name"] = name
+                recorded["args"] = args
+                return {"ok": True, "output": "file body", "metadata": {}}
+
+            async def close(self):
+                return None
+
+        args = {"path": "notes/a.md", "encoding": "utf8"}
+        with patch("tool_runtime.MCPClient", StubClient):
+            result = asyncio.run(invoke_mcp_tool("read_file", args, bridge=self._bridge()))
+
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(recorded["args"], args)
+        self.assertEqual(result["via"], MCP_SOURCE)
+
+    def test_tool_without_schema_is_not_blocked(self):
+        from tool_argument_guard import check_tool_call
+
+        self.assertEqual(check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}), [])
+
+    def test_expensive_pattern_is_cut_off_instead_of_hanging(self):
+        """Ein bösartiges Server-Schema darf den Kernel nicht blockieren."""
+        from tool_argument_guard import validate_arguments
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
+            "required": ["q"],
+        }
+        started = time.monotonic()
+        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.5"}):
+            failures = validate_arguments(schema, {"q": "a" * 40 + "!"})
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(len(failures), 1, failures)
+        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
+        self.assertIn("budget", failures[0])
+        self.assertLess(elapsed, 5.0, elapsed)
+
+    def test_schemas_without_regex_are_checked_in_process(self):
+        from tool_argument_guard import validate_arguments
+
+        def boom(*args, **kwargs):
+            raise AssertionError("ohne pattern/patternProperties kein Kindprozess")
+
+        with patch("tool_argument_guard._validate_supervised", boom):
+            self.assertEqual(validate_arguments({"type": "integer"}, 3), [])
+            self.assertEqual(
+                validate_arguments({"type": "integer"}, True),
+                ["$: True is not of type 'integer'"],
+            )

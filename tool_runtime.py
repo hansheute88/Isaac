@@ -13,6 +13,7 @@ from tool_registry import get_tool_registry
 from secrets_store import get_secrets_store
 from browser_chat import BrowserChatProvider
 from mcp_client import MCPClient
+from tool_argument_guard import check_tool_call
 from mcp_registry import get_mcp_registry
 from task_tool_state import get_task_tool_state_store
 from tool_policy import ToolDecisionReason, ToolPolicy, ToolSelectionDecision
@@ -217,6 +218,19 @@ async def invoke_mcp_tool(
             bridge = await discover_mcp_bridge(client)
 
         if bridge.get("source") == "remote":
+            # Erst prüfen, dann verbinden: ungültige Argumente erreichen den Server nie.
+            # Im Thread, damit das Regex-Budget des Guards den Event-Loop nicht anhält.
+            failures = await asyncio.to_thread(check_tool_call, bridge, tool_name, args)
+            if failures:
+                return error_result(
+                    "invalid_tool_arguments: " + "; ".join(failures),
+                    metadata={
+                        "source": MCP_SOURCE,
+                        "tool": tool_name,
+                        "schema": "remote",
+                        "failures": failures,
+                    },
+                )
             client = client or MCPClient(bridge.get("url") or base_url)
             result = await client.invoke_tool(tool_name, args)
             if result.get("ok"):
