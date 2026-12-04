@@ -248,5 +248,49 @@ class TestProviderConfiguration(unittest.TestCase):
         self.assertEqual(reloaded.providers["backup-ollama"].model, "qwen2.5:1.5b")
 
 
+class TestEmptyProviderAnswer(unittest.TestCase):
+    """Live-Crash: leerer Provider-Content lief als None bis in den Executor."""
+
+    def test_empty_content_becomes_provider_error(self):
+        from relay import ProviderErr, _provider_text
+
+        for content in (None, "", "   ", 0):
+            with self.assertRaises(ProviderErr):
+                _provider_text("openrouter", content)
+        self.assertEqual(_provider_text("groq", " Antwort "), " Antwort ")
+
+    def test_dispatch_normalizes_empty_provider_answer(self):
+        import asyncio
+
+        import relay as relay_module
+
+        cfg = config_module.ProviderConfig(
+            provider_id="testcloud",
+            display_name="Testcloud",
+            provider_type="openai_compat",
+            api_key="test",
+            base_url="https://example.invalid/v1/chat/completions",
+            model="free-model",
+            rpm=1,
+            tpm=1,
+        )
+        bridge = relay_module.AsyncRelay()
+
+        async def empty(_cfg, _prompt, _system, model_override=None):
+            return None, 0
+
+        async def answer(_cfg, _prompt, _system, model_override=None):
+            return "Hallo", 0
+
+        bridge._openai_compat = empty
+        with self.assertRaises(relay_module.ProviderErr):
+            asyncio.run(bridge._dispatch(cfg, "hi", "system"))
+
+        bridge._openai_compat = answer
+        text, usage = asyncio.run(bridge._dispatch(cfg, "hi", "system"))
+        self.assertEqual(text, "Hallo")
+        self.assertGreaterEqual(usage, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
