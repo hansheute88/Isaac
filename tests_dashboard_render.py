@@ -2101,6 +2101,44 @@ class TestPruefstandPanel(unittest.TestCase):
         self.assertIn("3/3", view)
         self.assertNotIn("undefined", view)
 
+    def test_a_blind_spot_is_named_in_the_card(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                                     "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                          "md": "beleg-20261203-042131.md", "ok": True,
+                          "vollstaendig": True, "beleg_laeufe": 5,
+                          "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                          "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                          "gelesen": 1090, "db_zeilen": 1090, "cap": 50000,
+                          "gekuerzt": False, "smoke": 1070, "echt": 20,
+                          "ohne_gate_anzahl": 15,
+                          "ohne_gate": [{"id": "run-1", "erstellt": "2026-12-01T10:00:00",
+                                         "status": "done", "provider": "groq"}]},
+        })
+        self.assertIn("15 echte(r) Lauf/Läufe ohne Gate-Event", view)
+        self.assertIn("strukturell nicht belegbar", view)
+        self.assertIn("diese 15 von 20 echten Läufen", view)
+        self.assertNotIn("keine strukturelle Blindstelle", view)
+        self.assertNotIn("undefined", view)
+
+    def test_no_blind_spot_is_stated_as_such_in_the_card(self):
+        view = self._run({
+            "paare": self.PAARE, "pruefung": self.PRUEFUNG,
+            "abdeckung": {"quelle": "manifest.laeufe vs. task_results + audit.jsonl "
+                                     "(ganzer Bestand: 1090 von 1090 Zeilen, kein 200-Zeilen-Fenster)",
+                          "md": "beleg-20261203-042131.md", "ok": True,
+                          "vollstaendig": True, "beleg_laeufe": 5,
+                          "bestand_laeufe": 5, "abgedeckt": 5, "fehlt": [],
+                          "fehlt_anzahl": 0, "nicht_im_bestand": [],
+                          "gelesen": 1090, "db_zeilen": 1090, "cap": 50000,
+                          "gekuerzt": False, "smoke": 1070, "echt": 5,
+                          "ohne_gate_anzahl": 0, "ohne_gate": []},
+        })
+        self.assertIn("keine strukturelle Blindstelle", view)
+        self.assertIn("Alle 5 echten Läufe", view)
+        self.assertNotIn("undefined", view)
+
     def test_a_truncated_bestand_is_marked_in_the_card(self):
         view = self._run({
             "paare": self.PAARE, "pruefung": self.PRUEFUNG,
@@ -2177,8 +2215,12 @@ class TestBelegAbdeckung(unittest.TestCase):
             else:
                 os.environ[key] = value
 
-    def _bestand(self, eintraege: list[tuple[str, str]]) -> None:
-        """Schreibt task_results + audit.jsonl neu: je Zeile (id, ts) mit Gate-Event."""
+    def _bestand(self, eintraege: list[tuple[str, str]], ohne_gate=()) -> None:
+        """Schreibt task_results + audit.jsonl neu: je Zeile (id, ts) mit Gate-Event.
+
+        `ohne_gate` nennt IDs, die **kein** Gate-Event bekommen — die Blindstelle
+        aus Zyklus 23.
+        """
         db = self.data / "isaac.db"
         if db.exists():
             db.unlink()
@@ -2195,6 +2237,8 @@ class TestBelegAbdeckung(unittest.TestCase):
         zeilen = []
         for tid, ts in eintraege:
             zeilen.append({"typ": "task", "task_id": tid, "status": "done", "ts": ts})
+            if tid in ohne_gate:
+                continue
             zeilen.append({"typ": "capability", "task_id": tid, "allowed": False,
                            "resource": "tool:x", "policy_source": "implicit-deny",
                            "reason": "test", "ts": ts})
@@ -2246,6 +2290,27 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertIn("Obergrenze 2", res["hinweis"])
         self.assertIn("GEKÜRZT", res["quelle"])
         self.assertIn("2 von 3", res["quelle"])
+
+    def test_a_run_without_a_gate_event_is_named_as_not_provable(self):
+        """Zyklus 23: „vollständig" heißt nur „für belegbare Läufe vollständig"."""
+        extra = "blind-run-1"
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)]
+                      + [(extra, "2026-12-01T23:00:00")], ohne_gate={extra})
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertTrue(res["vollstaendig"])
+        self.assertEqual(res["fehlt_anzahl"], 0)
+        self.assertEqual(res["echt"], len(self.ids) + 1)
+        self.assertEqual(res["bestand_laeufe"], len(self.ids))
+        self.assertEqual(res["ohne_gate_anzahl"], 1)
+        self.assertEqual(res["ohne_gate"][0]["id"], extra)
+        self.assertEqual(res["ohne_gate"][0]["provider"], "groq")
+
+    def test_no_blind_spot_is_reported_as_none(self):
+        self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])
+        res = self.me.beleg_abdeckung("beleg-20261201-210000.md")
+        self.assertEqual(res["ohne_gate_anzahl"], 0)
+        self.assertEqual(res["ohne_gate"], [])
+        self.assertEqual(res["echt"], len(self.ids))
 
     def test_the_full_read_names_its_own_cap(self):
         self._bestand([(tid, f"2026-12-01T1{i}:00:00") for i, tid in enumerate(self.ids)])

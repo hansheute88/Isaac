@@ -2883,12 +2883,15 @@ function abdeckungBlock() {
           ? 'Beleg deckt den Bestand'
           : esc(a.fehlt_anzahl) + ' Lauf/Läufe fehlen im Beleg'}</span>
         ${a.gekuerzt ? '<span class="badge badge-amber">Ausschnitt</span>' : ''}
-        <span class="origin-satz">Beleg ${esc(a.beleg_laeufe)} Läufe · Bestand ${esc(a.bestand_laeufe)} mit Gate · abgedeckt ${esc(a.abgedeckt)}</span>
+        <span class="origin-satz">Beleg ${esc(a.beleg_laeufe)} Läufe · Bestand ${esc(a.bestand_laeufe)} mit Gate (von ${esc(a.echt)} echten) · abgedeckt ${esc(a.abgedeckt)}</span>
       </div>
       ${fehlt.length
         ? `<table class="pruef-checks"><thead><tr><th>Fehlt im Beleg</th><th>Zeit</th><th>Status</th><th class="n">Verweigert</th></tr></thead><tbody>${rows}</tbody></table>`
         : '<div class="why" style="margin-top:6px;">Kein Lauf mit Gate-Event fehlt — der Beleg ist für den gelesenen Bestand vollständig.</div>'}
       ${stale.length ? `<div class="origin-pfad">Im Beleg, aber nicht mehr im Bestand: ${esc(stale.join(' · '))}</div>` : ''}
+      ${a.ohne_gate_anzahl
+        ? `<div class="origin-pfad" id="pruef-ohne-gate" style="font-weight:600;">${esc(a.ohne_gate_anzahl)} echte(r) Lauf/Läufe ohne Gate-Event — strukturell nicht belegbar. Ein Beleg kann nur Läufe mit Gate-Event enthalten; diese ${esc(a.ohne_gate_anzahl)} von ${esc(a.echt)} echten Läufen fehlen nicht, sie sind nicht abdeckbar.</div>`
+        : `<div class="origin-pfad" id="pruef-ohne-gate">Alle ${esc(a.echt)} echten Läufe im Bestand tragen ein Gate-Event — keine strukturelle Blindstelle.</div>`}
       ${a.gekuerzt
         ? `<div class="origin-pfad" id="pruef-abdeckung-gekuerzt" style="color:var(--accent-rose);font-weight:600;">Ausschnitt: ${esc(a.gelesen)} von ${esc(a.db_zeilen !== null && a.db_zeilen !== undefined ? a.db_zeilen : '—')} Zeilen gelesen (Obergrenze ${esc(a.cap)}) — die Aussage gilt nur für diesen Ausschnitt, nicht für den ganzen Bestand.</div>`
         : `<div class="origin-pfad">Bestand: ${esc(a.db_zeilen !== null && a.db_zeilen !== undefined ? a.db_zeilen : a.gescannt)} Zeilen gelesen, nichts abgeschnitten (${esc(a.smoke)} Smoke-/Testartefakte, ${esc(a.echt)} echte Läufe).</div>`}

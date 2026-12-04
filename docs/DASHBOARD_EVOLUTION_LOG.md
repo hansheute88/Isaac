@@ -2681,3 +2681,58 @@ Neu: `test_a_truncated_bestand_is_named_instead_of_silently_cut`,
 **Bewusst nicht geprüft:** die Browser-Optik (Preview verlangt weiter „Sign-in required“);
 die Abdeckung gilt für den **gelesenen** Bestand — bei mehr als 50 000 Zeilen greift die
 Obergrenze, und dann steht das als `gekuerzt` samt Zahlen in Ergebnis und Karte.
+
+### Zyklus 23 · 04.12.2026 · Die Blindstelle, die kein Beleg schließen kann
+
+**Recherche (neu seit Liste Rev 30, alle mit Datum und URL)**
+
+| Eintrag | Datum | Kern | Für Isaac |
+|---|---|---|---|
+| MLflow, *Agent Observability Patterns for Production AI Agents* — https://mlflow.org/articles/agent-observability-patterns | 12.11.2026 | „a green dashboard can still hide a wrong answer“; Span-Baum, vier Telemetrieströme, Drift-Alarme | Grün ist kein Beweis — die Blindstelle muss im Bild stehen |
+| Future Interfaces Lab, *Answerable* (Lab-Record) — https://www.tcules.com/insights/research/answerable-ai-agent-oversight-experiment | 17.11.2026 | eigene Fehlerliste: Zählung stimmt nicht mit den Kacheln überein, Zahlen ohne Quelle **und Zeitfenster**, Audit-Sätze außer der Reihe | Zählwerk-Abgleich und Zeitfenster je Zahl bleiben offene Punkte |
+| agent-claimcheck 0.1.2 (Apache-2.0) — https://pypi.org/project/agent-claimcheck | 21.11.2026 | „an agent's final message is a claim, not evidence“; `verified`/`false_success`/`unverifiable`, nicht abgedeckte Claims gehen in eine menschliche Warteschlange | Nächster großer Punkt: Behauptung je Lauf gegen Beleg prüfen |
+| OWASP/Agentic-Evidence (Apache-2.0, `schemas/evidence/v0.1`) — https://github.com/OWASP/Agentic-Evidence | angelegt 18.10.2026 | Ausführung, Identität, Tool-Calls, Authorization-Entscheidungen korrelieren; Evidenzintegrität bewerten | Schema-Export als späterer Punkt |
+| FAFO — *Agent Status Is Evidence, Not Truth* — https://chiefgyk3d.com/posts/fafo-agent-observability/ | 29.11.2026 | rein lesender Beobachter über mehrere Sessions; Status ist Behauptung, nicht Wahrheit | Deckt sich mit Isaacs Kategorie D — Grenze gehört ins UI |
+| checkergate 0.1.0 — https://pypi.org/project/checkergate | 13.11.2026 | Behauptung gegen Logs; „unknown“ statt Schuldzuweisung, wenn die Werkzeuge fehlen | Vorbild für den Ton der Blindstelle |
+| agent-auditor 0.14.0 — https://pypi.org/project/agent-auditor | 11.11.2026 | Fehler → Regressionstest, Canary, Freigabe, Audit-Log | Später: Beleg als Regressionsfall |
+| Agenta v0.132.0, *Redesigned evaluation and tracing views* — https://agenta.ai/docs/changelog/v0-132-0-evaluation-views | 30.11.2026 | schwächste Metrik zuerst, Lauf-Vergleich grün/rot | Offener UI-Punkt: schwächste Prüfung oben |
+| GitHub Agentic Workflows, *Agent of the Day* — https://github.github.com/gh-aw/blog/2026-12-02-agent-of-the-day/ | 02.12.2026 | Audit-Workflow liest den Trail der ganzen Flotte | Erzählform, kein Bauauftrag |
+| Rustrak, *Agent observability* — https://www.greptile.com/grepository/rustrak/rustrak/docs/agent-observability | ohne Datum im Index | Spans über gemeinsame trace-ID, normalisierte Attribute vor dem Speichern | Bestätigt Isaacs Trace-Spalten |
+
+**Gebaut: die Blindstelle.** Die Abdeckung aus Zyklus 22 sagte „Beleg deckt den Bestand“ — und
+meinte damit nur die Läufe **mit** Gate-Event. Im echten Bestand sind das 5 von 20; die anderen
+15 können in keinem Beleg stehen, weil die Gate-Evidenz fehlt. Das ist keine Lücke des Belegs,
+sondern eine Grenze der Belegbarkeit — und sie stand nirgends.
+
+`beleg_abdeckung()` liefert jetzt zusätzlich `ohne_gate_anzahl` und `ohne_gate` (max. 20 Läufe mit
+ID, Zeit, Status, Provider), gezogen aus **demselben** Voll-Lesen (`gelesen`/`db_zeilen`/
+`gekuerzt` unverändert daneben). Die Karte nennt in der Kopfzeile „Bestand 5 mit Gate (von 20
+echten)“ und darunter entweder „15 echte(r) Lauf/Läufe ohne Gate-Event — strukturell nicht
+belegbar … diese 15 von 20 echten Läufen fehlen nicht, sie sind nicht abdeckbar“ oder, wenn es
+keine gibt, „Alle N echten Läufe … tragen ein Gate-Event — keine strukturelle Blindstelle“.
+
+**Echt gemessen (laufender Kernel)**
+
+| Prüfung | Ergebnis |
+|---|---|
+| `GET /api/evidence/abdeckung?md=beleg-20261203-042131.md` | `ok: true`, `vollstaendig: true`, Beleg 5 · Bestand 5 mit Gate · abgedeckt 5 · `fehlt_anzahl: 0` — **und** `echt: 20`, `ohne_gate_anzahl: 15`; gelesen 1 090 von 1 090 Zeilen, `gekuerzt: false` |
+| Blindstellen-Beispiele | `f74bee3e…` (running), `667fb57f…` (running, provider none), `7cb91c4c…`, `634db4e2…` (weather_api) |
+| `?md=../../etc/passwd` | HTTP 400 (unverändert) |
+| getrackter Baum (822 Dateien) vor/nach | `6071227a…` → `6071227a…`, Exit 0 |
+| `data/` (33 Dateien) vor/nach | `48e98d2e…` → `48e98d2e…`, Exit 0 |
+| Block A / Block B | **410 OK** (164,6 s) / **110 OK** (73,3 s) = **520**, kein Drop-out (+4 Tests) |
+
+Neu: `test_a_run_without_a_gate_event_is_named_as_not_provable`,
+`test_no_blind_spot_is_reported_as_none`, `test_a_blind_spot_is_named_in_the_card`,
+`test_no_blind_spot_is_stated_as_such_in_the_card`. Der Test hält ausdrücklich fest, dass
+`vollstaendig: true` und `fehlt_anzahl: 0` **gleichzeitig** mit einer Blindstelle gelten dürfen —
+genau die Verwechslung, die die Karte jetzt auflöst.
+
+**Nebenbefund (Hygiene):** beim Aufräumen standen zwei `isaac_core`-Prozesse im Arbeitsbaum
+(1254/1256, aus einem früheren Zyklus übrig); beide beendet, Port 3004 danach frei (`000`), und die
+`data/`-Baseline **nach** dem Stoppen neu genommen.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft
+sind Markup im Node-Harness und echte HTTP-Antworten. Die Blindstellenliste ist auf 20 Einträge
+begrenzt (`ohne_gate[:20]`), die **Zahl** daneben ist vollständig — die Kürzung der Liste ist
+keine Kürzung der Aussage.

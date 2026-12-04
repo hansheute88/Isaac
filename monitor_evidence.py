@@ -894,6 +894,7 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "fehlt": [], "fehlt_anzahl": 0, "nicht_im_bestand": [],
         "gescannt": 0, "smoke": 0, "echt": 0, "db_zeilen": None,
         "gelesen": 0, "cap": int(cap), "gekuerzt": False, "hinweis": None,
+        "ohne_gate_anzahl": 0, "ohne_gate": [],
     }
     if not man_file.is_file():
         ergebnis["fehler"] = f"Manifest fehlt: {man_file.name}"
@@ -910,6 +911,11 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
     alle, meta = alle_persisted_runs(cap)
     bestand = [r for r in alle if r.get("trace_vorhanden")]
     bestand_ids = {str(r.get("id")) for r in bestand}
+    # Blindstelle (Zyklus 23): Läufe **ohne** Gate-Event können in keinem Beleg
+    # stehen. Sie fehlen nicht im Beleg — sie sind strukturell nicht belegbar.
+    # Ohne diese Zahl liest sich „Beleg deckt den Bestand“ wie „alles abgedeckt".
+    ohne_gate = sorted((r for r in alle if not r.get("trace_vorhanden")),
+                       key=lambda r: str(r.get("erstellt") or ""), reverse=True)
 
     fehlt: list[dict] = []
     for run in sorted(bestand, key=lambda r: str(r.get("erstellt") or ""), reverse=True):
@@ -939,6 +945,12 @@ def beleg_abdeckung(name: str, cap: int = ABDECKUNG_MAX) -> dict:
         "fehlt": fehlt[:50],
         "fehlt_anzahl": len(fehlt),
         "nicht_im_bestand": nicht_im_bestand,
+        "ohne_gate_anzahl": len(ohne_gate),
+        "ohne_gate": [{"id": str(r.get("id")),
+                       "erstellt": r.get("erstellt"),
+                       "status": r.get("status") or r.get("status_letzter"),
+                       "provider": r.get("provider")}
+                      for r in ohne_gate[:20]],
         "quelle": quelle,
         "gescannt": meta["gelesen"],
         "gelesen": meta["gelesen"],
