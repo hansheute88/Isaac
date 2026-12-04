@@ -3281,3 +3281,5 @@ Neu: `test_the_report_card_offers_the_next_page_with_the_cursor`,
 **Bewusst nicht geprüft:** Browser-Optik (Preview verlangt weiter „Sign-in required“) — geprüft sind Markup im
 Node-Harness und echte HTTP-Antworten; ein Blättern, das *während* eines Seitenwechsels neue Läufe einsammelt, ist nur
 im Test (mit echtem Zwischenstand) belegt, nicht am laufenden Kernel; Signatur des Berichts; `belegt`/R1.
+
+**Commit dieses Zyklus:** `eb136a4` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests (`tests_dashboard_render.py`) und dieser Log-Abschnitt. Der Hash-Nachtrag ist ein eigener, zweiter Commit.
