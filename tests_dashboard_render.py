@@ -3697,8 +3697,17 @@ class TestBelegAbdeckung(unittest.TestCase):
         with self.assertRaises(ValueError) as err:
             self.me.report(after=alt)
         self.assertIn("Version", str(err.exception))
-        ohne = b64.urlsafe_b64encode(json.dumps(
+        # Seit Zyklus 46 ist Version 3 die aktuelle (Filter im Cursor): Version 2
+        # ist damit eine unbekannte Version — abgelehnt, nicht umgedeutet.
+        alt2 = b64.urlsafe_b64encode(json.dumps(
             {"v": 2, "rang": 0, "erstellt": "", "id": "x"}).encode()).decode().rstrip("=")
+        with self.assertRaises(ValueError) as err:
+            self.me.report(after=alt2)
+        self.assertIn("unbekannte Version", str(err.exception))
+        # Die aktuelle Version ohne Snapshot-Id bleibt ein Fehler.
+        ohne = b64.urlsafe_b64encode(json.dumps(
+            {"v": 3, "rang": 0, "erstellt": "", "id": "x", "nur": None}
+        ).encode()).decode().rstrip("=")
         with self.assertRaises(ValueError) as err:
             self.me.report(after=ohne)
         self.assertIn("Snapshot", str(err.exception))
@@ -4596,3 +4605,113 @@ class TestBerichtFilter(unittest.TestCase):
         self.assertIn("nur ist leer", aus["leer"][1]["fehler"])
         self.assertEqual(aus["mit_run"][0], 400)
         self.assertIn("run und nur schließen sich aus", aus["mit_run"][1]["fehler"])
+
+
+class TestCursorGehoertZurListe(unittest.TestCase):
+    """Zyklus 46: Ein Cursor ist eine Position **in einer Liste**.
+
+    Zyklus 45 gab der Liste einen Filter, dem Cursor aber nichts davon mit: ein
+    Cursor aus der gefilterten Liste ließ sich ohne Filter weiterreichen (und
+    umgekehrt) und lieferte **200** mit einer Seite aus dem anderen Bestand —
+    gültig aussehende Zeilen, die niemand angefordert hat. Der Cursor trägt
+    deshalb den Filter, und ein Wechsel ist ein Fehler (400), kein stiller
+    Listenwechsel.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="cursor46_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env = {k: os.environ.get(k) for k in ("ISAAC_DATA_DIR",)}
+        os.environ["ISAAC_DATA_DIR"] = str(self.tmp)
+        self.addCleanup(self._restore_env)
+        con = sqlite3.connect(self.tmp / "isaac.db")
+        try:
+            con.execute("CREATE TABLE task_results (id TEXT, ts TEXT, description TEXT, "
+                        "result TEXT, score REAL, iterations INTEGER, provider TEXT)")
+            con.executemany("INSERT INTO task_results VALUES (?,?,?,?,?,?,?)", [
+                ("l-gut", "2026-12-02T10:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("l-offen-a", "2026-12-02T11:00:00", "Testlauf", "", 1.0, 1, "groq"),
+                ("l-offen-b", "2026-12-02T12:00:00", "Testlauf", "", 1.0, 1, "groq")])
+            con.commit()
+        finally:
+            con.close()
+        (self.tmp / "audit.jsonl").write_text(json.dumps(
+            {"typ": "task", "task_id": "l-gut", "status": "done",
+             "ts": "2026-12-02T10:00:00"}) + "\n", encoding="utf-8")
+
+    def _restore_env(self):
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    async def _probe(self) -> dict:
+        from aiohttp import ClientSession, web
+        import monitor_server as ms
+        app = web.Application()
+        app.router.add_get("/api/evidence/report", ms.evidence_report_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        base = f"http://127.0.0.1:{port}/api/evidence/report"
+        aus: dict = {}
+        try:
+            async with ClientSession() as session:
+                async def hole(name, query):
+                    async with session.get(base + query) as res:
+                        aus[name] = (res.status, await res.json())
+                await hole("gefiltert1", "?nur=widerspruch&limit=1")
+                await hole("voll1", "?limit=1")
+                gefiltert = (aus["gefiltert1"][1].get("seite") or {}).get("naechster_cursor")
+                voll = (aus["voll1"][1].get("seite") or {}).get("naechster_cursor")
+                # derselbe Filter: die zweite Seite der gefilterten Liste
+                await hole("gefiltert2", f"?nur=widerspruch&limit=1&cursor={gefiltert}")
+                # Filter verloren: derselbe Cursor ohne Filter
+                await hole("filter_verloren", f"?limit=1&cursor={gefiltert}")
+                # Filter dazuerfunden: Cursor der vollen Liste mit Filter
+                await hole("filter_dazu", f"?nur=widerspruch&limit=1&cursor={voll}")
+                await hole("voll2", f"?limit=1&cursor={voll}")
+        finally:
+            await runner.cleanup()
+        return aus
+
+    def test_a_cursor_travels_only_inside_its_own_list(self):
+        import asyncio
+        aus = asyncio.run(self._probe())
+        self.assertEqual(aus["gefiltert2"][0], 200, "gleicher Filter: die Seite wird geliefert")
+        zweite = aus["gefiltert2"][1]
+        self.assertEqual(zweite["seite"]["von"], 2, "die Seite zählt die gefilterte Liste")
+        self.assertTrue(all(z["widerspruch"] for z in zweite["zeilen"]))
+        for name in ("filter_verloren", "filter_dazu"):
+            status, body = aus[name]
+            self.assertEqual(status, 400, f"{name}: kein stiller Listenwechsel")
+            self.assertIn("cursor gehört zu einer anderen Liste", body["fehler"])
+        self.assertIn("er stammt aus nur=widerspruch, angefragt ist ohne Filter",
+                      aus["filter_verloren"][1]["fehler"])
+        self.assertIn("er stammt aus ohne Filter, angefragt ist nur=widerspruch",
+                      aus["filter_dazu"][1]["fehler"])
+        self.assertEqual(aus["voll2"][0], 200, "die ungefilterte Liste blättert weiter")
+        self.assertEqual(aus["voll2"][1]["seite"]["von"], 3)
+
+    def test_the_cursor_rule_names_the_list_and_the_snapshot(self):
+        import asyncio
+        aus = asyncio.run(self._probe())
+        regel = aus["gefiltert2"][1]["seite"]["cursor_regel"]
+        self.assertIn("Filter", regel)
+        self.assertIn("Snapshot-Id", regel)
+        self.assertIn("andere Liste", regel)
+        import base64, json as _json
+        roh = (aus["gefiltert2"][1]["seite"].get("naechster_cursor") or "")
+        # letzte Seite hat keinen Cursor — den Token der ersten Seite selbst lesen
+        self.assertEqual(roh, "")
+        token = (aus["gefiltert1"][1]["seite"] or {}).get("naechster_cursor")
+        daten = _json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+        self.assertEqual(daten["v"], 3, "Version 3 trägt den Filter")
+        self.assertEqual(daten["nur"], "widerspruch")
+        self.assertEqual(len(daten["snapshot"]), 64)
+        voll_token = (aus["voll1"][1]["seite"] or {}).get("naechster_cursor")
+        voll = _json.loads(base64.urlsafe_b64decode(voll_token + "=" * (-len(voll_token) % 4)))
+        self.assertIsNone(voll["nur"], "die ungefilterte Liste trägt keinen Filter im Cursor")

@@ -1437,12 +1437,13 @@ def behauptung(cap: int = ABDECKUNG_MAX, limit: int = BEHAUPTUNG_LISTE) -> dict:
 # wird bei jedem Fehler abgelehnt (HTTP 400), nie stillschweigend als „Anfang“
 # gedeutet. Die Reihenfolge ist total: Rang, dann Zeit absteigend, dann Id —
 # Gleichstand in Rang und Zeit ist damit auflösbar statt zufällig.
-CURSOR_VERSION = 2          # 2 trägt zusätzlich die Snapshot-Id (Zyklus 32)
+CURSOR_VERSION = 3          # 2 trägt die Snapshot-Id (Zyklus 32), 3 den Filter (45)
 CURSOR_REGEL = (
-    "Cursor = Position (Rang, Zeit, Id der letzten Zeile) **und** die Snapshot-Id "
-    "des Bestands, über den die Zeile gerechnet wurde; kein Zeilenindex; "
-    "ungültige Cursor oder eine unbekannte Version werden abgelehnt (400), nie "
-    "als Anfang gedeutet; die Zahlen des Berichts werden auf jeder Seite neu "
+    "Cursor = Position (Rang, Zeit, Id der letzten Zeile), die Snapshot-Id des "
+    "Bestands und der Filter, über den die Seite gerechnet wurde; kein "
+    "Zeilenindex; ein Cursor aus einer anderen Liste oder mit unbekannter "
+    "Version wird abgelehnt (400), nie als Anfang gedeutet und nie still auf die "
+    "andere Liste angewendet; die Zahlen des Berichts werden auf jeder Seite neu "
     "über den ganzen Bestand gerechnet")
 
 # ── Ein Filter auf der Liste (Zyklus 45) ──────────────────────────────────
@@ -1628,11 +1629,13 @@ def snapshot_id(urteile: list[dict]) -> str:
     return hashlib.sha256((SNAPSHOT_PREFIX + "\n".join(zeilen)).encode("utf-8")).hexdigest()
 
 
-def _cursor_bauen(rang_index: int, eintrag: dict, snap: str) -> str:
+def _cursor_bauen(rang_index: int, eintrag: dict, snap: str,
+                  nur: str | None = None) -> str:
     roh = json.dumps({"v": CURSOR_VERSION, "rang": int(rang_index),
                       "erstellt": str(eintrag.get("erstellt") or ""),
                       "id": str(eintrag.get("id") or ""),
-                      "snapshot": str(snap or "")},
+                      "snapshot": str(snap or ""),
+                      "nur": (str(nur) if nur else None)},
                      separators=(",", ":"), ensure_ascii=False)
     return base64.urlsafe_b64encode(roh.encode("utf-8")).decode("ascii").rstrip("=")
 
@@ -1659,6 +1662,15 @@ def _cursor_lesen(token: str) -> dict:
     if not isinstance(snap, str) or len(snap) != 64 or any(
             c not in "0123456789abcdef" for c in snap):
         raise ValueError("cursor ohne gültige Snapshot-Id")
+    # Zyklus 46: der Cursor gehört zu **einer** Liste. Trägt er keinen Filter,
+    # gilt er für den ungefilterten Bericht; ein unbekannter Wert ist ein Fehler.
+    nur = daten.get("nur")
+    if nur is not None:
+        if not isinstance(nur, str) or nur not in NUR_ERLAUBT:
+            raise ValueError(
+                f"cursor nennt einen unbekannten Filter: {nur!r} — erlaubt: "
+                f"{', '.join(NUR_ERLAUBT)} oder kein Filter")
+        daten["nur"] = nur
     return daten
 
 
@@ -1701,6 +1713,10 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     `filter`. Ein unbekannter Filterwert ist ein Fehler (400) mit der Liste des
     Erlaubten; `nur` zusammen mit `run` ebenfalls, statt dass eine der beiden
     Angaben still gewinnt.
+
+    Seit Zyklus 46 trägt der Cursor auch den Filter: er ist eine Position **in
+    einer Liste**. Ein Cursor aus einer anderen Abfrage wird mit 400 abgelehnt,
+    statt still auf die andere Liste angewendet zu werden.
     """
     limit = int(limit)
     if limit < 1 or limit > 500:
@@ -1725,6 +1741,17 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
         if fokus_id is not None:
             raise ValueError("nur und run schließen sich aus — ein Filter oder ein Lauf")
     position = _cursor_lesen(after) if after is not None else None
+    if position is not None and (position.get("nur") or None) != filter_wert:
+        # Zyklus 46: Der Cursor ist eine Position **in einer Liste**. Wer ihn mit
+        # einem anderen Filter weiterreicht, bekommt eine Seite aus einem anderen
+        # Bestand — die Zeilen sehen gültig aus und sind es nicht. Das wird
+        # abgelehnt statt still auf die andere Liste angewendet.
+        raise ValueError(
+            "cursor gehört zu einer anderen Liste: "
+            f"er stammt aus {('nur=' + str(position.get('nur'))) if position.get('nur') else 'ohne Filter'}, "
+            f"angefragt ist {('nur=' + str(filter_wert)) if filter_wert else 'ohne Filter'} — "
+            "ein Cursor wird nicht auf eine andere Liste angewendet; die Seite "
+            "beginnt mit einem Cursor aus derselben Abfrage")
     alle, meta = alle_persisted_runs(cap)
     urteile = [urteil_fuer_lauf(run) for run in alle]
     rang = {u: i for i, u in enumerate(BEHAUPTUNG_REIHENFOLGE)}
@@ -1797,7 +1824,7 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
     else:
         zeilen = liste[ab:ab + limit]
         naechster_cursor = (_cursor_bauen(rang.get(zeilen[-1]["urteil"], len(rang)),
-                                         zeilen[-1], snap)
+                                         zeilen[-1], snap, filter_wert)
                             if zeilen and ab + len(zeilen) < len(liste) else None)
     snapshot = {
         "id": snap,
@@ -1898,7 +1925,8 @@ def report(limit: int = BEHAUPTUNG_LISTE, cap: int = ABDECKUNG_MAX,
             "regel": FILTER_REGEL,
             "bedeutung": ("Gefiltert ist nur die Liste der Zeilen — die Zahlen, die "
                           "Gleichungen und die Snapshot-Id gelten für den ganzen "
-                          "Bestand: `anzahl` von `von` Läufen"),
+                          "Bestand: `anzahl` von `von` Läufen; der Cursor trägt diesen "
+                          "Filter und wird auf keine andere Liste angewendet"),
         }),
         "ok": True,
         "quelle": (

@@ -4755,3 +4755,162 @@ oben); aufgeblähter `data/`-Bestand (1 148 Zeilen) ist Besitzerentscheidung.
 **Commit dieses Zyklus:** `2db5589` — Code (`monitor_evidence.py`, `monitor_server.py`, `dashboard.html`), Tests
 (`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **55** im Artifact (9 neue datierte
 Fundstellen, 9 undatierte namentlich ausgelassen). Der Hash-Nachtrag ist ein eigener, zweiter Commit.
+
+### Zyklus 46 · 04.12.2026 · Ein Cursor, der seinen Filter nicht kannte
+
+**Prüfung des Ist-Stands aus Zyklus 45 (zuerst, vor jeder Arbeit)**
+
+| Prüfung | Befund |
+|---|---|
+| Commits | `2db5589` (Code/Tests/Log) und `a73edc2` (Hash-Nachtrag) im Verlauf |
+| Remote-Verweis | `a73edc26aaf55de7d246ac050b913265a787f3fc` — **HEAD = REMOTE** |
+| Kernel | lief, PID 25379, `/` und `/healthz` je **200** |
+| `report` | **78 / 1148**, `smoke 1070`, `echt 78`, `widerspruch 27 / 20 / true`, `belegt 0`, `ohne_behauptung 51`, `1148 = 1148`, `snapshot 23d104e4…`, `2026-12-04T09:30:32+00:00` + `+0000` |
+| `behauptung` | **78 / 1148**, **derselbe `ETag`**, `gemessen_um_iso 2026-12-04T09:30:32+00:00`, `UTC`, `+0000` |
+| Prüfstände (45) | 487 OK / 114 OK — vor dem Takt unverändert gültig |
+| Abweichung | **keine** — alle Zahlen, `snapshot`, `ETag` und Zeitangaben stimmen Zeile für Zeile |
+
+Eigenschaften aus 39–45 nachgemessen, alle unberührt: **304** ohne Body mit `Vary: Accept` (200 ebenso);
+**406** für `application/xml`, `text/csv` und `application/xml, */*;q=0` (beide Endpunkte); **200** für `*/*` und
+`application/json`; **400** für `?cap=1` (`unbekannt ["cap"]` + `erlaubt`) und `?limit=1&limit=50` (`doppelt`);
+**400** für `?nur=quatsch`, `?nur=` und `?nur=widerspruch&run=…`; **400** für `?nur=…` auf `behauptung`;
+Zeitangabe mit Zone/Offset in beiden Endpunkten, verträglich mit `date -u`.
+
+**Ein echter Defekt, gefunden in der Prüfung der 45er-Eigenschaft — und deshalb vor allem anderen repariert**
+
+Der Filter aus Zyklus 45 war korrekt, der **Cursor** dazu nicht. Er trug Position, Snapshot-Id — aber nicht den
+Filter. Gemessen am laufenden Kernel vor jeder Änderung:
+
+| Anfrage | Antwort vor der Reparatur | Bedeutung |
+|---|---|---|
+| `?nur=widerspruch&limit=5` → Cursor, dann `?limit=5&cursor=<der>` | **200**, `seite.von 78`, Zeilen der **ungefilterten** Liste | die gefilterte Wanderung endet still in einem anderen Bestand |
+| `?limit=5` → Cursor, dann `?nur=widerspruch&limit=5&cursor=<der>` | **200**, `seite.von 27`, Zeilen ab einer Position der **vollen** Liste | umgekehrt dasselbe |
+
+Beide Antworten waren formal gültig, `stimmig true` — und inhaltlich falsch: ein Client, der die 27 Widersprüche
+seitenweise liest und dabei den Filter verliert (oder ihn nachträglich setzt), bekommt Zeilen, die er nie
+angefordert hat, ohne Fehler. Das ist genau die Klasse Fehler, die die Karte in Zyklus 45 verspricht auszuschließen.
+
+**Reparatur (Code, Tests, Karte):**
+
+- `CURSOR_VERSION = 3`; der Token trägt zusätzlich `nur` (`null` für die ungefilterte Liste). Beim Lesen wird der
+  Wert geprüft: unbekannter Filter im Token → 400 („cursor nennt einen unbekannten Filter … erlaubt: widerspruch
+  oder kein Filter").
+- Weicht der Filter des Cursors von dem der Anfrage ab → **400** mit beiden Seiten im Klartext:
+  `cursor gehört zu einer anderen Liste: er stammt aus nur=widerspruch, angefragt ist ohne Filter — ein Cursor wird
+  nicht auf eine andere Liste angewendet`. Kein stiller Listenwechsel, keine Umdeutung.
+- `CURSOR_REGEL` nennt jetzt Position **und** Snapshot-Id **und** Filter; `filter.bedeutung` sagt, dass der Cursor
+  zu dieser Liste gehört; die Prüfstand-Karte `#pruef-report-filter` schreibt „… und ihr Cursor gilt nur für diese
+  Liste".
+- Version 2 ist damit eine **unbekannte** Version und wird abgelehnt (400) — alte Cursor laufen nicht weiter, was
+  ehrlicher ist, als sie ohne Filterbezug zu deuten.
+
+**Am laufenden Kernel nach der Reparatur (PID 26905, 09:35)**
+
+| Anfrage | Antwort |
+|---|---|
+| `?nur=widerspruch&limit=5` + Cursor | **200** · Position 5 von 27 · 5 Zeilen · `stimmig true` · `snapshot.gleich true` (`23d104e440…`) |
+| Cursor gefiltert → **ohne** Filter | **400** · „er stammt aus nur=widerspruch, angefragt ist ohne Filter" |
+| Cursor ungefiltert → **mit** Filter | **400** · „er stammt aus ohne Filter, angefragt ist nur=widerspruch" |
+| Token-Inhalt | `{v: 3, rang: 1, erstellt: …, id: 9468fe11…, snapshot: 23d104e440…, nur: "widerspruch"}` bzw. `nur: null` |
+
+**Unabhängige Nachrechnung des Filters (separater Prozess, rohe `isaac.db` + `audit.jsonl`, ohne Berichts-Code).**
+Sechs Seiten à 5 über den gefilterten Bericht: Positionen `0, 5, 10, 15, 20, 25`, **27 Zeilen, 27 eindeutig**, und
+die Menge der gelieferten Ids ist **exakt** die Menge der 27 Läufe, deren letzter Audit-`task`-Status nicht terminal
+ist (`running 27`). Damit ist auch belegt, dass der Seitenwechsel nichts wiederholt und nichts ausläßt.
+
+**Ein zweiter Verdacht, der sich nicht bestätigt hat (und deshalb so im Log steht).** Die eigene SQL-Sortierung
+(Zeit absteigend, Id aufsteigend) sagte für Position 5 andere Ids voraus als die HTTP-Seite 2 — ein Fehler sah aus
+wie „Seite 2 wiederholt Seite 1". Die vollständige Wanderung zeigt: die Reihenfolge des Berichts ist nicht rein
+zeitlich, weil der **Rang des Urteils** vorgeht (Widerspruchszeilen stehen in verschiedenen Rängen). 6 Seiten,
+27 eindeutige Zeilen, kein Fehler — die Abweichung war meine Vergleichsannahme, nicht der Bericht.
+
+**Kandidatenprüfung für Zyklus 46 — was wegfiel und warum**
+
+1. **Offset in `audit.jsonl`** (seit 44 offen) — liegt im Kernel-Schreibpfad (`audit.py`): ein Formatwechsel mitten
+   in einer append-only-Kette mischt Zeilen mit und ohne Offset, und am laufenden Kernel wäre er nur durch einen
+   Eingriff am Protokoll selbst zu belegen. **Fällt weg**, wie in Zyklus 45 begründet.
+2. **Browser-Optik** — Preview verlangt „Sign-in required", ohne Browser kein Beleg.
+3. **Provider, R/W/X, Policy, Signatur + zweiter Zeitanker, Backup-Medium, Keyset/Rotation, EU-AI-Act** — Nutzerentscheidung.
+4. **`belegt 0`/R1**, die vier alten `running`-Läufe, Trace je Lauf, Gate „held", `record_*` — nicht erreichbar bzw. kernel-blockiert.
+5. **Aufgeblähter `data/`-Bestand**, unversionierte Schreiber außerhalb `data/` — Besitzerentscheidung bzw. über die bestehenden Endpunkte nicht belegbar.
+6. **Der Cursor-Bezug zur Liste** — über echtes HTTP belegbar, ohne Nutzerentscheidung, ohne Browser, ohne Kernel-Eingriff: **genommen**.
+
+**Lauf-Differenz, vorgerechnet (je Goal-Ausschüttung, nicht je Start)**
+
+| Zeitpunkt in `task_results` | Zeilen | Auslöser | Wirkung |
+|---|---|---|---|
+| `2026-12-04 09:53:38` | **3** (`04f84540`, `1399f362`, `c2da3e39`, provider `none`) | `Kernel startup` 09:53:38 (PID 31248) | 78 → **81** Läufe, 1148 → **1151** Zeilen |
+
+`smoke 1070`, `widerspruch 27`, `belegt 0` unverändert; `ohne_behauptung 51 → 54` (die drei neuen Zeilen tragen
+keine Behauptung); `snapshot 23d104e4… → 35d74054…`, beide Endpunkte weiter identisch mit demselben `ETag`.
+Die Zwischenmessung 09:35 (vor diesem Start) ergab 78 / 1148 — die Zahl aus Zyklus 45, unverändert.
+
+**Abschlussmessung (PID 31248, 09:54:17)**
+
+| Größe | Wert |
+|---|---|
+| `report` / `behauptung` | **200** / **200** · **81 / 1151** · `smoke 1070` · `echt 81` · `widerspruch 27 / 20 / true` · `belegt 0` · `ohne_behauptung 54` · `1151 = 1151` |
+| Snapshot / ETag | `35d74054f83f…` in **beiden** Endpunkten, derselbe `ETag` | 
+| Filter | `27 von 81` · Seite 2 Position 5 · `snapshot.gleich true` · Seiten-Walk 27 eindeutig = SQL-Menge |
+| Cursor-Wechsel | **400** / **400** (beide Richtungen) |
+| 304 / 406 / 400 | **304** + `Vary: Accept` · **406** · **400** (unbekannt, doppelt, `nur=quatsch`) |
+| Zeit | `2026-12-04T09:54:17+00:00` · `UTC` · `+0000`; `date -u` derselbe Augenblick |
+
+Unabhängige Nachzählung zum Endstand: **1151** Zeilen, Smoke **1070**, echt **81**, `1151 = 81 + 1070`,
+**27** Widersprüche, Statusverteilung `running 27` / `failed 54`.
+
+**Recherche (neu seit Liste 55, keine Dublette zu Rev 39–55; Datum im Quelltext)**
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [apiforge.info — API Pagination Best Practices](https://apiforge.info/guides/api-pagination-best-practices) | 26.09.2026 („First published Sep 26, 2026"; aktualisiert 04.10.2026) | „Encode the sort values and the filters the page was built with … A cursor reused with a different status filter would return wrong rows, so reject it with 400"; „a cursor built for status=paid must not be accepted with status=open" |
+| [WSO2 — API Pagination: Design Patterns](https://wso2.com/api-platform/learn/api-pagination-design-patterns) | 29.09.2026 (im Text) | Cursor = undurchsichtiger Zeiger auf eine Position im Ergebnis; `next_cursor: null` als einziges Ende-Signal |
+| [Prismatic — How do I implement cursor-based pagination?](https://prismatic.io/blog/how-do-i-implement-cursor-based-pagination/) | 06.11.2026 (im Text: „Nov 06, 2026") | „Bind tokens to query parameters. Reject a cursor reused with different filters or sort order … canonicalized filter fingerprint" |
+| [JsonMind — API Pagination Design](https://www.jsonmind.com/guides/api-pagination-design) | 17.11.2026 („Updated Nov 17, 2026") | Cursor braucht „a hash of the normalized filter and sort" und Signatur; „opaque signed tokens scoped to the filter and sort" |
+| [Anethoth — API Pagination Tokens](https://anethoth.com/api-pagination-tokens) | 10.05.2026 (publishDate der Seite) | „The cursor should also encode any filter parameters that affect the iteration … Either the server rejects a cursor that doesn't match the new filter, or the cursor is interpreted as having locked in the original filter" |
+| [QASkills.sh — Testing Cursor-Pagination API Boundaries](https://qaskills.sh/blog/testing-cursor-pagination-api-boundaries) | 13.07.2026 (publishDate der Seite) | Prüftabelle mit „Filter binding: cursor valid only for original filters — prevents traversal across a changed result set" |
+| [Geek Workbench — Filtering, Sorting, Pagination](https://geekworkbench.com/blog/technical/api-filtering-sorting-pagination-and-field-selection) | 30.09.2026 (publishDate der Seite) | „Cursor reused with status=pending → 400 invalid_cursor. Restart pagination when a cursor-bound filter or order changes" |
+| [kindatechnical — Collections at Scale](https://kindatechnical.com/api-design-development/filtering-sorting-pagination.html) | 18.11.2026 (publishDate der Seite) | Cursors URL-safe ohne Padding; „Slotbook also binds each cursor to the query that produced it … would silently start in the wrong place" |
+
+Bewusst ausgelassen (kein Datum belegbar): [docs.motoswap.org — Cursor Pagination](https://docs.motoswap.org/dev/guides/cursor-pagination)
+und [developer.billabex.com — Pagination & Filtering](https://developer.billabex.com/en/guides/pagination). Beide
+beschreiben die Regel sogar wörtlich („scope string includes the endpoint path AND its query filters", „400 with
+`LIST_CURSOR_INVALID`"), tragen aber kein Veröffentlichungs- oder Änderungsdatum — inhaltlich passend, ohne Datum
+nicht eintragbar.
+
+**Prüfungen.** Block A **489 OK** (367,0 s; 487 + 2 neue Tests), Block B **114 OK** (73,3 s) = **603**, kein Verlust
+gegenüber 487/114. Beide mit **gestopptem** Kernel. `data/` davor und danach **unverändert
+`ddf95cec61…`** (33 Dateien), `--vergleich` Exit 0. `sanity_check.py` → `Ergebnis: OK`; `node --check` → OK
+(1 Scriptblock, 174 613 Zeichen).
+
+Ein erster A-Lauf war rot (**1 Fehlschlag**, echt und meine Schuld): `test_a_cursor_of_the_old_version_is_refused`
+hielt Version **2** für die aktuelle Version und erwartete dort die Snapshot-Meldung. Mit Version 3 ist Version 2
+eine *unbekannte* Version — die Erwartung ist nachgezogen (v2 → „unbekannte Version", v3 ohne Snapshot-Id →
+„Snapshot"), nicht die Prüfung entfernt; danach 489 OK.
+
+Boot-Schreibvorgänge: der Start 09:53:38 schrieb **7 Dateien** — `audit.jsonl`, `isaac.db` (+3 Goal-Läufe →
+81 / 1151), `background_state.json`, `decay_state.json`, `goal_digest_state.json`, `owner_goals.json`,
+`task_tool_states.json`; der Zwischenstart 09:35 (PID 26905) hatte dieselben sieben berührt, `data/` blieb während
+der Prüfblöcke unverändert.
+
+Neu: `TestCursorGehoertZurListe` (2 Tests: ein Cursor wandert nur in seiner Liste — gleicher Filter 200, Wechsel in
+beide Richtungen 400 mit beiden Listen im Klartext; und der Token trägt `v: 3`, `nur` und die 64-stellige
+Snapshot-Id, die ungefilterte Liste `nur: null`) plus die nachgezogene Version-Erwartung.
+
+**Einordnung nach `AGENTS.md` / Taxonomie:** Kategorie **C (Observability)** mit Anzeige in **D (UI)** — kein
+Kernel-Fortschritt (A). Geändert: `monitor_evidence.py`, `dashboard.html`, `tests_dashboard_render.py`; Kernel,
+Executor, Memory, Governance, `audit.py` nicht angefasst.
+
+**Bewusst nicht geprüft:** Browser-Optik (Preview verlangt „Sign-in required") — belegt sind nur die Karte im
+Node-Harness und echte HTTP-Antworten; kein Chat-Lauf; keine Signatur, kein zweiter Zeitanker; kein `belegt`/R1.
+Cursor-Signatur (HMAC) ist **nicht** umgesetzt — der Token ist weiter nur base64url/JSON; die Fundstellen oben
+nennen Signieren als Option, das wäre eine eigene Entscheidung (Schlüssel).
+
+**Weiter offen (Nutzerentscheidung):** Provider, R/W/X-Erteilung, Berichtssignatur mit zweitem Zeitanker,
+Backup auf ein zweites Medium, Keyset/Rotation, EU-AI-Act-Fenster; `belegt 0` und R1 bleiben offen; Trace je Lauf und
+Gate-Zustand „held" sind kernel-blockiert; der Offset in `audit.jsonl` bleibt offen (Kernel-Schreibpfad); aufgeblähter
+`data/`-Bestand (1 151 Zeilen) ist Besitzerentscheidung.
+
+**Commit dieses Zyklus:** siehe Hash-Nachtrag — Code (`monitor_evidence.py`, `dashboard.html`), Tests
+(`tests_dashboard_render.py`) und dieser Log-Abschnitt; Listenrevision **56** im Artifact (8 neue datierte
+Fundstellen, 2 undatierte namentlich ausgelassen).
