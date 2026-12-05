@@ -4785,6 +4785,13 @@ if __name__ == '__main__':
 class TestToolArgumentGuard(unittest.TestCase):
     """Runde 4: Argumente werden gegen das deklarierte inputSchema geprüft, bevor Dispatch passiert."""
 
+    def setUp(self):
+        # Unprüfbare Schemata werden prozessweit vorgemerkt; jeder Test startet ohne Vormerkung.
+        import tool_argument_guard as guard_module
+
+        with guard_module._uncheckable_lock:
+            guard_module._uncheckable.clear()
+
     SCHEMA = {
         "type": "object",
         "properties": {
@@ -4945,3 +4952,135 @@ class TestToolArgumentGuard(unittest.TestCase):
                 validate_arguments({"type": "integer"}, True),
                 ["$: True is not of type 'integer'"],
             )
+
+    def test_guard_process_survives_the_first_call_and_is_reused(self):
+        """Der Regex-Guard startet seinen Kindprozess einmal, nicht pro Aufruf."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        first = guard_module._worker
+        self.assertIsNotNone(first, "erster Aufruf muss den Worker starten")
+
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+
+        self.assertIs(guard_module._worker, first, "zweiter Aufruf darf keinen neuen Prozess starten")
+        self.assertIsNone(first.poll())
+
+    def test_guard_process_is_replaced_after_a_budget_timeout(self):
+        """Nach einem Budget-Ablauf bleibt kein blockierter Kindprozess zurück."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
+            "required": ["q"],
+        }
+        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.2"}):
+            failures = guard_module.validate_arguments(schema, {"q": "a" * 40 + "!"})
+
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("budget", failures[0])
+        self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
+
+    def test_warm_worker_serves_the_first_call_without_a_cold_start(self):
+        """Ein beim Kernelstart vorgewärmter Worker trägt den ersten Regex-Aufruf."""
+        import tool_argument_guard as guard_module
+
+        guard_module._worker_stop()
+        started = time.monotonic()
+        self.assertTrue(guard_module.warm_worker())
+        self.assertLess(time.monotonic() - started, 10.0)
+        prepared = guard_module._worker
+        self.assertIsNotNone(prepared, "warm_worker muss einen Prozess bereitstellen")
+        self.assertTrue(guard_module.warm_worker(), "zweiter Warm-up ist ein No-Op")
+        self.assertIs(guard_module._worker, prepared, "Warm-up darf keinen zweiten Prozess starten")
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        started = time.monotonic()
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        elapsed = time.monotonic() - started
+
+        self.assertIs(
+            guard_module._worker,
+            prepared,
+            "erster Aufruf nach dem Warm-up darf keinen neuen Prozess starten",
+        )
+        self.assertLess(elapsed, 0.5, elapsed)
+
+    def test_kernel_start_warm_up_runs_off_the_boot_path(self):
+        """Der Kernelstart startet den Guard nebenläufig und blockiert nicht darauf."""
+        import tool_argument_guard as guard_module
+
+        guard_module._worker_stop()
+        started = time.monotonic()
+        thread = guard_module.warm_worker_async()
+        self.assertLess(time.monotonic() - started, 0.1, "Start darf den Boot nicht aufhalten")
+        self.assertTrue(thread.daemon, "Aufwärm-Thread darf den Prozess nicht am Ende hindern")
+
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNotNone(guard_module._worker, "nach dem Thread muss ein Worker bereitstehen")
+        self.assertIsNone(guard_module._worker.poll())
+
+    def test_dead_guard_process_is_replaced_on_the_next_call(self):
+        """Ein abgestürzter Worker darf den Guard nicht dauerhaft blockieren."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
+            "required": ["q"],
+        }
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        guard_module._worker.kill()
+        guard_module._worker.wait(timeout=5)
+
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
+        self.assertIsNone(guard_module._worker.poll())
+
+    def test_schema_that_blew_its_budget_is_blocked_without_paying_it_again(self):
+        """Ein einmal als unprüfbar erkanntes Schema blockiert sofort, ohne Budget und Neustart."""
+        import tool_argument_guard as guard_module
+
+        schema = {
+            "type": "object",
+            "properties": {"q": {"type": "string", "pattern": "^(b+)+$"}},
+            "required": ["q"],
+        }
+        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.2"}):
+            first = guard_module.validate_arguments(schema, {"q": "b" * 40 + "!"})
+            self.assertEqual(len(first), 1, first)
+            self.assertIn("budget", first[0])
+            self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
+
+            started = time.monotonic()
+            second = guard_module.validate_arguments(schema, {"q": "b" * 40 + "!"})
+            elapsed = time.monotonic() - started
+
+        self.assertEqual(second, first, "dieselbe Blockmeldung ohne erneute Auswertung")
+        self.assertLess(elapsed, 0.1, elapsed)
+        self.assertIsNone(guard_module._worker, "die Wiederholung darf keinen Worker starten")
+
+        # Die Vormerkung gilt pro Schema: auch ein zufällig harmloser Wert bleibt blockiert.
+        started = time.monotonic()
+        self.assertEqual(guard_module.validate_arguments(schema, {"q": "bbb"}), first)
+        self.assertLess(time.monotonic() - started, 0.1)
+        self.assertIsNone(guard_module._worker)
+
+        # Ein anderes Schema wird davon nicht mitgerissen.
+        self.assertEqual(
+            guard_module.validate_arguments(
+                {"type": "object", "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}}},
+                {"q": "abc"},
+            ),
+            [],
+        )
