@@ -1,198 +1,24 @@
 {
-  "generated_at": "2026-12-04T12:52:10.586928+00:00",
-  "count": 17,
+  "generated_at": "2026-12-05T02:59:23.086018+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.05877v1",
-      "title": "Big Data Architecture for Large Organizations:Incorporating Generative AI and Agentic AI",
-      "url": "http://arxiv.org/abs/2612.05877v1",
-      "published": "2026-12-03",
-      "summary": "The exponential growth of big data continues to transform how large organisations leverage information to drive innovation, optimise processes, and preserve competitive advantage. Managing and extracting insights from vast, heterogeneous data sources requires a scalable, secure, and well-integrated architecture. This p",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05645v1",
-      "title": "E2Mem: Learning to Evolve Agentic Memory Efficiently via Reasoning within Semantic Boundaries",
-      "url": "http://arxiv.org/abs/2612.05645v1",
-      "published": "2026-12-03",
-      "summary": "Memory-augmented LLM agents leverage historical experiences and contextual knowledge to support robust long-horizon reasoning and interactions. However, existing RL-based memory agents face critical bottlenecks: memory construction often operates on pre-defined structures and isolated sentences or fixed-length chunks, ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05129v1",
-      "title": "Mem-$\\infty$: Test-time Evolving Memory Embedding Models",
-      "url": "http://arxiv.org/abs/2612.05129v1",
-      "published": "2026-12-03",
-      "summary": "Long-term memory supports foundation-model agents across sessions and tasks. Existing memory harnesses entrust memory formation, revision, retention, and recall to elaborate, hand-designed external scaffolds. We explore a scalable, end-to-end alternative with Mem-$\\infty$, a family of memory embedding models (Mem-$\\inf",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.04978v1",
-      "title": "Agent Memory Scaling Laws for Verified Trainium Kernel Generation",
-      "url": "http://arxiv.org/abs/2612.04978v1",
-      "published": "2026-12-03",
-      "summary": "Coding agents, while powerful, exhibit the tendency to produce voluminous code artifacts that lead to a lack of trust and reliability. Formal verification methods mitigate this by enforcing that the agent's code satisfy a set of predetermined \"contracts\", where the code must pass a proof-of-correctness check to be admi",
-      "meta": {}
-    },
-    {
       "source": "lobsters",
-      "id": "qinm2c",
-      "title": "Ephyra: A new agentic property-based testing library to find the bugs you missed",
-      "url": "https://lobste.rs/s/qinm2c/ephyra_new_agentic_property_based",
-      "published": "2026-12-03",
-      "summary": "",
-      "meta": {
-        "score": 8,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "testing"
-        ],
-        "article_url": "https://www.datadoghq.com/blog/ai/agentic-property-based-testing-with-ephyra/"
-      }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05992v1",
-      "title": "RECOON - Research Environment for Cyber Offensive Operations on Networks",
-      "url": "http://arxiv.org/abs/2612.05992v1",
-      "published": "2026-12-03",
-      "summary": "Cyber Ranges, usually known as digital twins for Cybersecurity used to learn and practice, are currently in their automation and integration era. The use of safe environments for Pentesting playgrounds is the optimal approach when referring to the Ethical Hacking learning process to avoid damage or interruption of real",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05686v1",
-      "title": "Uncovering Device-Effect Authorization Inconsistencies in MCP-Based IoT Systems",
-      "url": "http://arxiv.org/abs/2612.05686v1",
-      "published": "2026-12-03",
-      "summary": "The Model Context Protocol (MCP) enables large language model (LLM) agents to interact with Internet of Things (IoT) devices through standardized tools. However, authorizing tool invocations does not necessarily authorize their resulting device effects. Discrepancies in execution paths, operation semantics, and authori",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05213v1",
-      "title": "From Binary to Source Code: Measuring LLMs Reverse Engineering Capabilities on Obfuscated Binaries",
-      "url": "http://arxiv.org/abs/2612.05213v1",
-      "published": "2026-12-03",
-      "summary": "Software obfuscation protects intellectual property in Man-at-the-End (MATE) settings. Recent advances in Large Language Models (LLMs) challenge the protection that obfuscation provides by making automated reverse engineering increasingly effective. However, the extent to which obfuscation of native binaries withstands",
-      "meta": {}
-    },
-    {
-      "source": "lobsters",
-      "id": "kr9sku",
-      "title": "An OS with no threads - The Actor Model",
-      "url": "https://lobste.rs/s/kr9sku/os_with_no_threads_actor_model",
+      "id": "vie7rg",
+      "title": "Introducing TanStack Oracles",
+      "url": "https://lobste.rs/s/vie7rg/introducing_tanstack_oracles",
       "published": "2026-12-04",
       "summary": "",
       "meta": {
-        "score": 3,
+        "score": -1,
         "comments": 0,
         "tags": [
-          "compsci",
-          "osdev",
-          "rust"
+          "building-ai-tooling",
+          "formalmethods"
         ],
-        "article_url": "https://www.timdbg.com/posts/dbgos-actor-model/"
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242513323",
-      "title": "El agente LLM como superficie de ataque: inyección indirecta, envenenamiento de herramientas y control de acceso en la capa L del agent harness (2024–2026) / The LLM agent as attack surface: indirect injection, tool poisoning and access control in the L layer of the agent harness (2024–2026)",
-      "url": "https://doi.org/10.5281/zenodo.24787613",
-      "published": "2026-12-03",
-      "summary": "Los agentes con herramientas conectan decisiones generadas por modelos con autoridad para leer, modificar o comunicar información. Esta síntesis documental utiliza H = (E, T, C, S, L, V) como mapa de revisión y define una frontera de confianza invertida de forma condicional: contenido influido por terceros puede modifi",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242543341",
-      "title": "SHARK: A Sequential Head for Agentic Roadmaps over Evolving ToolKits",
-      "url": "https://arxiv.org/abs/2612.05225",
-      "published": "2026-12-03",
-      "summary": "Function-calling large language model (LLM) agents must plan dependencies across tools and adapt each call to intermediate observations. Existing planners are usually trained separately from the executor. Their plans can be structurally valid yet difficult for the target model to execute. Toolkits also evolve after dep",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242543346",
-      "title": "When Small Tool-Using Agents Flag a Corrupted Result Yet Act On It:A Knowledge--Action Gap on Tabular and SQL Tools",
-      "url": "https://arxiv.org/abs/2612.04866",
-      "published": "2026-12-03",
-      "summary": "Small ($\\leq$8B) language-model agents are cheap enough to run as the execution layer of data pipelines, calling SQL engines, table readers, and calculators. What happens when a tool lies to them? We study one specific failure: the agent \\emph{says} the result is corrupted, then uses it anyway. A corrupted-tool-result ",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.05236v1",
-      "title": "Risk-Aware Decision-Making in LLM Agents: Evaluating Abstention, Verification, and Evidence Freshness",
-      "url": "http://arxiv.org/abs/2612.05236v1",
-      "published": "2026-12-03",
-      "summary": "Agents based on large language models (LLMs) that utilize tools must make a critical decision before taking any action: whether to act immediately, verify information first, seek clarification from the user, or abstain. This decision becomes more complex when previously verified evidence is no longer valid, requiring t",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.04803v1",
-      "title": "Cancellation Is Not Reclamation: Cleanup Ownership and Resource Accounting in Software-Agent Evaluation",
-      "url": "http://arxiv.org/abs/2612.04803v1",
-      "published": "2026-12-03",
-      "summary": "Software-agent evaluation depends on execution environments that preserve task state, release resources after interruption, and expose interpretable costs. We compare 15 execution components and eight measurement cases using an operation-level contract record that connects observed events and resource boundaries to eng",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.04648v1",
-      "title": "\"Alongside us and not against us\": Scientists on How Scientific AI Agents Can be Developed Responsibly",
-      "url": "http://arxiv.org/abs/2612.04648v1",
-      "published": "2026-12-02",
-      "summary": "Scientists across disciplines are increasingly interested in leveraging scientific AI agents for accelerating discovery and automating research. However, approaches to AI agents' responsible (i.e., safe and ethical) development and use remain disconnected from scientists' actual practices, narrowly scoped to particular",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.02980v1",
-      "title": "From Vendor-Neutral Request to Paid Backend: Procurement Integrity at the Commitment Boundary of AI Coding Agents",
-      "url": "http://arxiv.org/abs/2612.02980v1",
-      "published": "2026-12-02",
-      "summary": "AI coding agents now choose infrastructure libraries, APIs, and deployment backends while they generate code. An agent can answer a vendor-neutral programming request with a provider-specific recurring-cost commitment before organizational review. Current coding-agent evaluation scores functional correctness, security ",
-      "meta": {}
-    },
-    {
-      "source": "hackernews",
-      "id": "50728995",
-      "title": "AWS Greenlight: Using automated reasoning to verify AI agent safety policies",
-      "url": "https://www.aboutamazon.com/news/aws/aws-greenlight-automated-reasoning-ai-agents",
-      "published": "2026-12-02",
-      "summary": "",
-      "meta": {
-        "points": 7,
-        "comments": 0,
-        "hn_url": "https://news.ycombinator.com/item?id=50728995"
+        "article_url": "https://tanstack.com/blog/introducing-tanstack-oracles"
       }
     }
   ],
-  "source_errors": [
-    {
-      "source": "arxiv",
-      "topic": "LLM tool calling",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "AI agent safety",
-      "error": "TimeoutError: The read operation timed out"
-    }
-  ]
+  "source_errors": []
 }
