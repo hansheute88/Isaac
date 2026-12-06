@@ -1,38 +1,22 @@
 {
-  "generated_at": "2026-12-05T19:51:03.674327+00:00",
-  "count": 3,
+  "generated_at": "2026-12-06T01:27:23.921616+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242646383",
-      "title": "From 4-Bit Additive Plateaus to Sub-4-Bit Cliffs: Quantization, Cross-Lingual Tool Mismatch, and Contract-Scoped Adaptation",
-      "url": "https://doi.org/10.5281/zenodo.24839701",
+      "source": "lobsters",
+      "id": "z7o2fl",
+      "title": "NixOS deployment tool Colmena 0.6.0 released",
+      "url": "https://lobste.rs/s/z7o2fl/nixos_deployment_tool_colmena_0_6_0",
       "published": "2026-12-05",
-      "summary": "Tool-calling large language models (LLMs) deployed on edge GPUs face two simultaneous pressures: low-bit post-training weight quantization and cross-lingual mismatch between user prompts (U) and English developer tool schemas (D). We present Q-MALR, a controlled factorial benchmark and mitigation framework spanning 16-",
+      "summary": "",
       "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242572782",
-      "title": "Replication package for: A Stage-by-Stage Evaluation of Model-Derived Context for LLM Unit Test Generation on Real Faults",
-      "url": "https://doi.org/10.5281/zenodo.24835763",
-      "published": "2026-12-04",
-      "summary": "Replication package of the paper \"A Stage-by-Stage Evaluation of Model-Derived Context for LLM Unit Test Generation on Real Faults\". The study compares prompts that give a language model only the source of the class under test with prompts that add facts derived from a Knowledge Discovery Metamodel (KDM) model of the p",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7242623378",
-      "title": "UIN–PB–SRI–UBFF: Deterministic Epistemic and Homeostatic Control Middleware for Reliable AI Tool Agents",
-      "url": "https://doi.org/10.5281/zenodo.24836921",
-      "published": "2026-12-04",
-      "summary": "Large language model (LLM) tool-calling agents frequently fail in multi-step workflows due to premature synthesis over conflicting evidence, circular provenance chains, ungrounded claims, uncoordinated asynchronous callbacks, out-of-scope tool proposals, and unbounded retry or oscillation loops. This paper formalizes a",
-      "meta": {
-        "cited_by": 0
+        "score": 5,
+        "comments": 2,
+        "tags": [
+          "devops",
+          "nix"
+        ],
+        "article_url": "https://discourse.nixos.org/t/colmena-0-6-0-released/81681"
       }
     }
   ],
