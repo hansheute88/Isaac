@@ -1,4 +1,6 @@
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 import os
 
 os.environ.setdefault("ISAAC_DISABLE_VECTOR_MEMORY", "1")
@@ -7,6 +9,9 @@ os.environ["ISAAC_PRIVILEGE_MODE"] = "user"
 
 import asyncio
 import json
+import shutil
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +41,60 @@ from hermes_compat import (
 )
 from mcp_registry import MCPRegistry
 from security_policy import ConfirmationPolicy
+
+
+def _isolated_confirmation_queue(testcase: unittest.TestCase, name: str = "confirmation_queue.json") -> Path:
+    """Queue-Datei in einem eigenen Verzeichnis pro Test.
+
+    Ein festes ``/tmp``-File teilte sich die Queue zwischen parallelen
+    Arbeitskopien und fremden Nutzern; ``_save()`` scheiterte dann mit
+    ``PermissionError`` und die Suite war umgebungsabhängig rot.
+    """
+    tmp_dir = tempfile.mkdtemp(prefix="isaac_confirm_queue_")
+    testcase.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
+    return Path(tmp_dir) / name
+
+
+class TestRwxCapabilityContract(unittest.TestCase):
+    """Regression: Kernel-Tasks dürfen den Pre-Flight nicht mit Nicht-Capabilities blockieren.
+
+    Validierungsfälle E/F scheiterten an ``required_capabilities=["tools"]``
+    (kanonisch ist ausschließlich ``capability:resource``).
+    """
+
+    def _run_kernel_preflight(self, prompt: str):
+        import executor as executor_mod
+
+        captured: dict[str, object] = {}
+
+        async def fake_submit_and_wait(_self, task, timeout=180.0):
+            captured["task"] = task
+            captured["preflight"] = executor_mod.get_executor()._preflight(task)
+            task.antwort = "stub"
+            task.status = TaskStatus.DONE
+            return task
+
+        async def _run():
+            kernel = IsaacKernel()
+            with patch.object(Executor, "submit_and_wait", new=fake_submit_and_wait):
+                await kernel.process(prompt)
+
+        asyncio.run(_run())
+        return captured["task"], captured["preflight"]
+
+    def test_bug_tool_intent_preflight_is_not_blocked(self):
+        task, preflight = self._run_kernel_preflight("Suche: Wetter Berlin")
+        self.assertIsNone(preflight)
+        self.assertEqual(task.required_capabilities, [])
+        events = [entry.event for entry in task.decision_trace.entries]
+        self.assertIn("capability_declaration_skipped", events)
+
+    def test_bug_code_intent_preflight_is_not_blocked(self):
+        task, preflight = self._run_kernel_preflight("code: sortiere eine Liste")
+        self.assertIsNone(preflight)
+        for required in task.required_capabilities:
+            raw = required if isinstance(required, str) else str(required.get("resource", ""))
+            self.assertIn(":", raw, f"nicht-kanonische Capability: {raw!r}")
 
 
 class TestCriticalBugs(unittest.TestCase):
@@ -1462,7 +1521,7 @@ class TestCriticalBugs(unittest.TestCase):
 
 class TestHermesCompatibilityLayer(unittest.TestCase):
     def setUp(self):
-        self.policy = ConfirmationPolicy(path=Path('/tmp/isaac_test_confirmation_queue.json'))
+        self.policy = ConfirmationPolicy(path=_isolated_confirmation_queue(self))
         self.policy._queue = []
         self.adapter = HermesCompatibilityAdapter(confirmation_policy=self.policy)
 
@@ -1933,7 +1992,7 @@ class TestConstitutionOwnerOverride(unittest.TestCase):
         from privilege import PrivCtx
         from config import Level
 
-        policy = ConfirmationPolicy(path=Path("/tmp/isaac_test_confirm_queue.json"))
+        policy = ConfirmationPolicy(path=_isolated_confirmation_queue(self))
         ctx = PrivCtx(caller="Executor", level=Level.ISAAC, r_trace="test trace long enough")
         with patch("security_policy.is_owner_equivalent_mode", return_value=True):
             verdict = policy.analyze("system_command", ctx, {"risk": "high", "outside_effect": True})
@@ -4120,9 +4179,14 @@ class TestPhase4Connect(unittest.TestCase):
             )
             task.status = TaskStatus.DONE
             task.antwort = "Der Prototyp ist fertig und getestet."
-            task.score = QualityScore(total=4.0)  # below score gate; criteria still wins
+            task.score = QualityScore(total=4.0)  # Keywords cannot bypass the score gate.
             out = record_goal_learning_from_task(task)
             self.assertTrue(out.get("criteria_hit"))
+            self.assertNotEqual(out.get("subgoal_status"), "done")
+            self.assertEqual(store.subgoals[sg.id].status, "active")
+            self.assertEqual(store.goals[goal.id].status, "active")
+            task.score = QualityScore(total=7.5)
+            out = record_goal_learning_from_task(task)
             self.assertEqual(out.get("subgoal_status"), "done")
             self.assertEqual(store.goals[goal.id].status, "done")
 
@@ -4265,6 +4329,48 @@ class TestPhase4Connect(unittest.TestCase):
                 keys.index(f"goal_latest.{gid}"),
                 keys.index(f"goal_progress.{gid}.20260101000000"),
             )
+
+    def test_bm25_breaks_ties_only_inside_goal_class(self):
+        """C3a: bm25 ordnet Relevanz innerhalb der Goal-Klasse; Goal-Klasse bleibt zuerst."""
+        import uuid
+        from memory import get_memory
+
+        mem = get_memory()
+        suffix = uuid.uuid4().hex[:10]
+        term = f"quokka{suffix}"
+        generic_key = f"c3a_generic_{suffix}"
+        rare_key = f"c3a_rare_{suffix}"
+        mem.set_fact(generic_key, term, source="inferred", confidence=0.95)
+        mem.set_fact(
+            rare_key,
+            f"{term} {term} {term}",
+            source="inferred",
+            confidence=0.3,
+        )
+
+        hits = mem.search_facts(term, limit=5)
+        keys = [hit.get("key") for hit in hits]
+        self.assertIn(rare_key, keys)
+        self.assertIn(generic_key, keys)
+        self.assertLess(keys.index(rare_key), keys.index(generic_key))
+
+        # Goal-Klasse bleibt autoritativ: goal_latest vor einem besser
+        # gerankten Nicht-Goal-Fakt.
+        gid = f"c3a_goal_{suffix}"
+        latest_key = f"goal_latest.{gid}"
+        strong_key = f"c3a_strong_{suffix}"
+        mem.set_fact(latest_key, term, source=f"goal:{gid}", confidence=0.4)
+        mem.set_fact(
+            strong_key,
+            f"{term} {term} {term}",
+            source="inferred",
+            confidence=0.9,
+        )
+        goal_hits = mem.search_facts(term, limit=10)
+        goal_keys = [hit.get("key") for hit in goal_hits]
+        self.assertIn(latest_key, goal_keys)
+        self.assertIn(strong_key, goal_keys)
+        self.assertLess(goal_keys.index(latest_key), goal_keys.index(strong_key))
 
     def test_goal_digest_emits_once_per_fingerprint(self):
         """Slice 4: digest emits on change, skips identical fingerprint."""

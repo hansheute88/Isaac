@@ -4,7 +4,10 @@ from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Any, Optional
 
-DATA_DIR = Path(__file__).parent / "data"
+from config import DATA_DIR
+
+# Ein Pfad, eine Autorität: `config.DATA_DIR` folgt `ISAAC_DATA_DIR`, damit ein
+# isolierter Lauf (Tests, Eval) nicht in den echten Bestand schreibt.
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TOOLS_FILE = DATA_DIR / "tools_registry.json"
 

@@ -129,7 +129,12 @@ def _build_tool_url(tool_row: dict, prompt: str) -> str:
     qp = tool_row.get("query_param")
     if qp is None or str(qp).strip() == "":
         return url
-    return _append_query(url, str(qp), q or prompt)
+    value = q or prompt
+    # Provider-specific query shapes, e.g. arXiv needs `all:<terms>`.
+    query_format = str(meta.get("query_format") or "").strip()
+    if query_format:
+        value = query_format.replace("{query}", value)
+    return _append_query(url, str(qp), value)
 
 
 def _url_with_query_auth(url: str, tool: dict) -> str:
@@ -213,6 +218,19 @@ async def invoke_mcp_tool(
             bridge = await discover_mcp_bridge(client)
 
         if bridge.get("source") == "remote":
+            # Erst prüfen, dann verbinden: ungültige Argumente erreichen den Server nie.
+            # Im Thread, damit das Regex-Budget des Guards den Event-Loop nicht anhält.
+            failures = await asyncio.to_thread(check_tool_call, bridge, tool_name, args)
+            if failures:
+                return error_result(
+                    "invalid_tool_arguments: " + "; ".join(failures),
+                    metadata={
+                        "source": MCP_SOURCE,
+                        "tool": tool_name,
+                        "schema": "remote",
+                        "failures": failures,
+                    },
+                )
             client = client or MCPClient(bridge.get("url") or base_url)
             result = await client.invoke_tool(tool_name, args)
             if result.get("ok"):

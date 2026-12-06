@@ -50,8 +50,8 @@ git pull
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -U pip
-pip install -r requirements-free.txt
-# falls requirements-free fehlt: aiohttp websockets python-dotenv sentry-sdk …
+pip install -r requirements-free.txt -r requirements-validation.txt
+# falls beide Dateien fehlen: aiohttp websockets python-dotenv Flask jsonschema sentry-sdk …
 ```
 
 ### 3. Env (niemals in Screenshots posten)

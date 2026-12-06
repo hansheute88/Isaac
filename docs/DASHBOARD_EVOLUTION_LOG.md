@@ -1,0 +1,2416 @@
+# Isaac Dashboard — Evolutions-Log (append-only)
+
+**Zweck:** Fortlaufende, datierte Liste aller Befunde, externen Referenzen und
+Dashboard-Änderungen. Jeder 30-Minuten-Zyklus hängt unten einen neuen Abschnitt an,
+statt ältere Einträge zu überschreiben.
+
+**Taxonomie:** Alle Einträge hier sind Kategorie **D (UI)** nach
+[`docs/SYSTEM_TAXONOMY.md`](SYSTEM_TAXONOMY.md). Sie verbessern Zugänglichkeit und
+Beobachtbarkeit — **nicht** die kognitive Kernel-Fähigkeit (Kategorie A).
+
+**Scope-Hinweis:** `AGENTS.md` führt Dashboard/UI unter „Do NOT start or expand" und
+„Explicit Non-Touch Regions". Dieses Log dokumentiert eine **explizite
+Owner-Anweisung** (Mission „Dashboard in Funktion und Optik verbessern") als
+Ausnahme. Die Ausnahme ist bewusst eng: keine Kernel-, Routing-, Memory- oder
+Privilege-Änderung, kein Backend-Umbau.
+
+**Zwei Regeln für dieses Log:**
+
+1. **Keine erfundenen Zahlen.** Fehlt Telemetrie, zeigt das Dashboard das — nie `0` als Ersatz für „unbekannt".
+2. **Jede Aussage ist prüfbar.** Befunde nennen Datei/Funktion, Änderungen nennen die Validierung.
+
+---
+
+## Zyklus 1 — 2026-11-30
+
+### 1. Befund am Ist-Stand (vorher)
+
+| # | Befund | Ort |
+|---|--------|-----|
+| B1 | Backend liefert bereits `now.headline`, `now.phases` (8 Phasen), `now.strategy`, `now.goals_count`, `now.missions_count`, `now.last_tool` — das Dashboard nutzte davon 4 Kacheln und eine Textzeile | `monitor_now.py:build_now_snapshot`, `dashboard.html:renderLiveOS` |
+| B2 | „3D Memory Graph" zeichnete 20 **Zufallsknoten** ohne jeden Bezug zu Memory-Daten | `dashboard.html:init3DGraph` (`Math.random()`) |
+| B3 | „Swarm Topology" war eine **hardcodierte** Hierarchie („main-662"), keine echten Goals/Missions | `dashboard.html:renderSwarmStage` |
+| B4 | „Code Playground" meldete `Dynamic tool registered!` **ohne** API-Aufruf — eine Falschaussage in der UI | `dashboard.html:runPlaygroundCode` |
+| B5 | „Neural Matrix" zeigte Platzhalter-Gewichte (0.95, 0.88, …), wenn `neural` leer war | `dashboard.html:renderNeuralStage` |
+| B6 | WS-Nachrichten `audit`, `audit_event`, `system`, `ok`, `fehler`, `pong`, `directives` wurden empfangen und **verworfen** | `dashboard.html:handleWSMessage` |
+| B7 | WS-Verbindung immer `location.host + '/ws'` — im lokalen Betrieb liegt der WS auf einem **eigenen Port**, die Verbindung konnte nie aufgehen; `/monitor_config` war ungenutzt | `dashboard.html:connect`, `monitor_server.py:monitor_config` |
+| B8 | Ein Re-Render im 0.5 s-Push-Takt hätte Eingabefelder, Auswahl und Scrollposition zerstört | `monitor_server.py:_metric_pusher` |
+| B9 | Externe Abhängigkeiten im UI: Google Fonts **und** three.js von cdnjs (ca. 600 KB) — Netzwerkzugriff aus einem local-first Dashboard | `dashboard.html:<head>` |
+| B10 | Keine Tastaturbedienung, kein `prefers-reduced-motion`, keine `aria`-Auszeichnung | gesamtes UI |
+
+### 2. Umgesetzt
+
+| # | Änderung | Funktion |
+|---|----------|----------|
+| U1 | **Pipeline-Spine** im Cockpit: 8 Phasen (`Eingabe → Klassifikation → Retrieval → Strategie → Task → Ausführung → Bewertung → Gedächtnis`) mit echtem `done`/`active`/`idle` aus `now.phases` | Isaacs Signatur-Element — kein vergleichbares Projekt zeigt seine Kognitions-Pipeline |
+| U2 | **KPI-Leiste** aus echten Werten (Phase, Intent, Interaktion, Tasks, Ziele, Missionen, Tools aktiv/gesamt, Provider) | Überblick ohne Klick |
+| U3 | **Event-Stream** an echte `audit`/`audit_event`/`task_update`/`system`-Nachrichten (max. 250 Zeilen, Auto-Scroll nur wenn unten) | Beobachtbarkeit |
+| U4 | **Trace-Waterfall** + Scrubber: Phasen als Balken, `ms` nur wenn im Trace vorhanden, sonst `—` | Trace-Replay ohne erfundene Dauer |
+| U5 | **Topologie** ersetzt den Zufallsgraphen: konzentrische Ringe aus echten Tasks/Missionen/Zielen, klickbare Knoten mit Detailpanel; three.js-CDN entfernt | Ehrlichkeit + 600 KB weniger |
+| U6 | **Ziele & Missionen** als eigene Ansicht inkl. `next_motivation` (Ziel, Subgoal, Score) | Bisher unsichtbare Goal-Autonomie |
+| U7 | **Tool-Payload** statt Fake-Ausführung: erzeugt JSON für `POST /api/tools/add`, sendet nichts, führt nichts aus | Integrität |
+| U8 | **Command Palette** (`Strg/Cmd + K`), Pfeiltasten/Enter/Esc, 10 Ansichten + 9 Aktionen | Tastatur-first |
+| U9 | **Frische-Indikator**: `LIVE 0.4s` / `TRÄGE` / `STILL` / `KEINE DATEN` | unterscheidet „kein Problem" von „keine Daten" |
+| U10 | **WS-Auflösung über `/monitor_config`** (same-origin im unified mode, sonst `ws_host:ws_port`) mit Fallback | lokaler Betrieb funktioniert wieder |
+| U11 | **Signatur-basiertes Rendering**: Cockpit rendert nur bei echter Zustandsänderung, Header/Frische immer | 0.5 s-Push zerstört keine Eingaben mehr |
+| U12 | **A11y**: `:focus-visible`, `aria-current`/`aria-live`/`role="log"`, Tastatur-Expand von Task-Karten, `prefers-reduced-motion` | Bedienbarkeit |
+| U13 | **Optik**: Hairline-Messraster, Instrumentennaht an Panels, nummerierte Navigation, technische Mikro-Labels, Interface grau / Farbe nur für Daten | Eigenständigkeit statt generischem Neon-Dashboard |
+
+### 3. Validierung (Zyklus 1)
+
+```
+py_compile (8 Kernmodule)                       OK
+sanity_check.py                                 OK (nach `pip install flask` — monitor_api braucht Flask, steht nicht in requirements.txt)
+unittest tests_phase_a_stabilization ...        267 Tests OK
+HTML-Parser: Tag-Balance                        keine offenen Tags, keine Fehler
+node --check (inline JS)                        OK
+State-Key-Kontrakt gegen _build_state()         11 genutzte Keys, 0 unbekannt
+Render-Harness (Node, leerer + voller State)    10 Renderer × 2 States, 0 Exception, 0 `undefined`/`NaN`
+Server 0.0.0.0:3004                            HTTP 200, /monitor_config same-origin, /healthz ok
+WebSocket-Payload                              8 Phasen, headline, strategy, goals/missions, 12 provider_configs
+```
+
+**Nicht geprüft:** visuelle Darstellung im Browser (kein Screenshot, kein Klick-Durchlauf).
+Das Render-Harness prüft Markup-Erzeugung, nicht Layout oder Kontrast.
+
+### 4. Externe Open-Source-Projekte (Recherche)
+
+| Projekt | Nähe zu Isaac | Übernehmbares Muster | Nicht übernehmen |
+|---------|---------------|----------------------|------------------|
+| [PersonalClaw](https://github.com/PersonalClaw/PersonalClaw) | Sehr hoch: „agentic OS for one person", local-first, Goal-Loops, mehrschichtiges Gedächtnis, ein Dashboard | „Agent-Orb", der den aktuellen Zustand zeigt; „Needs you"-Liste; Tool-Schritt sagt, ob er liest/ändert/ausführt; Turn überlebt Gateway-Restart | Gesamtruntime (zweiter Kernel) |
+| [Octopoda-OS](https://github.com/RyjoxTechnologies/Octopoda-OS) | Hoch: Memory + Observability, Loop-Erkennung, hash-chained Audit, Live-Dashboard | Loop-Detection als sichtbarer Alarm; Audit-Kette als UI-Beweis | pip-Paket als Abhängigkeit |
+| [Incept5/mission-control](https://github.com/Incept5/mission-control) | Hoch (Form): lokales Dashboard für Agenten-Instanzen | Agent = Definition, Instanz = Lauf; Karte zeigt „was macht er JETZT" + Laufzeit + Kosten | Node/Express-Stack |
+| [cortex-memory](https://github.com/jacobycoffin/cortex-memory) | Hoch: 2D-Physik-Karte + orbitierbare 3D-Konstellation, Timeline, Cognition-Lab, „plain-language health guidance" | „Cognition Lab" für Recall-Modi/Latenz/Abstention; Health-Hinweise in Klartext | Eigener Speicher als Quelle der Wahrheit |
+| [localmem](https://github.com/jordanaftermidnight/localmem) | Mittel: 10-Panel-Dashboard (Health, Entries, Metrics, Alerts, Graph, Triples, Logs, Admin), localhost-only | Panel-Zuschnitt + „Alerts"-Tab; Bearer-Auth für Remote | Vite/React/dockview-Neubau |
+| [OpenMemory](https://github.com/OpenTech-Lab/openmemory) | Mittel: Memory + Projekte + Entscheidungs-Historie + Kostenprognose, local-first | Entscheidungs-Checkpoints als eigene Ansicht | Feature-Breite |
+| [prometheus-memory](https://github.com/hofstatter/prometheus-memory) | Mittel: Wissensgraph (d3-force, Glow, Hover-Aktivierung), Mermaid-Canvas des Agenten-Zustands | Agent-State-Diagramm automatisch aus Telemetrie | Eigener Speicher-Stack |
+| [Friday](https://pypi.org/project/friday-ai-agent-harness/) | Hoch (Form): lokales Dashboard :7777 für Chat, Memory, Traces, Kosten; „Overview: clickable architecture map", „Graph: live triage topology … the door each turn took" | „the door each turn took" — pro Turn sichtbar, welchen Pfad er nahm | Eigenes Harness |
+| [Token Meter](https://github.com/splunk/token-meter) | Hoch (Prinzip): local-first Kosten-/Nutzungs-Dashboard | **„Honest numbers": Schätzungen sind markiert, fehlende Evidenz bleibt „unavailable", nie `0`** | Coding-Agent-Fokus |
+| [Agent-Otel-Kit](https://emergent.sh/news/agent-otel-kit-launches-otel-dashboards-ai) (16.11.2026) | Mittel: OTel + Grafana-Templates für Coding-Agenten | Token/Latenz/Fehlerrate in einer Ansicht | OTel-Doppeltyp (siehe Anti-Liste) |
+| [Observal](http://dev.to/spanobserver/observal-ai-coding-agent-observability-sessions-and-traces-56j5) (15.11.2026) | Mittel: Sessions & Traces als „ground" | „Der Agent lief eine Stunde und lieferte nichts" als eigener Zustand | Session-Store als zweite Wahrheit |
+| [TMA1](https://tma1.ai/) | Mittel: local-first Observability, die der Agent zurückliest | **Anomalie-Tab** (Retry-Loop = Kostenbremse), p50/p95 je Tool | Cloud-Bindung |
+| [use-agent-os](https://github.com/use-agent-os/agent-os) | Niedrig (Domäne), hoch (Bauart): local-first, Keys lokal, Guardrails | Guardrail-Anzeige pro Aktion | Trading-Domäne |
+
+**Bewertung:** Keines der Projekte zeigt eine **Kognitions-Pipeline** als
+Hauptvisualisierung. Genau dort liegt Isaacs Alleinstellung — und die war bisher
+unsichtbar. Alle anderen sind Session-/Trace-/Memory-Dashboards.
+
+### 5. Übernommene UI-Muster (mit Quelle)
+
+| Muster | Quelle | Umsetzung |
+|--------|--------|-----------|
+| Drei Schichten: Headline → Investigation → Detail | [autolearningagents](https://www.autolearningagents.com/ai-agent-observability/dashboards.php) | KPI-Leiste → Pipeline/Flags → Task-Trace |
+| „Telemetry Freshness", um „kein Problem" von „keine Daten" zu trennen | [Microsoft Tech Community](https://techcommunity.microsoft.com/blog/appsonazureblog/dashboards-are-for-ai-agents-too-not-just-humans/4556383) | `#fresh`-Pill |
+| Trace als Waterfall-Baum, messbar nach Dauer oder Kosten | [Microsoft Foundry Trace Replay](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-agent-replay) | `traceRows()` |
+| Karte sagt, was der Agent **jetzt** tut + Dauer | [agent-swarm.dev](https://www.agent-swarm.dev/blog/agent-dashboard-design) | Cockpit-Hero + „Laufender Task" |
+| Graue Oberfläche, Farbe nur für Daten | [Artelier Design System](https://artelier.agency/design-system) | Tokens: Interface neutral, Akzente semantisch |
+| Instrumentenbrett statt Cyberpunk: Haarlinien, technische Labels, reduzierte Bewegung | [cassette-ui](https://github.com/flxn/cassette-ui/blob/main/docs/design-system.md) | Messraster, `.eyebrow`, `prefers-reduced-motion` |
+| 12-Spalten-Raster, dichte Panels, klare Gruppierung | [mission-control DESIGN.md](https://github.com/nexu-io/open-design/blob/main/design-systems/mission-control/DESIGN.md) | KPI-/Card-Grids |
+| Zahlen brauchen eigene Typografie (Mono, tabellarisch) | [pixel-show](https://pixel-show.com/blog/designing-data-dense-dashboards) | JetBrains Mono für alle Werte |
+
+### 6. Offene Punkte (priorisiert, nicht umgesetzt)
+
+| Prio | Punkt | Warum |
+|------|-------|-------|
+| P1 | **Fonts selbst hosten** (`dashboard.html` lädt Google Fonts) | Ein local-first-Dashboard sollte beim Öffnen keine externe Anfrage auslösen. three.js ist bereits raus. |
+| P1 | **Render-Harness als echten Test committen** (`tests_dashboard_render.py`, Node-Aufruf) | Das UI hat aktuell keine Testabdeckung; das Harness existiert nur temporär. |
+| P1 | **Kosten/Latenz-Spalte** aus `audit`/`logic`-Stats | Token-Meter-Prinzip; `logic.stats()` liefert Daten, das UI zeigt sie nicht. |
+| P2 | **Anomalie-Hinweis** (Task hängt, Retry-Schleife) | Aus `watchdog`-Status ableitbar; TMA1-Muster. |
+| P2 | **„Needs you"-Liste** (offene Fragen + Direktiven + blockierte Aktionen) | PersonalClaw-Muster; `open_questions` ist bereits im State. |
+| P2 | **Session-Replay-Diff** (zwei Traces nebeneinander) | agent-swarm-Empfehlung; braucht mehr Trace-Daten. |
+| P3 | **Light-/High-Contrast-Theme** | Kontrast bei Sonnenlicht; Farbsystem ist darauf vorbereitet. |
+| P3 | **AGENTS.md-Ausnahme dokumentieren**, falls Dashboard-Arbeit weiterläuft | Sonst widerspricht das Log der kanonischen Instruktion. |
+
+### 7. Nicht angefasst
+
+`isaac_core.py`, `executor.py`, `low_complexity.py`, `memory.py`, `relay.py`,
+`constitution.py`, `privilege.py`, `tool_policy.py`, `monitor_server.py`, `monitor_now.py`
+sowie alle Kernel-/Routing-/Persistenzpfade. **Null Backend-Änderungen.**
+
+> Diese Aussage gilt für Zyklus 1. Zyklus 2 ergänzt **eine** additive Backend-Route
+> (siehe Zyklus 2, Abschnitt 4) — keine Logikänderung.
+
+---
+
+## Zyklus 2 — 2026-11-30
+
+**Ausgangslage:** Zyklus 1 hat das Cockpit auf echte Telemetrie umgestellt. Dieser
+Zyklus arbeitet die Prioritätenliste aus Zyklus 1 Abschnitt 6 ab.
+
+### 1. Abgearbeitete Punkte
+
+| Prio | Punkt aus Zyklus 1 | Status | Umsetzung |
+|------|--------------------|--------|-----------|
+| P1 | Fonts selbst hosten | **umgesetzt** | 7 WOFF2 (latin) + OFL-Lizenzen unter `assets/fonts/`, `@font-face` lokal, Google-Fonts-`<link>` entfernt |
+| P1 | Render-Harness als echter Test | **umgesetzt** | `tests_dashboard_render.py`: 6 Tests (Tag-Balance, keine externen Fonts/CDNs, keine Mock-Marker, State-Key-Kontrakt, `node --check`, Render aller 11 Ansichten gegen 2 State-Shapes). Node-Tests skippen sich ohne `node` |
+| P1 | Kosten/Latenz-Spalte | **teilweise — Kosten verworfen** | Latenz je Phase aus echten `latency_ms`, Token-Summe aus `input_tokens`/`output_tokens`, Qualitätszähler aus `logic.stats()`, Audit-Volumen aus `audit.by_type`. Kosten: siehe Abschnitt 2 |
+| P2 | Anomalie-Hinweis | **umgesetzt** | `watchdog.hung_tasks` / `watchdog.restarts` + auffällige `blacklist`-Einträge; Banner im Cockpit und Karte in „Signale“ |
+| P2 | „Needs you"-Liste | **umgesetzt** | Pause, `now.constitution.blocked`, `open_questions`, `directives`, hängende Tasks — im Cockpit (Top 3) und vollständig in „Signale“ |
+| P2 | Session-Replay-Diff | **offen** | siehe Abschnitt 2 |
+| P3 | Light-/High-Contrast-Theme | **offen** | — |
+| P3 | AGENTS.md-Ausnahme dokumentieren | **umgesetzt (Log-Ebene)** | Scope-Hinweis oben in dieser Datei. `AGENTS.md` selbst bleibt unverändert — das ist eine Owner-Entscheidung, kein Agenten-Edit |
+
+**Neue Ansicht:** `Signale` (Nav 10) bündelt Anomalien, „Wartet auf dich“, Latenz pro
+Phase, Qualitäts-Pipeline und Audit-Volumen. Cockpit zeigt zusätzlich KPI „Qualität“
+und eine „Wartet auf dich“-Karte.
+
+### 2. Bewusst verworfen (mit Begründung)
+
+| Punkt | Warum nicht umgesetzt |
+|-------|------------------------|
+| **Kosten in €/$** | `_build_state()` liefert **keine Preisdaten**. Token-Zahlen sind vorhanden, Preise nicht. Eine Preistabelle im UI wäre erfunden und bei Provider-/Modellwechsel sofort falsch. Genau das ist das Muster, das eine KPMG-Auswertung vom 29.11.2026 beschreibt: 66 % der Unternehmen haben Kosten-Dashboards, aber nur 26 % volle Kostentransparenz. Ein Dashboard ohne echte Kostenquelle erzeugt Scheingenauigkeit. Stattdessen: Latenz (gemessen), Tokens (gezählt), plus sichtbarer Hinweis „Kosten: keine Preisdaten im State — bewusst nicht geschätzt“. |
+| **Bestätigungswarteschlange in „Needs you“** | Es gibt in `_build_state()` keine Queue. `gate.status_dict()` liefert nur `paused`/`directives`/`owner`; `owner_action.py` enthält keine Warteschlange. „Needs you“ nutzt deshalb die tatsächlich vorhandenen Signale. Eine additive State-Erweiterung wäre möglich, aber für den Punkt nicht zwingend. |
+| **Session-Replay-Diff** | Setzt zwei Tasks mit vergleichbaren Traces voraus. Im geprüften Lauf gab es 0 Tasks — die Abnahme wäre nicht belegbar gewesen. Verschoben auf Zyklus 3, wenn echte Task-Daten vorliegen. |
+
+### 3. Neue Befunde
+
+| # | Befund | Ort |
+|---|--------|-----|
+| B11 | Traces schreiben die Dauer als `latency_ms` (teils `model_call_ms`), der Waterfall las nur `data.ms` → **jede Dauer erschien als „—“**, obwohl Messwerte existierten | `dashboard.html:traceRows` vs. `decision_trace.py:281-311` |
+| B12 | Ohne statische Route hätte Self-Hosting der Fonts zu 404 geführt; `DashboardHTTPServer` lieferte nur `/` und APIs | `monitor_server.py` |
+| B13 | aiohttp liefert `.woff2` als `application/octet-stream` (Python-`mimetypes` kennt den Typ nicht) | `monitor_server.py` |
+| B14 | Bei 1024 px war die Spine abgeschnitten („BEWERTU…“ + Scrollbalken), „KLASSIFIKATION“ brach mitten im Wort um, der schmale Rail zeigte Fragmente („C“, „WS“, „SYSTEM“), „⌘K Befehl“ brach um | `dashboard.html` (CSS) |
+| B15 | `watchdog.stats()["running"]` ist ein **Bool**, kein Zähler — UI darf daraus keine Zahl ableiten | `watchdog.py:642` |
+| B16 | Kein Favicon → 404 in jeder Browser-Konsole | `dashboard.html` |
+
+### 4. Additive Backend-Änderung (begründet)
+
+`monitor_server.py`, **+7 Zeilen**, ausschließlich in `DashboardHTTPServer.start()`:
+
+```python
+mimetypes.add_type("font/woff2", ".woff2")
+app.router.add_static("/assets", assets_dir, show_index=False, follow_symlinks=False)
+```
+
+**Grund:** P1 („Fonts selbst hosten“) ist ohne Auslieferung nicht erfüllbar. Die
+Alternative wäre ~245 KB Base64 im HTML gewesen. Die Route ist auf das
+Projektverzeichnis `assets/` beschränkt, ohne Symlink-Verfolgung, und ersetzt keine
+bestehende Route. **Keine** Änderung an Routing, Kernel, Privilege, Persistenz oder
+`_build_state()`. `sanity_check.py` und die Suite sind danach grün (Abschnitt 5).
+
+### 5. Validierung
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| `py_compile` (inkl. geändertem `monitor_server.py`) | OK |
+| `sanity_check.py` | OK |
+| `unittest` Kernmodule (3) | OK |
+| `unittest tests_dashboard_render` (neu) | 6 Tests OK |
+| Volle Suite (4 Module) | **273 Tests OK** |
+| HTML-Tag-Balance | keine offenen Tags, keine Fehler |
+| `node --check` (inline JS) | OK |
+| State-Key-Kontrakt | 11 genutzte Keys, 0 unbekannt |
+| Render-Harness (11 Ansichten × 2 States) | 0 Exception, 0 `undefined`/`NaN`/`[object Object]`, Latenz aus `latency_ms` belegt (830 ms) |
+| Server | HTTP 200 auf `/`, `/monitor_config`, `/healthz`, Preview-Host-Header |
+| Assets | `space-grotesk-400.woff2` 200 (22 288 B), `jetbrains-mono-400.woff2` 200 (31 432 B), OFL 200 |
+| WebSocket | `init`-Payload mit **8 echten Phasen** (`input…memory`), `watchdog`, `logic`, `audit.by_type` |
+
+### 6. Darstellungs-Check (erstmals echt, im Browser)
+
+Cloud-Browser, 1024 × 768, gegen den laufenden Server:
+
+- `document.fonts.status = loaded`; Space Grotesk und JetBrains Mono von `/assets` geladen (6 Faces aktiv, 700er ungenutzt → lazy)
+- `WS ONLINE`, Frische-Pill `LIVE 0.1s`, 8 Spine-Steps, 9 KPIs, 11 Nav-Einträge
+- `spine.scrollWidth == spine.clientWidth` (573/573) → keine abgeschnittene Phase
+- `header.scrollWidth == header.clientWidth` (1024/1024), `documentElement` ohne Überlauf
+- Nach dem Favicon-Fix: **0 fehlgeschlagene Ressourcen** im Ladevorgang
+- Screenshots: `artifacts/zyklus2-cockpit.png`, `artifacts/zyklus2-signale.png`
+
+**Grenzen dieses Checks:** nur eine Auflösung (1024 × 768); kein mobiler Breakpoint
+(< 700 px), kein Kontrast-/WCAG-Audit, kein Klick-Durchlauf aller 11 Ansichten im
+Browser (die anderen 9 deckt das Node-Harness ab). Der Zustand war `idle` — ein
+Cockpit mit laufendem Task und gefülltem Waterfall ist **nicht** visuell belegt.
+
+### 7. Fortgeschriebene Recherche
+
+**Neue Open-Source-Nachbarn** (Ergänzung, kein Ersatz für Zyklus 1 Abschnitt 4):
+
+| Projekt | Stand | Übernehmbares Muster |
+|---------|-------|----------------------|
+| [MT3K-AGENT-OS](https://github.com/MondoBoricua/MT3K-AGENT-OS) | angelegt 11.11.2026, MIT | „Mission-Control-Wall“ je Agent-CLI + Wissensgraph mit „map confidence“ und Token-Ersparnis |
+| [MemexOS](https://github.com/liushengyu/memexos) | 02.11.2026, MIT | Quelle einmal lesen, in geprüfte Wiki-Seiten kompilieren (`ingest/query/lint`) — Muster für Isaacs `procedure_memory` |
+| [dreamd](https://dreamd.dev/) | v1.3.2, 18.11.2026, Apache-2.0 | „Every recall can be traced to the memory that drove it“ — **Herkunftsnachweis pro Erinnerung**; direkt übertragbar auf Isaacs Retrieval-Trace |
+| [kumard3/agent-memory](https://github.com/kumard3/agent-memory) | 24.11.2026 | „Master context“ + Session-Handoffs (in progress / next steps / blockers) |
+| [Token Telemetry](https://tokentelemetry.com/) | MIT, lokal | Sessions über Agenten hinweg, Kosten **aus vorhandenen Logs** statt Schätzung — bestätigt die Entscheidung, Kosten nur mit echter Quelle zu zeigen |
+| [CoWork-OS](https://github.com/cowork-os/cowork-os) | MIT | „Every action is visible and approvable before it runs“ — Freigabe vor Ausführung als UI-Primitive |
+| [AgentTeams](https://github.com/agentscope-ai/AgentTeams) | v1.2.8, 20.11.2026 | Dashboard v1.4.3: klarer Tool-Call-Fortschritt, Task-Boards |
+| [traceroot](https://github.com/traceroot-ai/traceroot) | Update 30.11.2026, 1.5k★ | „Find where your agents fail, dispatch your coding agent to fix it“ — Fehler → Fix als Schleife |
+| [logfire](https://github.com/pydantic/logfire) | Update 27.11.2026, 4.6k★ | Offene Telemetrie auf OTel-Basis |
+
+**Neue Online-Einträge** (mit Datum):
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-30 | OpenAI schaltet Agent Builder, Evals und `/v1/prompts` ab ([dev.to](https://dev.to/suraj_khaitan_f893c243958/openai-is-shutting-down-agent-builder-your-agents-should-outlive-their-platform-228p)) | Bestätigt local-first/portable Telemetrie: Plattform-Dashboards verschwinden, eigene Daten bleiben |
+| 2026-11-29 | „Agent Briefing“: KPMG — 66 % haben Kosten-Dashboards, nur 26 % volle Kostensicht ([undisconnected.blog](https://www.undisconnected.blog/p/agent-briefing-29-november-2026)) | **Grundlage der Kosten-Entscheidung** in Abschnitt 2 |
+| 2026-11-29 | WebBrain: Open-Source-Browser-Agent für lokale LLMs ([emergent.sh](https://emergent.sh/news/webbrain-open-source-browser-agent-launches)) | Browser-Pfad ohne Cloud — passt zu `browser.py` |
+| 2026-11-29 | Evolving Profile: local-first Memory-OS ([emergent.sh](https://emergent.sh/news/evolving-profile-local-first-ai-memory-os)) | Persistenz über Sessions, ohne Server |
+| 2026-11-28 | Marktbericht „AI Agent Observability“ ([newmarketpitch](https://newmarketpitch.com/pages/ai-agent-observability)) | Kategorien-Benchmark |
+| 2026-11-27 | GitHub-Topic `agent-observability`: traceroot 1.5k★, logfire 4.6k★, Laminar ([GitHub](http://github.itlym.cn/topics/agent-observability?o=desc&s=forks)) | Wettbewerbsbild |
+| 2026-11-26 | Coralogix: MCP-Server-Katalog mit **P50/P95/P99-Latenz** je Server ([Coralogix Docs](https://coralogix.com/docs/user-guides/release-notes/ai-observability/)) | Vorlage für Perzentile je Tool/Phase (Zyklus 3) |
+| 2026-11-26 | New Relic/Domino’s: „Top-Level-Dashboard behauptet, alles sei okay“ ([New Relic](https://newrelic.com/blog/observability/dominos-ai-incident-response)) | Genau das verhindert der Frische-Indikator + Anomalie-Banner |
+| 2026-11-20 | AgentTeams v1.2.8 / Dashboard v1.4.3 ([GitHub](https://github.com/agentscope-ai/AgentTeams)) | Tool-Call-Fortschritt als UI-Element |
+| 2026-11-18 | dreamd v1.3.2 ([dreamd.dev](https://dreamd.dev/)) | Recall-Herkunft |
+| 2026-11-16 | Agent-Otel-Kit: OTel-Dashboards für Coding-Agenten ([emergent.sh](https://emergent.sh/news/agent-otel-kit-launches-otel-dashboards-ai)) | Token/Latenz/Fehler in einer Ansicht |
+| 2026-11-14 | Google Cloud: Agent-Observability über BigQuery/Looker ([Google Cloud Blog](https://cloud.google.com/blog/products/data-analytics/enterprise-ai-agent-observability-with-bigquery-and-looker)) | Telemetrie in eigenen Tabellen |
+
+**Muster, das sich bestätigt:** Kein Projekt zeigt eine Kognitions-Pipeline als
+Hauptvisualisierung. Der Strich, den Isaac ziehen kann, bleibt die **sichtbare
+Kausalität** (Phase → Trace → Herkunft), nicht ein weiteres Trace-Backend.
+
+### 8. Offene Prioritäten Zyklus 3
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | **Dashboard im echten Task-Lauf prüfen** | Bisher nur `idle` verifiziert; Waterfall, Anomalie-Banner und Latenz brauchen einen laufenden Task |
+| P1 | **Perzentile (P50/P95) je Phase/Tool** | Coralogix-Muster; aus `latency_ms` berechenbar, sobald genug Traces da sind |
+| P2 | **Session-Replay-Diff** | wartet auf zwei vergleichbare Tasks |
+| P2 | **Recall-Herkunft anzeigen** (dreamd-Muster) | welche Memory-/Procedure-Einträge den Antwortpfad getragen haben |
+| P2 | **Bestätigungswarteschlange in „Needs you“** | erst wenn `owner_action`/`_build_state()` sie liefert |
+| P3 | Light-/High-Contrast-Theme | Farbsystem ist darauf vorbereitet |
+| P3 | Mobiler Breakpoint < 700 px + Kontrast-Audit | visuell ungeprüft |
+| P3 | `AGENTS.md`-Ausnahme formalisieren | Owner-Entscheidung |
+
+### 9. Nicht angefasst
+
+`isaac_core.py`, `executor.py`, `low_complexity.py`, `memory.py`, `relay.py`,
+`constitution.py`, `privilege.py`, `tool_policy.py`, `monitor_now.py`, `_build_state()`.
+Einzige Backend-Änderung: die statische `/assets`-Route (Abschnitt 4).
+
+---
+
+## Zyklus 3 — 2026-11-30 (dritter 30-Minuten-Takt)
+
+### 1. Auftrag und Ausgangslage
+
+Zyklus 2 hinterließ zwei P1-Punkte: (a) das Dashboard war nur im Zustand `idle`
+visuell belegt, (b) Perzentile je Phase fehlten. Genau dort setzt dieser Zyklus
+an — die Liste wurde nicht neu erfunden, sondern abgearbeitet.
+
+### 2. Umgesetzte Punkte
+
+| Prio | Punkt | Umsetzung | Echte Datenquelle |
+|------|-------|-----------|-------------------|
+| P1 | Dashboard im echten Task-Lauf prüfen | `isaac_core.py` statt `monitor_server.py` gestartet, 4 echte Tasks über den echten Kernel-Pfad erzeugt (3× `failed`, 1× `done` mit 25 Trace-Einträgen). Dabei drei echte Bugs gefunden und behoben (B17–B19) | `task_update`/`tasks` des Executors |
+| P1 | Perzentile P50/P95 je Phase | Nearest-Rank-Perzentil über alle `latency_ms` je Phase; Anzeige `p50 / p95 · n=`; bei `n<5` sichtbarer Hinweis „Perzentile sind Hinweise, keine Statistik"; Phasen ohne Messung werden zusammengefasst statt als `n/a`-Rauschen gelistet | `decision_trace[].data.latency_ms` |
+| P2 | Session-Replay-Diff | „Trace-Vergleich" in *Tasks & Trace*: zwei Tasks per Auswahl, Zeile je Phase mit A-, B-Wert, Δ (B−A) und Token-Summen; nur Zeilen mit Messung oder Struktur-Unterschied, Rest als Zähler ausgewiesen | `decision_trace` zweier Tasks |
+| P2 | Recall-Herkunft | Karte in *Signale* (Summe über alle Traces) und Chips im Task-Detail: Fakten, Prozeduren, offene Fragen, Code-Dateien — mit explizitem Hinweis „Typ-Ebene, keine Eintrags-IDs" | `decision_trace[].data` der `retrieval`-Phase |
+| P2 | Provider-Latenz | Karte mit `avg_latenz`, Fehlern, Timeouts, Blacklist-/Quarantäne-Status je Provider | `blacklist[]` (`ProviderStats.to_dict`) |
+| P3 | Mobiler Breakpoint < 700 px | Nav wird zur horizontalen Leiste (Tap-Target ≥ 44 px), Spine als 4×2-Raster ohne Linienverbinder, KPI-Grid 2-spaltig, Diff-Grid kompakt; `width:100%`-Vererbung der Nav-Items korrigiert (sonst unsichtbare Leiste) | — |
+
+### 3. Verworfene Punkte (mit Begründung)
+
+| Punkt | Begründung |
+|-------|-----------|
+| **Bestätigungswarteschlange in „Needs you"** | Erneut geprüft: `gate.status_dict()` liefert `paused`, `directives`, `owner_action`-Flags — es gibt keine Queue mit Einträgen. Eine Liste ohne Datenquelle wäre ein Platzhalter. Bleibt verworfen, bis der Gate eine Queue führt. |
+| **Light-/High-Contrast-Theme** | Auf Zyklus 4 verschoben, nicht stillgelegt: ein viertes Theme ohne gemessene Kontrastwerte wäre eine Optik-Behauptung. Zyklus 4 rechnet WCAG-Kontraste im Render-Harness und entscheidet dann. |
+| **Perzentile je Tool** | Der Trace zeichnet Tool-Latenz nicht als `latency_ms` je Tool auf (nur `tool_calls` mit `ms` im Tool-Log). Phase-Ebene ist die belastbare Grenze; Tool-Perzentile bräuchten eine additive Trace-Erweiterung — als offener Punkt notiert, nicht heimlich weggelassen. |
+
+### 4. Additive Backend-Änderungen
+
+**Keine.** Dieser Zyklus ändert ausschließlich `dashboard.html` und
+`tests_dashboard_render.py`. `isaac_core.py`, `executor.py`, `decision_trace.py`,
+`memory.py`, `relay.py`, `_build_state()` bleiben unangetastet. Die Tasks im
+Lauf sind echte Laufzeitdaten aus dem normalen Kernel-Pfad, keine injizierten
+Fixtures.
+
+### 5. Befunde
+
+| ID | Befund | Wirkung |
+|----|--------|---------|
+| B17 | Die `tasks`-WebSocket-Nachricht rendert nur bei `nav in ('tasks','structure')` neu. Cockpit und *Signale* blieben dauerhaft leer, obwohl der Payload 4 Tasks (51 KB) enthielt — **das war die eigentliche Ursache der „nur idle"-Lücke aus Zyklus 2** | `renderIfTasksChanged()` mit `taskSignature()`; Cockpit/Tasks/Structure/Signale rendern bei Task-Änderung; Regressionstest im Harness |
+| B18 | `blacklistRows()` filterte auf Keys `fail|error|block|denied` — die echte `ProviderStats`-Form heißt `fehler`, `timeouts`, `blacklisted`, `guardrail_quarantined`. Der Filter konnte **nie** feuern | Auf echte Keys umgestellt, generischer Fallback entfernt |
+| B19 | Fehlgeschlagene Tasks tauchten in keiner Anomalie auf, obwohl `executor.by_status.failed` sie zählt | Anomaliequelle „Task" mit Anzahl, ID und Fehlertext (real: 3 fehlgeschlagene Tasks sichtbar) |
+| B20 | `avg_latenz` ist in **Sekunden** und `0.0` ohne Messung — eine Anzeige als „ms" hätte um Faktor 1000 gelogen | Anzeige mit `s` und zwei Dezimalstellen; Provider ohne Messung werden ausgeblendet |
+| B21 | Task-Detail zeigte den Antwortpfad ohne Herkunft der Erinnerung | Recall-Chips im Detail, Summenkarte in *Signale* |
+
+### 6. Validierung (alles nach den letzten Edits ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| `node --check` auf dem Inline-Skript | OK |
+| `.venv/bin/python -m unittest tests_phase_a_stabilization tests_state_io tests_provider_configuration tests_dashboard_render` | **273 Tests OK** (inkl. 6 Dashboard-Contract-Tests) |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTML-Tag-Balance (`tests_dashboard_render`) | OK |
+| State-Key-Kontrakt gegen `_build_state()` | OK |
+| Node-Render-Harness (leer + voll, 11 Ansichten) | OK, keine `undefined`/`NaN`/`[object Object]` |
+| Neue Contract-Asserts | Blacklist in echter `ProviderStats`-Form, Provider-Latenz `1.42s`, Recall-Zähler, Trace-Vergleich, Tasks-Nachricht rendert Signale neu |
+| `GET /` | 200 |
+| `GET /monitor_config` | 200 |
+| WS `init` | 8 Phasen `input … memory` |
+| WS `tasks` | 4 Tasks, 51 508 B |
+| Browser (Cloud, 1440×900) | 0 Konsolenfehler, 0 fehlgeschlagene Requests, `overflowX = 0` |
+| Browser (390×844) | `overflowX = 0`, Nav-Leiste 44-px-Targets, Spine 4 Spalten, KPI 2 Spalten |
+
+### 7. Browser-Beleg für den nicht-leeren Zustand
+
+Erzeugt über den echten Kernel, nicht über Fixtures:
+
+```
+2d729789 failed chat  trace=7   "Was ist 2+2?"        → [RELAY] Alle Provider fehlgeschlagen.
+6a4ef72e failed chat  trace=7   "Und?"
+7a0b72a6 failed chat  trace=7   "Erkläre mir das Wetter als sprachliches Motiv …"
+3662b7f2 done   search trace=25 "Suche: Wetter Berlin"
+```
+
+Gemessen im Browser nach dem Fix von B17:
+
+* Cockpit: Banner „2 Signal(e) · 1 Task(s) seit über 300s ohne Fortschritt ·
+  3 Task(s) fehlgeschlagen · zuletzt 6a4ef72e — [RELAY] Alle Provider fehlgeschlagen.",
+  9 KPIs, 8 Spine-Schritte, `TASKS 4`.
+* *Signale*: Latenz `execution 2ms / 3ms · n=3`, „10 weitere Phase(n) im Trace
+  ohne Zeitmessung", Hinweis auf kleine Stichprobe, Herkunft `11 Fakten /
+  6 Prozeduren / 0 Fragen / 0 Code-Dateien`.
+* *Tasks & Trace*: Vergleich `7a0b72a6 ↔ 6a4ef72e`, `execution 3ms / 1ms / −2ms`,
+  `1360 / 1429 T`.
+* Screenshots: `artifacts/zyklus3-cockpit.png`, `artifacts/zyklus3-signale.png`,
+  `artifacts/zyklus3-trace-diff.png`, `artifacts/zyklus3-mobil-390.png`.
+
+Die drei fehlgeschlagenen Tasks sind echt: in dieser Umgebung ist kein
+Provider-Schlüssel gesetzt (`active_provider: null`, Relay-Primary `ollama`
+ohne laufenden Ollama-Dienst). Der Fehlerpfad ist damit belegt, der
+Erfolgspfad nur über den einen `search`-Task — das bleibt eine Grenze dieser
+Abnahme und steht in den offenen Punkten.
+
+### 8. Recherche (Fortschreibung, kein Ersatz)
+
+**Neue Open-Source-Nachbarn:**
+
+| Projekt | Stand | Relevanz |
+|---------|-------|----------|
+| [agenttrail](https://github.com/sodiumsun/agenttrail) | 998★, Momentum 71/100 (Observability Index, 03.11.2026) | „Live map of what each agent is working on" — nächster Verwandter zur Topologie-Ansicht |
+| [agentplay](https://github.com/Entelligence-AI/agentplay) | 356★, Momentum 71/100 | „Replay coding agent sessions as a map and a timeline" — bestätigt den Trace-Vergleich |
+| [AgentTrace](https://github.com/FishRaposo/agenttrace) | 2026-05-31, offline-first | **Run-Diffing** + Replay + Kostenzuordnung — deckt sich mit dem Zyklus-3-Diff |
+| [TokenTelemetry](https://tokentelemetry.com/) | 108★, 100 % lokal, MIT | Tokens/Kosten aus lokalen Logs, kein SDK — local-first wie Isaac |
+| [Agents Trail](https://camtrik.github.io/agent-trail) | npm, lokal | Session-Replay, Subagent-Bäume, Tool-Call-Inspektor |
+| [awesome-agent-observability](https://github.com/anhermon/awesome-agent-observability) | Tabelle verifiziert 2026-11-16 | Lizenz-/Self-host-/OTLP-Vergleich als Referenz |
+
+**Neue Online-Einträge:**
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-16 | PostHog: Vergleich offener LLM-Observability-Tools ([posthog.com](https://posthog.com/compare/best-open-source-llm-observability-tools)) | Opik 2.0 fokussiert Agenten + Coding-Costs — Benchmark für die Kostenlücke |
+| 2026-11-16 | awesome-agent-observability: Vergleichstabelle ([GitHub](https://github.com/anhermon/awesome-agent-observability)) | Zeigt: alle Nachbarn sind Trace-Backends, keiner zeigt Kognition als Hauptbild |
+| 2026-11-15 | Observal: „sessions and traces" ([dev.to](https://dev.to/spanobserver/observal-ai-coding-agent-observability-sessions-and-traces-56j5)) | 4,3k★, Session als kleinste Einheit — passt zum Trace-Vergleich |
+| 2026-11-15 | arXiv 2611.19982: ITOps Observability Studio (IBM) ([arXiv](https://arxiv.org/html/2611.19982v1)) | Agenten mit „agent analytics" instrumentiert; Evaluierung per Model-Judge — Muster für Qualitäts-KPI |
+| 2026-11-03 | Observability Index: Ranking nach Momentum ([kymatalabs](https://observability.kymatalabs.com/)) | langwatch 5,0k★, latitude 4,7k★, logfire 4,5k★, helicone 6,3k★ |
+| 2026-11-16 | Agent-Otel-Kit gestartet ([emergent.sh](https://emergent.sh/news/agent-otel-kit-launches-otel-dashboards-ai)) | OTel + Grafana für Coding-Agenten (bereits in Zyklus 2 gelistet, hier als Bestätigung) |
+| 2026-08-14 | AIDiveForge: Open-Source-LLM-Observability ([aidiveforge](https://aidiveforge.com/open-source-llm-observability)) | TokenTelemetry/AgentMeter: Kosten-Anomalien statt Kosten-Schätzung |
+
+**Muster, das sich bestätigt:** Die Nachbarn liefern Sessions, Spans und Kosten.
+Kein Projekt zeigt die Kognitions-Pipeline als Hauptvisualisierung und keines
+vergleicht zwei Läufe entlang der Entscheidungsphasen. Der Diff auf
+Phasen-Ebene bleibt Isaacs Alleinstellung — und ist jetzt sichtbar.
+
+### 9. Offene Prioritäten Zyklus 4
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Erfolgspfad im Browser belegen | Der `done`-Task lief ohne Provider-Modell; ein echter Modellaufruf braucht einen Schlüssel (Owner) |
+| P1 | Light-/High-Contrast-Theme **mit gemessenem Kontrast** | WCAG-Rechnung im Harness, dann entscheiden (Zyklus 3 bewusst verworfen) |
+| P2 | Perzentile je Tool | Braucht `latency_ms` je Tool-Call im Trace (additive Backend-Erweiterung) |
+| P2 | Recall-Herkunft bis auf Eintrags-IDs | `retrieval`-Trace müsste IDs statt nur Zähler aufnehmen |
+| P2 | Provider-Latenz als Zeitreihe | `avg_latenz` ist ein laufender Durchschnitt ohne Historie |
+| P3 | Diff um Tool-Calls erweitern | agentplay/AgentTrace-Muster |
+| P3 | `AGENTS.md`-Ausnahme formalisieren | Owner-Entscheidung |
+
+---
+
+## Zyklus 4 — 2026-11-30 (vierter 30-Minuten-Takt)
+
+### 1. Auftrag und Ausgangslage
+
+Zyklus 3 hinterließ sieben Punkte. Dieser Zyklus nimmt die beiden P1-Punkte:
+Light-Theme mit **gerechneten** WCAG-Kontrasten und Provider-Latenz als Verlauf.
+Vor dem Bauen wurde geprüft, welche Daten der Zustand tatsächlich hergibt —
+mit einem unbequemen Ergebnis (B22).
+
+### 2. Umgesetzte Punkte
+
+| Prio | Punkt | Umsetzung | Echte Datenquelle |
+|------|-------|-----------|-------------------|
+| P1 | **Light-Theme mit gerechneten Kontrasten** | Viertes Theme `studio-light` (Papier-Palette, `color-scheme: light`). Neues Panel *Runtime → Kontrast (WCAG 2.1)* rechnet für das aktive Theme `(L1 + 0.05) / (L2 + 0.05)` aus den **aktiven CSS-Variablen** und zeigt je Paar Verhältnis + Stufe (AAA/AA/AA groß/zu niedrig). Zusätzlich prüft `TestThemeContrast` rechnerisch **alle vier Themes** gegen einen festen Kontrakt | CSS-Variablen des Themes, WCAG-2.1-Formel |
+| P1 | **Latenz als Verlauf** | Neue Karte *Latenz je Lauf* in *Signale*: Sparkline der Modellaufrufe (`model_call` / `model_call_failed`) chronologisch, p50/p95/max, Aufschlüsselung je Provider inkl. Fehlschlägen, zweite Sparkline der `task.dauer` je Lauf. Balken rot = fehlgeschlagen | `decision_trace[].data.latency_ms/provider/ok`, `task.dauer` |
+| P2 | **Track-Farbe als Token** | `--track` ersetzt zwei hartkodierte `rgba(255,255,255,…)`-Hintergründe; im Light-Theme sonst unsichtbar | — |
+| P2 | **Dark-Themes nachgezogen** | `--text-dim` in allen drei Dark-Themes angehoben (lagen bei 2,85–3,25:1 auf Karten), `cyber-emerald --accent-rose` von 4,40:1 auf 5,41:1 | WCAG-Rechnung |
+
+### 3. Verworfen, blockiert, offen
+
+| Punkt | Status | Begründung |
+|-------|--------|-----------|
+| **Erfolgspfad im Browser** | **blockiert** | Braucht einen Provider-Schlüssel des Owners. In dieser Umgebung: `active_provider: null`, Relay-Primary `ollama` ohne Dienst. Der Schlüssel wird nicht erfunden und der Pfad nicht umgangen — die drei Fehlläufe bleiben echte Fehlläufe. |
+| **Provider-Zeitreihe aus `ProviderStats`** | **verworfen** | Der Zustand gibt keine Historie her **und** die Statistik wird nie befüllt: `record_success()` / `record_failure()` haben im ganzen Repo keinen Aufrufer (B22). Eine Backend-Historie zu bauen, die nie einen Wert sieht, wäre toter Code. Stattdessen Verlauf aus den Decision Traces — dort steht pro Lauf der Provider und die Dauer. |
+| **Recall-Herkunft bis Eintrags-IDs** | offen | `retrieval`-Trace entsteht in `memory.py` (BLAU-Kern). Zähler→IDs ist keine additive Ergänzung am Rand, sondern ein Eingriff in den Retrieval-Pfad; ohne Freigabe nicht in diesem Zyklus. |
+| **Perzentile je Tool** | erneut verworfen | Zweiter Beleg: `execution_succeeded` trägt `identifier/name/via`, aber **keine** Dauer. Tool-Latenz existiert im Trace nicht. |
+| **`AGENTS.md`-Ausnahme** | offen | Owner-Entscheidung, unverändert. |
+
+### 4. Additive Backend-Änderungen
+
+**Keine.** Geändert wurden ausschließlich `dashboard.html` und
+`tests_dashboard_render.py`. `watchdog.py` wurde nur **gelesen** — die Tatsache,
+dass dort Statistik-Methoden ohne Aufrufer liegen, ist ein Befund, kein Auftrag
+zum Umbau: eine Verdrahtung würde adaptives Blacklisting aktivieren und damit
+Laufzeitverhalten ändern.
+
+### 5. Befunde
+
+| ID | Befund | Wirkung |
+|----|--------|---------|
+| B22 | `ProviderStats.record_success()` und `record_failure()` haben **keinen Aufrufer** im Repository. `avg_latenz`, `fehler`, `timeouts`, `blacklisted` können deshalb nie einen Wert annehmen — die Provider-Karte konnte strukturell nie Daten zeigen | Verlauf aus `decision_trace` gebaut; Karte sagt jetzt offen, warum `avg_latenz` leer ist |
+| B23 | `--text-dim` lag in allen Dark-Themes unter 3:1 auf Karten (2,85 / 2,85 / 3,25) — Mikro-Labels waren zu blass für AA | Angehoben auf 3,33 / 3,32 / 3,86 |
+| B24 | `cyber-emerald --accent-rose` = 4,40:1 auf Karte, knapp unter 4,5 | Auf `#ff5d80` (5,41:1) korrigiert |
+| B25 | `.meter-track` / `.wf-track` nutzten hartkodiertes Weiß-Alpha — im Light-Theme unsichtbar | Token `--track`, im Light-Theme dunkles Alpha |
+| B26 | Light-Theme braucht `color-scheme: light`, sonst rendern Selects/Scrollbars dunkel | Gesetzt, Theme-Auswahl um `Studio Light` erweitert |
+
+### 6. Validierung (alles nach den letzten Edits ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| `node --check` (Inline-Skript) | OK |
+| `unittest` gesamt (4 Module) | **276 Tests OK** (9 Dashboard-Contract-Tests) |
+| `TestThemeContrast` (neu) | 4 Themes × 11 Paare gerechnet, 0 Verstöße; Referenz Schwarz/Weiß = 21,00:1 |
+| `sanity_check.py` | `Ergebnis: OK` |
+| Tag-Balance / State-Key-Kontrakt / Render-Harness | OK (11 Ansichten × 2 States, keine `undefined`/`NaN`) |
+| Browser (Light, 1440×900) | 0 Konsolenfehler, 0 fehlgeschlagene Requests, `overflowX = 0` |
+| Browser (Light, 390×844) | `overflowX = 0`, Verlauf sichtbar (7 Spark-Balken), Kontrast-Panel 10 Zeilen |
+| Kontrast-Panel im Browser | Panel 17,82 · Karte 15,86 · Sekundär 7,28/6,48 · Mikro 5,54/4,93 · Cyan 4,97 · Amber 4,83 · Emerald 5,83 · Rose 6,08 |
+
+### 7. Browser-Beleg (neue Zustände, echte Task-Daten)
+
+Alle Werte stammen aus den vier echten Tasks aus Zyklus 3 (3× `failed`, 1× `done`):
+
+* **Light Cockpit**: `data-theme=studio-light`, Body-Hintergrund `rgb(244,246,250)`,
+  9 KPIs, 8 Spine-Schritte, Banner „3 Task(s) fehlgeschlagen".
+* **Light Signale**: *Latenz je Lauf* zeigt `3 Modellaufrufe · 4 Task-Dauern`,
+  Balken `2ms / 3ms` (rot = fehlgeschlagen), p50 2ms · p95 3ms · max 3ms,
+  Provider-Aufschlüsselung „ohne Provider · 3 Aufrufe · 3 fehlgeschlagen",
+  Task-Dauer-Sparkline mit dem 18,75-s-`search`-Lauf.
+* **Light Runtime**: Kontrast-Panel mit 10 gerechneten Paaren (siehe Tabelle).
+* **390 px**: dieselben Karten, `overflowX = 0`, keine Überlappung.
+
+Screenshots: `artifacts/zyklus4-light-cockpit.png`,
+`artifacts/zyklus4-light-signale.png`, `artifacts/zyklus4-light-kontrast.png`,
+`artifacts/zyklus4-light-mobil-390.png`.
+
+Ehrliche Grenze: Modellaufrufe sind in diesem Lauf **alle fehlgeschlagen**
+(Provider `none`). Der Verlauf zeigt damit reale Fehlpfad-Latenz, nicht die
+Latenz eines erfolgreichen Modells — dafür fehlt der Schlüssel (blockiert).
+
+### 8. Recherche (Fortschreibung, kein Ersatz)
+
+**Neue Open-Source-Nachbarn:**
+
+| Projekt | Stand | Relevanz |
+|---------|-------|----------|
+| [agent-trace-viewer](https://github.com/kallist/agent-trace-viewer) | lokal, Browser-only | Klassifiziert `run/llm/retrieval/tool/memory`-Events — dieselbe Phasen-Idee wie Isaacs Trace, aber ohne Pipeline-Sicht |
+| [session-lens](https://hermes-agent.nousresearch.com/marketplace/session-lens) | Hermes-Plugin | Read-only: Kosten je Session/Turn, Provider-Quotas, Prompt-Cache-Gesundheit — Vorbild für die Provider-Karte, die bei Isaac noch keine Daten hat (B22) |
+| [Sessions Viewer](https://sessions-viewer.js-bridge.com/) | Open Source | Sieben Coding-CLIs in einer Ansicht — Session-Replay über Werkzeuggrenzen |
+
+**Neue Online-Einträge:**
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-24 | MLflow: Datadog vs. Open Source ([mlflow.org](https://mlflow.org/articles/datadog-llm-observability-vs-open-source-tools)) | Retention/Hosting als Entscheidungskriterium — Isaacs Antwort bleibt „lokal" |
+| 2026-11-20 | Arize Alyx: Dashboards per Sprache, „p95 latency by model" ([arize.com](https://arize.com/blog/alyx-gets-better-at-doing-thingss/)) | Bestätigt p95 je Modell als Standardfrage — Isaacs Verlauf liefert sie jetzt |
+| 2026-11-02 | MLflow: Ranking offener Tracing-Tools ([mlflow.org](https://mlflow.org/articles/best-open-source-llm-tracing-tools-2026)) | Lizenz-Realität (Phoenix = Elastic License) — für Isaac irrelevant, weil alles lokal bleibt |
+| W3C | WCAG 2.2 SC 1.4.3 Contrast (Minimum) ([w3.org](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)) | **Referenz der Zyklus-4-Messung**: 4,5:1 Text, 3:1 große Schrift |
+
+**Muster, das sich hält:** Kein Nachbar zeigt Kognition als Hauptbild; keiner
+rechnet seine eigenen Kontraste. Beides bleibt Isaacs Unterscheidung.
+
+### 9. Offene Prioritäten Zyklus 5
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Erfolgspfad im Browser | **blockiert** bis ein Provider-Schlüssel gesetzt ist |
+| P1 | Provider-Statistik entscheiden | `record_*` anbinden würde Blacklisting aktivieren = Verhaltensänderung, braucht Owner-Freigabe |
+| P2 | Recall bis auf Eintrags-IDs | Eingriff in `memory.py` (BLAU), nur mit Freigabe |
+| P2 | Theme-Wahl serverseitig persistieren | aktuell `localStorage`; `runtime_settings.json` wäre die kanonische Ablage |
+| P3 | Tool-Latenz im Trace | additive `decision_trace`-Erweiterung, danach Tool-Perzentile |
+| P3 | Diff um Tool-Calls erweitern | agentplay/AgentTrace-Muster |
+
+---
+
+## Zyklus 5 — 2026-11-30 (fünfter 30-Minuten-Takt)
+
+### 1. Auftrag und Ausgangslage
+
+Zyklus 4 hinterließ sieben Punkte. Die Rückfrage aus Zyklus 4 — Verdrahtung von
+`record_success()` / `record_failure()` im Relay, die adaptives Blacklisting
+scharf schalten würde — ist **nicht freigegeben** und wurde in diesem Zyklus
+weder angefasst noch umgangen noch implementiert; sie steht unverändert als
+offene Owner-Entscheidung (Abschnitt 3).
+
+Dieser Zyklus nimmt die beiden machbaren Punkte: **Theme-Präferenz serverseitig
+persistieren** (P2) und **Diff um Tool-Calls erweitern** (P3). Vor dem Bauen
+wurde wieder geprüft, welche Daten und welche API-Fläche wirklich existieren —
+Ergebnis: `POST /api/runtime/settings` schreibt nur von `127.0.0.1/::1/localhost`
+(`_ensure_local_owner_request`, sonst 403), und `update_runtime_settings()`
+akzeptiert nur Attribute, die die Config schon hat.
+
+### 2. Umgesetzte Punkte
+
+| Prio | Punkt | Umsetzung | Echte Datenquelle |
+|------|-------|-----------|-------------------|
+| P2 | **Theme serverseitig persistieren** | `ui_theme` in `runtime_settings()`; in `update_runtime_settings()` ein eigener Zweig **vor** dem `hasattr`-Guard mit Whitelist der vier Themes (unbekannter Wert wird still verworfen, wie `style_mode`). Dashboard liest die Präferenz beim Laden aus dem State (`applyServerTheme`), `localStorage` bleibt Instant-Fallback, die Nutzerwahl schreibt zusätzlich per `POST /api/runtime/settings`. Anzeige der Server-Wahl in *Runtime → Verbindung* als Zeile „Theme (Server)" | `data/runtime_settings.json` → `state.settings.ui_theme`, im Browser belegt: Server `tactile-amber` schlägt `localStorage` `studio-dark` |
+| P3 | **Tool-Kette im Trace-Vergleich** | Neue Zeile *Tool-Kette A / B* unter dem Phasen-Grid: je Aufruf ein Chip aus `selected_candidate` (Name, Art), eingefärbt nach `tool_execution_capability.allowed` und Ergebnis (`execution_succeeded` = cyan, `execution_failed`/`constitution_blocked` = rose, ohne Capability = dim), dazu „nur in A / nur in B" und die Zahl verweigerter Aufrufe. Voreinstellung des Vergleichs paart den neuesten Task mit dem neuesten Task **mit** Tool-Kette | `decision_trace[]`: `selected_candidate`, `tool_execution_capability`, `execution_succeeded`/`execution_failed`, `constitution_blocked` |
+
+Beide Punkte sind rein additiv: kein bestehender Pfad ändert sein Verhalten,
+keine neue Abhängigkeit, keine Kernel-Datei angefasst.
+
+### 3. Verworfen, blockiert, offen
+
+| Punkt | Status | Begründung |
+|-------|--------|-----------|
+| **Verdrahtung `record_success()` / `record_failure()`** | **offen — Owner-Entscheidung, ausdrücklich nicht freigegeben** | Würde adaptives Blacklisting aktivieren, also Laufzeitverhalten ändern. In diesem Zyklus nicht angefasst. Unverändert B22: beide Methoden haben keinen Aufrufer. |
+| **Recall bis auf Eintrags-IDs** | **verworfen (Zyklus 5)** | Der `retrieval`-Trace entsteht in `memory.py` — BLAU-Kern. Zähler→IDs ist kein Rand-Zusatz, sondern ein Eingriff in den Retrieval-Pfad. Bleibt für Zyklus 6 nur mit Owner-Freigabe. |
+| **Tool-Latenz im Trace** | **verworfen (Zyklus 5)** | Dritter Beleg: `execution_succeeded` trägt `name/identifier/via`, aber keine Dauer. Die Ergänzung läge in `executor.py` (Kern), nicht im Dashboard. Ohne Kernel-Freigabe keine Tool-Perzentile. |
+| **Erfolgspfad mit echtem Modellaufruf** | **blockiert** | Kein Provider-Schlüssel: `active_provider: null`, Relay-Primary `ollama` ohne Dienst. Schlüssel wird nicht erfunden, Pfad nicht umgangen. |
+| **Kosten je Task** | **verworfen** | Keine Preistabelle im State; Token stehen, Preise nicht. Isaacs Karte sagt das offen, statt zu schätzen. |
+| **`AGENTS.md`-Ausnahme** | offen | Owner-Entscheidung, unverändert. |
+
+### 4. Additive Backend-Änderungen
+
+| Datei | Änderung | Begründung |
+|-------|----------|------------|
+| `config.py` | `"ui_theme"` in `runtime_settings()` (Default `studio-dark` via `getattr`), eigener Whitelist-Zweig in `update_runtime_settings()` | Ohne diese Zeile könnte `update_runtime_settings` den Schlüssel nicht annehmen (`hasattr`-Guard) und die Präferenz ginge beim Neustart verloren. Additiv: kein bestehender Schlüssel ändert Semantik. |
+| `monitor_server.py` | `"ui_theme"` im `settings`-Dict von `_build_state()` | Damit der State die Präferenz überhaupt ausliefert. |
+| `tests_provider_configuration.py` | `TestRuntimeThemePreference` (3 Tests): Round-Trip + Datei, unbekannter Wert wird verworfen, Theme-Update stört andere Settings nicht | Testdeckung der neuen Fläche. |
+
+`dashboard.html` und `tests_dashboard_render.py` sind Kategorie D (UI) und
+ohne Backend-Anspruch geändert.
+
+### 5. Befunde
+
+| ID | Befund | Wirkung |
+|----|--------|---------|
+| B23 | Ein Task mit Status `done` kann **alle** Tool-Aufrufe verweigert haben: der Lauf `8251d526` (Suche „Wetter Berlin", Score 6,66) wählte `copilot_agent`, `jules`, `grok_agent`, jeweils `tool_execution_capability.allowed = false` (`implicit-deny`), jeweils `execution_failed` — die Antwort kam über einen anderen Pfad. | Die Tool-Kette zeigt deshalb **Policy-Zustand und Ergebnis getrennt** (Chip-Farbe vs. „n verweigert"). `done` wird bewusst nicht als „Tools liefen" gelesen. |
+| B24 | `setTheme(STATE.theme)` in der Startsequenz nahm den Persistenz-Pfad: sie markierte die localStorage-Wahl als Nutzerwahl und schrieb sie zum Server. Folge: die serverseitige Präferenz war beim Laden unsichtbar, und im Cloud-Preview entstand ein 403 im Netzwerk-Log. | Start ruft jetzt `setTheme(..., { persist: false })`; der Schreibpfad wird auf `127.0.0.1`/`localhost` begrenzt (Remote-Host: „nur lokal", ohne Request). |
+| B25 | Die Token-Spalte des Diffs wurde bei 390 px gequetscht; der erste CSS-Fix zielte auf `.diff-head:last-child` und traf nie, weil das letzte Grid-Kind die Notiz-Zelle ist. | Token-Header hat eine eigene Klasse (`diff-tokens`) und wird unter 700 px ausgeblendet. |
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Unittest-Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** (Zyklus 4: 276; +3 Theme-Tests) |
+| `tests_dashboard_render.py` inkl. WCAG-Kontrast (11 Paare × 4 Themes), Tag-Balance, State-Key-Kontrakt, Render-Harness | OK, inkl. neuer Assertions „Tool-Kette A" und Tool-Name aus dem Trace |
+| `sanity_check.py` | `Ergebnis: OK` |
+| `node --check` auf dem Inline-Skript | OK |
+| HTTP | `/` 200, `/monitor_config` 200, `/healthz` 200 |
+| WebSocket | `init`: `pipeline_phase = idle`, **8 echte Phasen** (`input, classification, retrieval, strategy, task, execution, evaluation, memory`); `tasks`-Message: 3 Tasks (`31aa1fe1`, `498b1485`, `8251d526`) |
+
+### 7. Visuelle Abnahme (echter Browser, echte Tasks)
+
+Frisch erzeugte Tasks nach Kernel-Neustart: `8251d526` **done** (Suche, 3,96 s,
+3 Tool-Aufrufe, alle Policy-verweigert), `31aa1fe1` und `498b1485` **failed**
+(je 1 Modellaufruf, Provider `none` — ehrlicher Fehlpfad).
+
+| Zustand | Beleg | Befund |
+|---------|-------|--------|
+| Theme kommt vom Server | `artifacts/zyklus5-theme-server-cockpit.png` | Server `tactile-amber`, `localStorage` bewusst auf `studio-dark` gesetzt → nach Reload `data-theme="tactile-amber"`, `body` `rgb(12,10,7)`. Die Präferenz überlebt also den Browser, nicht nur die Sitzung. |
+| Theme-Zeile in Runtime | `artifacts/zyklus5-runtime-theme-server.png` | „Theme (Server): tactile-amber"; Kontrast-Panel rechnet für dieses Theme (15,43 / 14,27 / 6,85 / 6,34 / 9,41 / 7,20 / 10,11 / 5,16) |
+| Tool-Kette Desktop 1440 | `artifacts/zyklus5-tool-kette.png` | A = 0 Aufrufe, B = 3 Aufrufe „3 verweigert", Chips `copilot_agent`, `jules`, `grok_agent`, „nur in B: …"; Phasen einseitig als `fehlt` markiert |
+| Mobil 390 px | `artifacts/zyklus5-mobil-390.png` | Tool-Kette stapelt einspaltig, Token-Spalte ausgeblendet, `overflowX = 0` |
+| Regression Light-Theme + Latenz-Verlauf | `artifacts/zyklus5-light-regression.png` | Light-Theme rendert, 5 Spark-Balken im Latenz-Verlauf, Kontrastzeilen unverändert |
+| Konsole/Netzwerk | — | **0 Konsolenfehler, 0 fehlgeschlagene Requests** in allen Läufen (der 403 aus B24 ist verschwunden) |
+
+### 8. Recherche (Fortschreibung, kein Ersatz)
+
+**Neue Open-Source-Nachbarn:**
+
+| Projekt | Stand | Relevanz für Isaac |
+|---------|-------|--------------------|
+| [hermes-synapse](https://github.com/pauloberezini/hermes-synapse) | MIT, Docker, DAG-Canvas | Runtime-Governance + Human-Approval: Kinder erben nur Tools des Parents, risikoreiche Aufrufe warten auf Freigabe per Payload-Hash, **append-only, hash-chained Decision Log** offline prüfbar. Nächster sinnvoller Schritt für Isaacs Audit: Prüfsumme je Trace-Eintrag. |
+| [tracepath](https://github.com/nujovich/tracepath) | Rust-Gateway + Python-SDK | Ed25519-signierte Audit-Trail je Tool-Aufruf, **Incident-Erkennung auf „denial spikes"** — genau die Größe, die Isaacs Trace jetzt zählt (3 verweigerte Aufrufe), aber noch nicht als Signal auswertet. |
+| [SreAgentHarness](https://github.com/rainyZhou2/SreAgentHarness) | Go, erstellt 2026-11-06 | „Die DB ist die einzige Wahrheit, Push ist Beschleuniger"; unklarer Ausgang geht an einen Menschen statt in einen Retry; Plugins dürfen Policy nur verschärfen. Vorbild für Isaacs `implicit-deny`-Darstellung. |
+| [mission-control](https://github.com/Incept5/mission-control) | Apache-2.0, lokal | Lokales Agenten-Dashboard mit Instanzen, Run-Clock, Queue, Spend über WebSockets — nächster Verwandter von Isaacs Cockpit, aber ohne Kognitionsebene. |
+| [dagentos](https://pypi.org/project/dagentos) | PyPI 0.18.0, 2026-11-18 | Durable DAG-Workflows mit **Approvals-Inbox**, Trace und Kostenaufschlüsselung je Lauf; Operator-UI serverseitig gerendert. |
+| [governed-agent-runtime](https://github.com/Anton-Trofimov/governed-agent-runtime) | Apache-2.0, 2026-08-21 | Deterministische Runtime, die Policy, Tools und State kontrolliert; Evals + Evidence-Ordner als Belegform. |
+| [AgentOps (yosrikhiari)](https://github.com/yosrikhiari/AgentOps) | Apache-2.0, 2026-09-15 | Ein Go-Binary: Router, Task-Tracker, Faithfulness-Evals, OTel-Traces, Konsole — Namensvetter, inhaltlich näher an Gateway als an Cockpit. |
+| [tracepath]/[agentmetry](https://github.com/blitzcrieg1/agentmetry) | Apache-2.0, 2026-07-02 | Security am Tool-Rand: Events aufzeichnen, riskante Sequenzen blocken, Trail an SIEM weiterreichen. |
+| [agent-os](https://github.com/earthwalker17/agent-os) | lokal-first, 2026-04-30 | Permission-Gates, sandboxed execution, **replaybares Event-Log** je Task-Karte. |
+| [AgentTeams](https://github.com/agentscope-ai/AgentTeams) | v1.2.8, 2026-11-20 | Multi-Agent-OS mit Task-Boards, Tracing über Agenten/Teams und nativen Approvals. |
+
+**Neue Online-Einträge:**
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-20 | AgentTeams v1.2.8: Task-Boards, Tracing über Agenten/Teams, native Approvals ([github.com](https://github.com/agentscope-ai/AgentTeams)) | Bestätigt Task-Board + Trace als Standardkombination — Isaacs Differenz bleibt die Kognition (Phasen, Gates) |
+| 2026-11-18 | dagentos 0.18.0: Approvals-Inbox, Trace + Kosten je Lauf ([pypi.org](https://pypi.org/project/dagentos)) | Kosten je Lauf ist bei Isaac ohne Preistabelle nicht ehrlich darstellbar (verworfen) |
+| 2026-11-06 | SreAgentHarness: „unknown outcome goes to a human" ([github.com](https://github.com/rainyZhou2/SreAgentHarness)) | Direkt übertragbar: Isaacs `execution_failed` ohne `status_code` ist genau so ein unklarer Ausgang |
+| 2026-11-20 | Agent-Otel-Kit (bereits Zyklus 2 gelistet) | unverändert: OTel-Doppeltyp bleibt Anti-Liste |
+
+**Muster, das sich hält:** Die neuen Nachbarn investieren stark in
+**Nachweisbarkeit** (Signaturen, Hash-Ketten, Export) und in **Freigabe-Gates**.
+Isaac hat beides als Laufzeitkonzept, aber noch ohne kryptografischen Beleg und
+ohne Freigabe-Inbox. Genau dort liegt der nächste echte Unterschied — nicht in
+mehr Diagrammen.
+
+### 9. Offene Prioritäten Zyklus 6
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Policy-Verweigerungen als Signal | Daten liegen im Trace (`allowed=false`); Zähler + Anomalie „Denial-Spike" (tracepath-Muster), rein additiv in der UI |
+| P1 | Erfolgspfad im Browser | **blockiert** bis ein Provider-Schlüssel gesetzt ist |
+| P1 | `record_*`-Verdrahtung | **offene Owner-Entscheidung**, unverändert nicht freigegeben |
+| P2 | Unklarer Ausgang markieren | `execution_failed` mit `status_code: null` als „unklar → Mensch" kennzeichnen (SreAgentHarness) |
+| P2 | Trace-Prüfsumme je Task | Hash über die Trace-Einträge, rein lesend berechnet; echter Tamper-Schutz bräuchte `audit.py` (Kern) |
+| P3 | Freigabe-Inbox | Braucht eine Approval-Queue im State — Kernel-Änderung, nur mit Freigabe |
+| P3 | Recall bis Eintrags-IDs | weiterhin `memory.py`, nur mit Freigabe |
+
+---
+
+## Zyklus 6 — 2026-11-30 (sechster 30-Minuten-Takt)
+
+### 1. Auftrag und Ausgangslage
+
+Zyklus 5 hinterließ drei machbare Punkte: Policy-Verweigerungen als Signal,
+unklarer Task-Ausgang, Trace-Prüfsumme. Die Rückfrage aus Zyklus 4
+(`record_success()` / `record_failure()` verdrahten, was adaptives Blacklisting
+scharf schalten würde) ist **weiterhin nicht freigegeben** und blieb in diesem
+Zyklus unangetastet — sie steht unverändert als offene Owner-Entscheidung.
+
+Vor dem Bauen wurde der laufende Zustand gelesen, nicht angenommen:
+`8251d526` trägt **3** `tool_execution_capability`-Events mit `allowed: false`,
+`policy_source: "implicit-deny"`, `mode: "advisory"`, `declared: false` — und
+**3** `execution_failed` mit `status_code: null` plus echtem `error`-Text. Genau
+diese Felder sind die Datenquelle der drei Punkte; erfunden wurde nichts.
+
+### 2. Umgesetzte Punkte
+
+| Prio | Punkt | Umsetzung | Echte Datenquelle |
+|------|-------|-----------|-------------------|
+| P1 | **Policy-Verweigerungen als Signal** | Neue Karte *Policy-Gate* in *Signale*: Verweigerungsquote, Spike-Erkennung (≥3 Verweigerungen in einem Lauf), Quellen, verweigerte Werkzeuge, Anteil nicht deklarierter Capabilities, Modus. Zusätzlich als Zeile in *Anomalien* und damit im Cockpit-Banner. Farbe: rose bei Spike, amber sonst | `decision_trace[]`: `tool_execution_capability.allowed / policy_source / tool_identifier / mode / declared` |
+| P2 | **Unklarer Ausgang → Mensch** | `execution_failed` ohne `status_code` wird im Task-Detail als *„unklar → Mensch"* mit dem echten `error`-Text geführt und in *Wartet auf dich* gezählt. Im Tool-Chip erscheint ein `?` mit gestricheltem Rahmen und Tooltip „ohne status_code — unklar" | `decision_trace[]`: `execution_failed.status_code / error / via` |
+| P2 | **Trace-Prüfsumme je Task** | FNV-1a-32 über `phase|event|JSON(data)` je Eintrag, angezeigt im Task-Detail (z. B. `46e9fe18 · 26 Einträge`) und im Trace-Vergleich als `Prüfsumme A … · B … · verschieden/identisch`. Rein lesend berechnet, ausdrücklich als Fingerabdruck bezeichnet — **keine** Signatur | `decision_trace[]` vollständig |
+
+### 3. Verworfen, blockiert, offen
+
+| Punkt | Status | Begründung |
+|-------|--------|-----------|
+| **Verdrahtung `record_success()` / `record_failure()`** | **offen — Owner-Entscheidung, weiterhin nicht freigegeben** | Würde adaptives Blacklisting aktivieren. Nicht angefasst. |
+| **Erfolgspfad mit echtem Modellaufruf** | **blockiert** | Kein Provider-Schlüssel (`active_provider: null`, Relay-Primary `ollama` ohne Dienst). |
+| **Freigabe-Inbox** | **verworfen (Zyklus 6)** | Braucht eine Approval-Queue im State. `_build_state()` exponiert keine; ein UI-Eingriff wäre Attrappe oder Kernel-Änderung. Die Nachbarn (CAGE, Guardana, ACS) zeigen, wie so etwas aussieht — Isaacs Gate kennt nur allow/deny, kein „hold". |
+| **Kryptografischer Audit-Beleg** | **verworfen (Zyklus 6)** | Echte Hash-Kette/Signatur gehört in `audit.py` (Kern), nicht ins Dashboard. Die UI liefert bewusst nur einen Vergleichs-Fingerabdruck. |
+| **Recall bis auf Eintrags-IDs** | **verworfen (dritter Beleg)** | Kein additiver Rand: `retrieval`-Trace entsteht in `memory.py`, und der Trace zeichnet Zähler, keine IDs. |
+| **Tool-Latenz im Trace** | **verworfen (vierter Beleg)** | `execution_succeeded`/`execution_failed` tragen keine Dauer; Ergänzung läge in `executor.py`. |
+| **Kosten je Task** | **verworfen** | Keine Preistabelle im State. |
+
+### 4. Additive Backend-Änderungen
+
+**Keine.** Geändert wurden ausschließlich `dashboard.html` (Kategorie D) und
+`tests_dashboard_render.py`. `config.py` und `monitor_server.py` blieben
+unangetastet; jedes Kernel-Modul ebenfalls (`git diff` auf `memory.py`,
+`executor.py`, `watchdog.py`, `audit.py` ist leer).
+
+### 5. Befunde
+
+| ID | Befund | Wirkung |
+|----|--------|---------|
+| B26 | Die Trace-Vergleichskarte kollabierte auf **21,6 px**, sobald ein Task aufgeklappt war: `.panel-body.scroll-y` ist eine Flex-Spalte, und die Karte ist ihr direktes Flex-Kind mit `flex-shrink: 1`. Ihre Kinder malten außerhalb der Box über die Task-Liste. | `.panel-body.scroll-y > * { flex-shrink: 0; }` — Karten behalten ihre natürliche Höhe, die Spalte scrollt. Nachgemessen: 21,6 px → 312 px, `overlap: false`. |
+| B27 | „Unklarer Ausgang" ist präzise definierbar: `execution_failed` mit `status_code: null`, aber vorhandenem `error` („Jules disabled or JULES_API_KEY missing"). Der Fehler ist also bekannt, der Protokoll-Status nicht. | UI sagt „ohne status_code" und zeigt den `error`-Text — sie erfindet keinen Statuscode und behauptet nicht „unbekannt". |
+| B28 | Das Gate zeichnet Verweigerungen auf, führt sie aber nicht durch: alle drei Events tragen `mode: "advisory"`, `declared: false`. Der Task endete trotzdem `done` (Score 6,66). | Die Karte nennt Modus und den Anteil nicht deklarierter Capabilities; sie behauptet keine Durchsetzung. Genau das unterscheidet den Befund von den Nachbarn mit fail-closed-Gate. |
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Unittest-Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** |
+| `tests_dashboard_render.py` (Tag-Balance, WCAG-Kontrast 11 Paare × 4 Themes, State-Key-Kontrakt, Render-Harness) | OK, inkl. neuer Assertions für *Policy-Gate*, `implicit-deny`, *Trace-Prüfsumme*, *unklar → Mensch*, `ohne status_code` |
+| `sanity_check.py` | `Ergebnis: OK` |
+| `node --check` (Inline-Skript) | OK |
+| HTTP | `/` 200, `/monitor_config` 200, `/healthz` 200 |
+| WebSocket | `init`: 8 echte Phasen (`input, classification, retrieval, strategy, task, execution, evaluation, memory`), `pipeline_phase = idle`, `settings.ui_theme = studio-dark` |
+
+### 7. Visuelle Abnahme (echter Browser, echte Tasks)
+
+| Zustand | Beleg | Befund |
+|---------|-------|--------|
+| Policy-Gate mit echten Zahlen | `artifacts/zyklus6-policy-signal.png` | „3 verweigert · 3 Prüfungen", Quote **100 %**, Spike `8251d526` (Status `done`), Quellen `implicit-deny 3`, Werkzeuge `bridge_copilot_agent / bridge_jules / bridge_grok_agent`, „Capability nicht deklariert 3 von 3", Modus `advisory 3` |
+| Anomalie + „Wartet auf dich" | derselbe Screenshot | Anomalien: *Task 2 fehlgeschlagen* und *Policy 3 von 3 verweigert · Spike in 8251d526*; „Wartet auf dich": *Ausgang 3 Tool-Ausführungen ohne status_code in 1 Task* |
+| Prüfsumme und unklarer Ausgang im Task | `artifacts/zyklus6-trace-pruefsumme.png` | `Trace-Prüfsumme 46e9fe18 · 26 Einträge`; darunter drei Zeilen „unklar → Mensch" mit echtem Fehlertext; im Diff `Prüfsumme A 30f258ef · B 46e9fe18 · verschiedene Verläufe` |
+| Tool-Chips | derselbe Screenshot | Drei Chips mit `?` und gestricheltem Amber-Rahmen, Tooltip „Policy: verweigert · ohne status_code — unklar" |
+| Mobil 390 px | `artifacts/zyklus6-mobil-tasks.png`, `-mobil-signale.png` | Karten stapeln, Diff ohne Token-Spalte, Policy-Karte lesbar, `overflowX = 0` |
+| Regression Light-Theme + Latenz | `artifacts/zyklus6-light-regression.png` | Light-Theme rendert, 5 Spark-Balken, Policy-Karte vorhanden |
+| Regression Server-Theme | Laufzeit-Text | *Runtime → Verbindung*: „Theme (Server) studio-dark · nur lokal" (Cloud-Host schreibt nicht, wie in Zyklus 5 festgelegt) |
+| Konsole/Netzwerk | — | **0 Konsolenfehler, 0 fehlgeschlagene Requests** in allen Läufen |
+
+### 8. Recherche (Fortschreibung, kein Ersatz)
+
+**Neue Open-Source-Nachbarn:**
+
+| Projekt | Stand | Relevanz für Isaac |
+|---------|-------|--------------------|
+| [CAGE — Cybernetic Agent Governance Engine](https://github.com/google/cybernetic-agent-governance-engine) | Google, nicht offiziell unterstützt | Deterministische Policy-Pipeline zwischen Agent und Tool; **jede** Entscheidung (clear oder refuse) erzeugt ein signiertes, manipulationsfestes Receipt. Isaacs Gate schreibt Events, aber kein Receipt. |
+| [Guardana Control](https://control.guardana.dev/) | Apache-2.0, Alpha | Drei Ausgänge statt zwei: **allowed / blocked / held for a person**. Jede Entscheidung mit Policy-Version protokolliert. Das ist die fehlende dritte Option, die Isaacs Gate nicht hat (Befund für die Freigabe-Inbox). |
+| [AgentLens](https://dev.to/spanobserver/agentlens-ai-agent-audit-trail-hash-chaining-opentelemetry-and-mcp-33i) | MIT, 15.11.2026 | Hash-chained Journal vor OTel/MCP: erst manipulationsfest, dann angebunden. Direkte Vorlage für die Prüfsumme — dort mit Kette statt Einzel-Hash. |
+| [agent-control-standard (OWASP ACS)](https://github.com/GenAI-Security-Project/agent-control-standard) | Apache-2.0 / CC BY-SA | Wire-Spezifikation: ein Guardian Agent sieht vor der Ausführung, was der Agent tun will, und erlaubt/verweigert/ändert — mit rekonstruierbarem Audit-Trail. |
+| [agent-guard](https://github.com/tomjose-bv/agent-guard) | MIT, 2026-10-09 | MCP-Proxy mit Policy, PII-Redaktion, Human Approval, tamper-evidentem Audit. |
+| [Agentic Integrity Ledger (AIL)](https://github.com/banji-007/compliance-ail) | 2026-03-07 | Fail-closed-Gateway: SPIFFE-Identität, Pydantic-Schema, OPA-Policy, ImmuDB-Ledger — jede Stufe Pflicht. |
+| [agentfence](https://github.com/dgenio/agentfence) | 2026-05-18 | Policy-Firewall mit allow/deny/**ask**, Secret-Redaktion, Argument-Constraints, `explain` für Einzelaufrufe. |
+
+**Neue Online-Einträge:**
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-15 | AgentLens: Hash-Ketten für Agent-Audit ([dev.to](https://dev.to/spanobserver/agentlens-ai-agent-audit-trail-hash-chaining-opentelemetry-and-mcp-33i)) | Prüfsumme ist der ehrliche erste Schritt; Kette braucht `audit.py` |
+| 2026-11-13 | Fail-closed-Autorisierung für Tool-Calls (Preprint) ([dev.to](https://dev.to/justrunme/fail-closed-authorization-for-ai-agent-tool-calls-and-the-audit-record-behind-it-5f0g)) | Isaacs Realität ist das Gegenteil: `mode: advisory`, `implicit-deny`, Task läuft weiter (B28) |
+| 2026-11-13 | Audit-Trail je Tool-Call: Identität, Policy-Version, Verdict, Approval, Kosten ([justrunme.com](https://justrunme.com/guides/ai-agent-audit-trail)) | Genau die Felder, die Isaacs `tool_execution_capability` schon trägt — außer Kosten und Approval |
+
+**Muster, das sich hält:** Die Nachbarschaft hat sich 2026 geschlossen um
+**fail-closed Gates mit Receipt** versammelt (CAGE, ACS, AIL, Guardana,
+agentfence, agent-guard). Isaac hat den Trace, aber weder Receipt noch
+„held"-Zustand. Der nächste ehrliche Schritt ist deshalb kein neues Diagramm,
+sondern die dritte Entscheidung im Gate — und die bleibt Kernel-Arbeit.
+
+### 9. Offene Prioritäten Zyklus 7
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Gate-Zustand „held" sichtbar machen | Setzt eine dritte Entscheidung im Gate voraus (`tool_policy.py`) — **nur mit Owner-Freigabe**, sonst bleibt es beim Lesen der zwei Zustände |
+| P1 | Erfolgspfad im Browser | **blockiert** bis ein Provider-Schlüssel gesetzt ist |
+| P1 | `record_*`-Verdrahtung | **offene Owner-Entscheidung**, unverändert |
+| P2 | Prüfsumme als Kette | Hash des Vorgängers einbeziehen — rein lesend möglich, aber ohne Persistenz nur pro Lauf gültig |
+| P2 | Verweigerungs-Verlauf | Quote je Tag aus den Traces, sobald mehrere Läufe existieren (Sparkline wie Latenz) |
+| P3 | Recall bis Eintrags-IDs / Tool-Latenz | weiterhin Kernel-nah, nicht ohne Freigabe |
+
+---
+
+## Zyklus 7 — 2026-11-30 (siebter 30-Minuten-Takt)
+
+### 1. Auftrag und Ausgangslage
+
+Zyklus 6 hinterließ zwei machbare UI-Punkte: **Prüfsumme als Kette** und
+**Verweigerungs-Verlauf als Sparkline**. Beide sollten an echte Trace-Daten
+gebunden werden. `tool_policy.py` und die `record_success()` /
+`record_failure()`-Verdrahtung aus der Zyklus-4-Rückfrage blieben unangetastet —
+sie stehen unverändert als offene Owner-Entscheidung.
+
+Die Umgebung kam nicht so vor, wie Zyklus 6 sie hinterließ: die Sandbox war
+zurückgesetzt, `.venv` und der laufende Kernel-Prozess fehlten (Abhängigkeiten
+werden beim Checkpoint nicht mitgesichert). Neu aufgebaut: `python3 -m venv
+.venv` plus `aiohttp`, `websockets`, `python-dotenv`, `Flask`, `sentry-sdk`;
+Server wie zuvor auf `0.0.0.0:3004`. Die Datensätze in `data/` waren erhalten.
+
+Danach wurden **echte** Läufe erzeugt (12 Tasks im State, Traces mit 7–8
+Einträgen) — keine erfundenen Zahlen.
+
+### 2. Umgesetzte Punkte
+
+| Prio | Punkt | Umsetzung | Echte Datenquelle |
+|------|-------|-----------|-------------------|
+| P2 | **Prüfsumme als Kette** | `traceChain()` bindet jedes Glied an den Hash des Vorgängers (`h_n = FNV-1a(h_{n-1} + Eintrag)`, Startwert `811c9dc5`). Im Task-Detail: `Prüfsumme als Kette · Kopf … · N Glieder` plus Glieder-Streifen (ein Segment je Trace-Eintrag, Farbe: cyan normal, violett `governance`, rose `fail/denied/blocked`, amber = Kopf). Im Trace-Vergleich: `Kette A … · B … · gemeinsames Präfix X von Y Gliedern · trennt sich bei Schritt N (Phase/Event …)` | `decision_trace[]` vollständig, rein lesend |
+| P2 | **Verweigerungs-Verlauf** | `denialRuns()` zählt je Lauf `tool_execution_capability`-Events und Verweigerungen, chronologisch (max. 30). Karte *Verweigerungs-Verlauf* in *Signale*: Sparkline je Lauf (cyan = ohne Verweigerung, rose = mit), Quote, Spitze, betroffene Läufe, die letzten vier Läufe im Klartext; `denialDays()` ergänzt eine **Tagesquote**, sobald Traces mehr als einen Tag tragen | `decision_trace[]`: `tool_execution_capability.allowed`; Datum aus `task.erstellt` |
+
+Der Ketten-Vergleich liefert echte Information, die eine Einzel-Prüfsumme nicht
+hat: **wo** zwei Läufe auseinanderlaufen. Gemessen mit den beiden neuesten
+Traces: `Kette A 3b73377c · B 27986e67 · gemeinsames Präfix 0 von 7 Gliedern ·
+trennt sich bei Schritt 1 (governance/constitution_allowed ≠
+classification/classified)` — Lauf A beginnt mit dem Governance-Event, Lauf B
+mit der Klassifikation. Das ist der reale Unterschied der beiden Pfade, nicht
+ein Hashwert ohne Aussage.
+
+### 3. Verworfen, blockiert, offen
+
+| Punkt | Status | Begründung |
+|-------|--------|-----------|
+| **Freigabe-Inbox / Gate-Zustand „held"** | **offen — Owner-Freigabe** | Braucht eine dritte Entscheidung in `tool_policy.py` (Kern). Unangetastet. |
+| **Verdrahtung `record_success()` / `record_failure()`** | **offen — Owner-Entscheidung, weiterhin nicht freigegeben** | Würde adaptives Blacklisting aktivieren. Nicht angefasst, nicht umgangen. |
+| **Erfolgspfad mit echtem Modellaufruf** | **blockiert** | Kein Provider-Schlüssel; Relay-Primary `ollama` ohne Dienst, `local` nicht erreichbar. |
+| **Kette mit gespeichertem Kopf (Manipulationsnachweis)** | **verworfen** | Ohne Persistenz ist die Kette bei jedem Rendern neu berechnet und damit kein Beweis. Ein gespeicherter Kopf gehört in `audit.py` (Kern). Die UI nennt sie deshalb ausdrücklich „präfix-vergleichbar, keine Signatur". |
+| **Recall-IDs / Tool-Latenz / Kosten** | **verworfen (dritter bis fünfter Beleg)** | Entstehen in `memory.py` bzw. `executor.py`; keine Preisdaten im State. |
+
+### 4. Additive Backend-Änderungen
+
+**Keine.** Geändert wurden ausschließlich `dashboard.html` (Kategorie D) und
+`tests_dashboard_render.py`. `config.py`, `monitor_server.py`, `tool_policy.py`
+und jedes andere Kernel-Modul blieben unberührt.
+
+### 5. Befunde
+
+| ID | Befund | Wirkung |
+|----|--------|---------|
+| B29 | **Die Tool-Freigabe hängt an gelernten Neural-Gewichten.** Wiederholte Chat-Läufe senken `integration:strategy` (gemessen: 0,78 → 0,564); unter der Schwelle setzt `neural_core.modulate_strategy()` `allow_tools = False` — noch **vor** dem Gate. Danach entstehen keine `tool_execution_capability`-Events mehr (12 von 12 Läufen `allow_tools = false`, 0 Gate-Events). | Die neue Karte behauptet in diesem Zustand nichts: sie nennt die Zahl der Läufe, die Zahl mit `allow_tools = false` und den Grund. Ein leerer Verlauf ist ein Befund, kein Platzhalter. |
+| B30 | **Der Test `TestRwxCapabilityContract` hängt an `data/neural_weights.json`** (gitignored, nicht in `HEAD`). Mit den von den echten Läufen gelernten Gewichten (0,564) war er rot (`capability_declaration_skipped` fehlt), mit dem Ausgangsstand (0,78) grün. Ursache ist die Zustandskopplung des Tests, nicht die UI-Änderung (kein `.py`-Diff). | Gewichte auf den Suite-Stand zurückgesetzt, Kernel neu gestartet; die Kopplung ist hier dokumentiert, damit der nächste Zyklus sie nicht für einen UI-Fehler hält. |
+| B31 | **`0` Verweigerungen heißt nicht `0` Risiko.** Genau das beschreibt ein Beitrag vom 11.09.2026: *„a sandbox produces one kind of record: the deny … the runs that should worry you are the ones where every action was allowed"*. | Die Karte zählt deshalb nur, was im Trace steht, und sagt offen, dass ein Balken erst entsteht, wenn ein Lauf das Gate erreicht. |
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** |
+| Neue Assertions | `Prüfsumme als Kette`, `Glieder`, `Kette A`, `gemeinsames Präfix`, `trennt sich bei Schritt 1`, `chain-link`, `Verweigerungs-Verlauf`, `Läufe mit Gate`, `spark-bar`, `Spitze` |
+| `sanity_check.py` | `Ergebnis: OK` |
+| `node --check` (Inline-Skript, 104 009 Bytes) | OK |
+| HTTP | `/` 200, `/monitor_config` 200, `/healthz` 200 |
+| WebSocket | `init`: 8 echte Phasen, `pipeline_phase = idle`, `settings.ui_theme = studio-dark` |
+
+### 7. Visuelle Abnahme (echter Browser, echte Tasks)
+
+| Zustand | Beleg | Befund |
+|---------|-------|--------|
+| Kette im Task-Detail, 1440 px | `artifacts/zyklus7-kette-1440.png` | `Trace-Prüfsumme 8cb74438 · 7 Einträge`, darunter `Prüfsumme als Kette · Kopf 3b73377c · 7 Glieder`, Streifen mit 7 Segmenten (rose = `model_call_failed`/Timeout, violett = `governance`) |
+| Divergenzpunkt im Vergleich | `artifacts/zyklus7-kette-diff.png` | `Kette A 3b73377c · B 27986e67 · gemeinsames Präfix 0 von 7 Gliedern · trennt sich bei Schritt 1 (governance/constitution_allowed ≠ classification/classified)` |
+| Kette, 390 px | `artifacts/zyklus7-kette-390.png` | Streifen 37–355 px in einem 390-px-Viewport, 16 px hoch, `scrollWidth == clientWidth == 390`, `overflowX 0` |
+| Verweigerungs-Verlauf, 1440 px | `artifacts/zyklus7-verlauf-1440.png` | `0 Gate-Events · Kein Lauf hat das Gate erreicht · 12 Task-Läufe im State, davon 12 mit allow_tools = false` — echter Befund statt leerer Karte |
+| Konsole/Netzwerk | — | **0 Konsolenfehler, 0 fehlgeschlagene Requests** in allen Läufen |
+
+Nicht belegt: der Verweigerungs-Verlauf **mit Balken** ist im laufenden Zustand
+nicht zu sehen, weil kein Lauf das Gate erreicht (B29). Der Pfad ist über den
+Render-Harness abgedeckt (Fixture mit `allowed: false`, `implicit-deny`,
+`status_code: null` — Feldformen aus den echten Zyklus-6-Traces).
+
+### 8. Recherche (Fortschreibung, kein Ersatz)
+
+**Neue Open-Source-Nachbarn:**
+
+| Projekt | Stand | Relevanz für Isaac |
+|---------|-------|--------------------|
+| [halo-record](https://github.com/bkuan001/halo-record) | Apache-2.0, seit 11.06.2026, ~300 Commits | Hash-verkettete „Runtime Records"; der HTML-Report **rechnet die Kette im Browser des Lesers nach**. Genau die Trennung, die Isaacs UI ehrlich zieht: nachrechnen ja, beweisen nein. |
+| [Agentmetry](https://github.com/blitzcrieg1/agentmetry) | Apache-2.0, Alpha, 02.07.2026 | Aufzeichnen, gefährliche Sequenzen erkennen, am Tool-Rand blockieren, Trail in die bestehende SIEM leiten. Isaac hat den Rand, aber kein Blockieren (Modus `advisory`). |
+| [Agent Flight Recorder](https://arxiv.org/html/2609.01931) | arXiv 2609.01931, 01.09.2026 | Hash-Kette + Merkle-Batching + On-Chain-Anker für Long-Horizon-Agenten; nennt den IETF-Entwurf eines hash-verketteten Agent-Audit-Formats. Der akademische Beleg für die Ketten-Richtung. |
+| [approval-gate](https://github.com/vibeclauder/approval-gate) | MIT, 22.07.2026 | Menschliche Freigabe als Checkpoint (deny-by-default) plus hash-verketteter Trail — die Kombination, die Isaacs Gate fehlt. |
+| [chainproof](https://github.com/vajramatt/chainproof) | MIT, Go, SQLite | Lokale Provenienz: ein Binary, eine DB, Chains, die ohne Vertrauen in das Werkzeug prüfbar sind. Vorbild für eine persistierte Kette. |
+| [awesome-auditable-ai](https://github.com/yzhao062/awesome-auditable-ai) | kuratierte Liste, 2026 | Sammelt u. a. **ZTAC** (Ed25519-signierte Hash-Chain), **HOL Guard** (Decision Receipts), **centrol** (SHA-256-Ledger + Policy-Gates), **MakerChecker** (Rollen + Approval-Gates). |
+| [Microsoft agent-governance-toolkit](https://github.com/microsoft/agent-governance-toolkit) | Tutorial 04, 2026 | `AuditLog` mit **Merkle**-Kette und OWASP-ASI-2026-Mapping — Ketten sind dort Standard, nicht Zusatz. |
+
+**Neue Online-Einträge:**
+
+| Datum | Eintrag | Relevanz für Isaac |
+|-------|---------|--------------------|
+| 2026-11-29 | Skillware v0.6.3: hash-verkettetes Dispatch-Audit (SHA-256, `verify_audit_log()`) plus Redaktion von Secrets/PII ([dev.to](https://dev.to/arpa/skillware-v063-tamper-evident-audit-trails-multi-jurisdiction-tax-forms-bundle-integrity--5a3b)) | Kette **und** Redaktion vor dem Schreiben — beides fehlt Isaac; Letzteres wäre `audit.py`. |
+| 2026-09-11 | AuroraIQ: *„the denies are not the record"* ([auroraiq.cloud](https://auroraiq.cloud/en/blog/ai-agent-audit-trail-evidence-plane)) | Stützt B31: die sichtbaren Verweigerungen sind nicht die gefährlichen Läufe. Ein Verlauf ohne Verweigerungen ist kein Entlastungsbeweis. |
+| 2026-09-01 | Agent Flight Recorder, arXiv 2609.01931 | Kette mit Anker; ohne Anker bleibt Isaacs Kette ein Fingerabdruck — bewusst so benannt. |
+
+**Muster, das sich hält:** Die Nachbarschaft behandelt die Hash-Kette inzwischen
+als **Grundausstattung** (Microsoft, Skillware, halo-record, chainproof) und
+legt den Schwerpunkt auf **Verifikation durch Dritte** (Browser-Nachrechnung,
+Offline-Verifier, Anker). Isaacs UI kann nur den ersten Schritt leisten: eine
+Kette, die den Divergenzpunkt zweier Läufe zeigt. Der zweite Schritt —
+persistierter Kopf und Verifier — bleibt Kernel-Arbeit an `audit.py`.
+
+### 9. Offene Prioritäten Zyklus 8
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Gate-Zustand „held" sichtbar machen | Setzt die dritte Entscheidung in `tool_policy.py` voraus — **nur mit Owner-Freigabe** |
+| P1 | Erfolgspfad im Browser | **blockiert** bis ein Provider-Schlüssel gesetzt ist |
+| P1 | `record_*`-Verdrahtung | **offene Owner-Entscheidung**, unverändert |
+| P2 | Kette persistieren (Kopf je Lauf) | `audit.py`-Arbeit; erst damit ist ein gebrochenes Glied nachweisbar |
+| P2 | Verweigerungs-Verlauf mit echten Balken | Braucht Läufe, die das Gate erreichen — aktuell durch B29 verhindert |
+| P3 | Recall-IDs, Tool-Latenz, Freigabe-Inbox | weiterhin Kernel-nah |
+
+---
+
+## Zyklus 7b — 2026-11-30 (Nachprüfung, Vereinfachung, echter Verlaufs-Beleg)
+
+### 1. Auftrag
+
+Kein neuer 30-Minuten-Takt, sondern eine **Nachprüfung von Zyklus 7 mit frischem
+Blick**: vereinfachen, wo es ohne Verhaltensänderung geht; danach den
+Verweigerungs-Verlauf **mit echten Balken** im Browser belegen, ohne Live-Daten
+zu erfinden. `tool_policy.py` und die `record_*`-Verdrahtung blieben erneut
+unangetastet.
+
+### 2. Vereinfachungen (ohne Verhaltensänderung)
+
+| Stelle | Vorher | Nachher | Beleg der Gleichheit |
+|--------|--------|---------|----------------------|
+| FNV-1a | Die Hash-Schleife stand zweimal im File (`traceChecksum` als `feed()`, `traceChain` inline) | Ein Schritt `fnv1a(h, s)` plus `hex8(h)`; beide Funktionen nutzen ihn. Der Kopf der Kette ruft ihn mit dem Vorgänger-Hash als Startwert auf | Prüfsumme **und** alle Glieder-Hashes je Task vor/nach der Änderung verglichen: `diff` leer — `t_abc123` Prüfsumme `a1cf6b19`, Kopf `ad54613f`, 10 Glieder; `t_def456` Prüfsumme `ae723fcf`, Kopf `2f690485`, 5 Glieder |
+| Gate-Events | `policyStats()` filterte `tool_execution_capability` selbst, `denialRuns()` ein zweites Mal | Ein Helfer `gateEvents(t)` liefert die Daten aller Gate-Prüfungen eines Laufs; beide lesen ihn | Inline-Skript **104 009 → 103 953 Zeichen** (−56), `node --check` OK, Suite unverändert 279 OK |
+
+Nicht vereinfacht (bewusst): die beiden unterschiedlichen Default-Werte für
+`phase` (`''` in der Prüfsumme, `'event'` in der Kette). Sie zu vereinheitlichen
+hätte die angezeigten Hashes verändert — genau keine Verhaltensänderung wäre das
+nicht gewesen.
+
+### 3. Fehler gefunden und behoben (Zyklus-7-Regression)
+
+| Befund | Messung | Fix |
+|--------|---------|-----|
+| **B32 — Kartenkopf lief bei 390 px aus der Karte.** Die Überschrift *Verweigerungs-Verlauf* trägt seit Zyklus 7 **zwei** Badges; `.info-card h3` ist `display:flex` ohne `flex-wrap`. | 390 px: `h3` 323 px Platz, Inhalt **397 px**; zweites Badge endete bei **431 px**, Karte bei **368 px**. `documentElement.scrollWidth` blieb trotzdem 390 — die Zyklus-7-Prüfung „`overflowX 0`" war also richtig und trotzdem nicht ausreichend, weil der Body den Überlauf abschneidet statt zu scrollen. Nur diese eine Karte war betroffen (`clipped`-Zählung: 1). | Eine Regel `.info-card h3.wrap { flex-wrap: wrap; row-gap: 4px; }` und `class="wrap"` an genau dieser Kopfzeile. Danach: `h3` 323 == 323 px, Badges enden bei 357 und 170 px, **0** abgeschnittene Kartenköpfe. Eine Assertion im Render-Harness hält die Umbruch-Klasse fest. |
+
+### 4. Beleg: Verweigerungs-Verlauf mit echten Balken
+
+Der Verlaufs-Pfad war in Zyklus 7 nur über den Harness belegt, weil B29 alle
+Läufe vor dem Gate abfing. Für diesen Beleg wurde **kein Datensatz geschrieben
+und keine Zahl gesetzt**, sondern der Kernel selbst befragt: drei echte
+Chat-Aufträge über den WebSocket (`Suche: Wetter Berlin`, `Suche: Python 3.13
+Release Notes`, `Browser auf GitHub` / `Suche: Isaac Dashboard`) — die Strategie
+erlaubte diesmal Werkzeuge (`integration:strategy 0.76`), also erreichten die
+Läufe das Gate.
+
+| Lauf | Status | Gate-Events | Verweigerungen | Quelle |
+|------|--------|-------------|----------------|--------|
+| `f7ac7aa1` | done | 3 | 3 | `implicit-deny` (`catalog_public_stackoverflow_search`, `bridge_copilot_agent`, `bridge_jules`) |
+| `9213e809` | done | 3 | 3 | `implicit-deny` (`catalog_public_stackoverflow_search`, `bridge_grok_agent`, `catalog_public_github_repo_search`) |
+| `9468fe11` | done | 3 | 3 | `implicit-deny` (`catalog_public_stackoverflow_search`, `catalog_public_github_repo_search`, `bridge_copilot_agent`) |
+
+Gemessen im Browser (1440 px, Theme `studio-dark`): Karte *Verweigerungs-Verlauf*
+mit Kopf `9 von 9 verweigert · 3 Läufe mit Gate`, **drei** Balken à 22 × 49 px,
+`Quote 100% · Spitze 3 · 3 von 3 Läufen betroffen`, darunter die drei Läufe im
+Klartext mit Uhrzeit und `3 von 3 · 100%`. Bei 390 px: Balken bei x = 34/59/84,
+`scrollWidth == clientWidth == 390`.
+
+| Zustand | Beleg |
+|---------|-------|
+| Karte 1440 px | `artifacts/zyklus7b-verlauf-karte-1440.png` |
+| Signale 1440 px (Kontext) | `artifacts/zyklus7b-signale-1440.png` |
+| Karte 390 px (nach dem Umbruch-Fix) | `artifacts/zyklus7b-verlauf-balken-390.png` |
+
+### 5. Was der Beleg nicht sagt
+
+Alle drei Läufe enden bei **100 % Verweigerung** und alle Verweigerungen kommen
+aus `implicit-deny` — die Werkzeuge sind im Katalog nicht als Capability
+deklariert. Ein Balken mit `allowed = true` existiert weiterhin nicht; der
+Verlauf zeigt also die **eine** Hälfte des Gates. Das ist die reale Verteilung,
+nicht die erwartete, und die Karte behauptet nichts darüber hinaus.
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** |
+| `tests_dashboard_render` nach der letzten Änderung | **9 Tests OK** |
+| Hash-Gleichheit vor/nach der Vereinfachung | `diff` leer (Prüfsummen + alle Glieder) |
+| `node --check` (Inline-Skript, 103 953 Zeichen) | OK |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTTP | `/` 200, `/healthz` 200 |
+| Browser | Theme `studio-dark`, 3 Balken, 0 abgeschnittene Kartenköpfe, 0 Konsolen-/Request-Fehler |
+
+### 7. Umfang
+
+Geändert: `dashboard.html` (Kategorie D) und `tests_dashboard_render.py`
+(Kategorie E, eine Assertion). **Kein** Kernel-Modul, `tool_policy.py`
+unverändert, `record_success()`/`record_failure()` weiterhin **nicht**
+verdrahtet. Die Gewichte in `data/neural_weights.json` blieben auf dem
+Suite-Stand (0,76) — die Läufe kamen ohne Eingriff am State durch das Gate.
+
+### 8. Recherche
+
+In diesem Nachprüfungs-Abschnitt **keine neue Recherche** — die Nachbarschafts-
+und Online-Liste aus Zyklus 7 (§8, sieben Projekte, drei datierte Einträge)
+bleibt unverändert gültig. Der nächste reguläre Takt setzt sie fort.
+
+### 9. Offene Prioritäten (unverändert gegenüber Zyklus 7, §9)
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | Gate-Zustand „held" sichtbar machen | Setzt die dritte Entscheidung in `tool_policy.py` voraus — **nur mit Owner-Freigabe** |
+| P1 | Erfolgspfad im Browser | **blockiert** bis ein Provider-Schlüssel gesetzt ist |
+| P1 | `record_*`-Verdrahtung | **offene Owner-Entscheidung**, unverändert |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | Erst dann entsteht ein Balken mit `allowed = true`; `tool_policy.py`/Katalog, also Kernel |
+| P2 | Kette persistieren (Kopf je Lauf) | `audit.py`-Arbeit |
+| P3 | Recall-IDs, Tool-Latenz, Freigabe-Inbox | weiterhin Kernel-nah |
+
+## Zyklus 8 — 2026-12-01
+
+### 1. Auftrag
+
+Regulärer 30-Minuten-Takt. §9 aus Zyklus 7 führt vier Punkte, alle kernel- oder
+owner-blockiert (Gate-Zustand „held", Erfolgspfad ohne Provider-Schlüssel,
+`record_*`-Verdrahtung ohne Freigabe, Capability-Deklaration in `tool_policy.py`).
+Für diesen Takt war damit kein P1-Punkt machbar — also ein reiner Kategorie-D-Punkt.
+
+### 2. Befund (gemessen, nicht vermutet)
+
+`grep -c '@media print' dashboard.html` ergab **0**. Das Cockpit hatte elf Ansichten,
+eine Befehlspalette, vier Themes und einen Druckknopf-freien Verweigerungs-Verlauf:
+Alles, was das Dashboard belegt, war nur auf dem Bildschirm lesbar. Für ein System,
+dessen Kernaussage „auditierbare Evidenz" ist, ist das eine funktionale Lücke, keine
+Optik-Kosmetik: Wer einen Lauf belegen will, konnte ihn nicht mitnehmen.
+
+### 3. Umsetzung: Belegblatt (Ansicht 11)
+
+Neue Ansicht `evidence` — `renderEvidenceStage()` — mit fünf Abschnitten:
+
+| Abschnitt | Inhalt | Quelle |
+|-----------|--------|--------|
+| Zählwerk | Task-Läufe, Läufe mit Gate, Prüfungen, verweigert, erlaubt, Quote, unklare Ausführungen, Audit-Puffer | `tasks[]`, `audit.total_buffer` |
+| Policy-Gate nach Quelle | Prüfungen je Quelle, verweigerte Werkzeuge, Modus, nicht deklarierte Capability | `policyStats()` |
+| Verlauf je Tag | Läufe / Prüfungen / Verweigert / Quote je Tag | `denialDays()` |
+| Läufe mit Gate-Event | je Lauf: Status, Zeit, Verweigert/Prüfungen, Quote | `denialRuns()` |
+| **Nicht in diesem Blatt** | vier bis fünf Sätze darüber, was der Beleg *nicht* sagt | abgeleitet aus den Zählern |
+
+Der letzte Abschnitt ist der eigentliche Unterschied: Das Blatt nennt seine Grenzen
+selbst — keine Antwortqualität, kein Blick über den Puffer hinaus, und ob ein
+erlaubter Balken existiert, wird **gezählt** (`allowed = checks - denied`) und nicht
+behauptet. Fehlt eine Quelle, steht die Lücke als Lücke da („Ohne Gate-Event entsteht
+kein Tag"), niemals eine 0 mit Bedeutung.
+
+Ergänzt: Nav-Eintrag 11, Befehlspalette („Belegblatt" und „Belegblatt drucken"),
+Titel `BELEG · WAS MESSBAR IST`, und ein `@media print`, das Header, beide
+Seitenleisten, Panel-Kopf, Palette und Toasts ausblendet und das Blatt schwarz auf
+weiß setzt (Theme-Variablen sind auf Papier unbrauchbar).
+
+### 4. B33 — der Verlauf überlebt keinen Neustart (Befund, nicht behoben)
+
+Beim Aufbau des Belegs fiel auf: `data/isaac.db` enthält **81** Zeilen in
+`task_results`, die Live-Task-Liste meldete nach dem Neustart aber **0**. Der
+Verweigerungs-Verlauf und das Belegblatt lesen ausschließlich den Live-Puffer —
+nach einem Neustart ist die Evidenz im UI weg, obwohl sie in der Datenbank steht.
+Das ist eine Herkunftsfrage der Daten (Hydration im Monitor/Task-Store), also
+Kategorie B/C, **nicht** in diesem Takt angefasst. Festgehalten als offener Punkt.
+
+### 5. B34 — Mobil-Überlauf des Blatts (behoben)
+
+Erste Messung bei 390 px: Blatt **393 px** breit, **64** Knoten über dem Viewport
+(`docOverflow` blieb 0, weil der Scroll-Container den Überlauf aufnahm — der Fehler
+war also unsichtbar, aber vorhanden). Fünf Spalten mit ISO-Zeitstempeln sprengten
+die Breite. Fix scoped auf `max-width: 520px`: Blatt-Padding 12/10 px, Tabellen
+0,62 rem, Zellen 3/4 px, plus `overflow-wrap: anywhere` an den Zellen.
+Nachher: Blatt **345 px** bei 390 px Fenster, **0** auslaufende Knoten.
+
+### 6. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---------|----------|
+| Volle Suite (`tests_phase_a_stabilization`, `tests_state_io`, `tests_provider_configuration`, `tests_dashboard_render`) | **279 Tests OK** |
+| Neue Assertions (Belegblatt, Zählwerk, Quellen, Tag, Läufe, Grenzen, Herkunft, Druck-Aktion) | grün, im bestehenden Render-Test |
+| `node --check` (Inline-Skript, 110 504 Zeichen) | OK |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTTP `/` und `/healthz` | 200 / 200 |
+| WS (`ws://…:3004/ws`) | `init`-Frame, `tasks_request` → `tasks` |
+| Browser 1440 px (Theme `studio-dark`) | Blatt 815 px, `docOverflow` 0, kein `undefined`/`NaN` |
+| Druck-Emulation (Chromium `media: print`) | `body` #fff / Text #000, Blattrahmen 0 px, Header und beide `aside` `display: none` |
+| Browser 390 px | Blatt 345 px, 0 auslaufende Knoten |
+
+Die Zahlen im Screenshot sind echte Läufe dieses Takts: `22479fbc` (16:06:26) und
+`8ad93051` (16:07:59), je **3 Gate-Events**, alle `implicit-deny` — 6 von 6
+verweigert, Quote 100 %, 91 Audit-Einträge im Puffer. Keine Zahl wurde gesetzt.
+
+### 7. Umfang
+
+Geändert: `dashboard.html` (Kategorie D, ~120 Zeilen JS + CSS) und
+`tests_dashboard_render.py` (Kategorie E, neun Assertions). **Kein** Kernel-Modul,
+`tool_policy.py` unverändert, `record_success()`/`record_failure()` weiterhin nicht
+verdrahtet, `data/neural_weights.json` unverändert (0,7141 auf `integration:strategy`).
+
+### 8. Recherche (Stand 2026-12-01)
+
+Der Begriff „Beleg" ist in der Nachbarschaft angekommen — belastbar belegt:
+
+| Fund | Datum | Was es zeigt | Delta zu Isaac |
+|------|-------|--------------|----------------|
+| [agentmetry](https://github.com/blitzcrieg1/agentmetry) (Apache 2.0, public alpha) | 2026-07-02 | `agentmetry export --evidence` / `--compliance-digest`, `verify` rechnet den Evidence-Pack-Hash nach, `prove` liefert einen Inclusion-Proof, JSONL-Kette | Isaac hat die Kette, aber **keinen Export**: das Blatt ist Ansicht, keine Datei |
+| [AgentLens](https://new.benhalpern.com/spanobserver/agentlens-ai-agent-audit-trail-hash-chaining-opentelemetry-and-mcp-33i) | 2026-11-15 | SHA-256-Kette über jedes Event, Bruch genau an der manipulierten Zeile; Hinweis, dass es **keine Signatur** ist | Isaac sagt das schon („gleiche Bauart, nicht gleiche Gewähr"); ein Signaturnachweis fehlt beiden |
+| [agentlighthouse](https://github.com/neural-nomad1709/agentlighthouse) | 2026 | explizites Deny schlägt Allow, ungelistet = `default` deny-all; Evidence-Dashboard mit „blocked-or-held rate", p50/p95, Farbdisziplin: `unverified` amber, **nie** rot „BROKEN" | Isaac hat die Farbdisziplin („unklar → Mensch"), aber keine p95 und keinen Held-Zustand |
+| [AgenTrust Telemetry v2](https://agentrust-io.com/research/agentrust-telemetry/v2/paper.pdf) + [Acceptance Before Export](https://agentrust-io.com/research/telemetry-evidence-acceptance/v3/paper.pdf) | 2026-10-01 | „sampled operational telemetry is complete audit evidence" ist ein **Fehlschluss**; Vollständigkeit ist eine Produzenten-Behauptung, die der Akkumulator protokolliert, nicht misst | genau die Haltung von „Nicht in diesem Blatt" — Isaac formuliert sie nur, jene formalisieren sie |
+| [OTel GenAI + Weaver live-check](https://opentelemetry.io/blog/2026/agent-harness-genai-instrumentation) | 2026 | SemConv-Verstöße als `violation`/`improvement`/`information`, Nonzero-Exit bei Verstoß | Isaac prüft seine Traces nicht gegen ein Schema — offener Punkt |
+| AIM (OpenA2A) Observability | 2026 | Authorization-Spans mit `agent.id`, Capability, Outcome über OTLP | Isaacs Gate-Events sind trace-lokal, nicht OTLP-fähig |
+
+Damit ist die Einordnung ehrlich: **das Belegblatt ist keine Erfindung**, es ist der
+Anschluss an einen Trend (agentmetry, agentlighthouse, AgenTrust) — mit einer
+Eigenheit, die dort so nicht steht: der ausdrückliche Negativ-Abschnitt als Teil des
+Dokuments. Nächster sinnvoller Schritt wäre kein neues Panel, sondern `--evidence`:
+das Blatt als JSON/Markdown-Datei mit denselben Zählern, damit es den Puffer überlebt
+(B33). Das braucht einen Schreibpfad — also Owner-Entscheidung, nicht UI.
+
+### 9. Offene Prioritäten
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | **B33** Verlauf nach Neustart aus `task_results` hydratisieren | Kategorie B/C; ohne das ist jede Evidenz nur bis zum nächsten Restart sichtbar |
+| P1 | Gate-Zustand „held" sichtbar machen | dritte Entscheidung in `tool_policy.py`, nur mit Owner-Freigabe |
+| P1 | Erfolgspfad im Browser | blockiert ohne Provider-Schlüssel |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Beleg als Datei (`--evidence`-Äquivalent) | braucht Schreibpfad; würde B33 entschärfen |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | p95 und Held-Quote im Verlauf | Vorbild agentlighthouse; reine UI, sobald der Zustand existiert |
+
+## Zyklus 9 — 2026-12-01
+
+### 1. Auftrag
+
+Leitthema: **Evidenz überlebt den Neustart.** Nach Zyklus 8 stand der Beleg nur im
+Live-Puffer: nach einem Serverstart zeigte der Verlauf 0 Läufe, obwohl 81 Zeilen in
+`task_results` lagen. Dazu der selbst benannte nächste Schritt `--evidence`
+(dasselbe Blatt als Datei).
+
+### 2. Befund am realen Bestand (nicht angenommen)
+
+Vor jeder Zeile Code wurde geprüft, was tatsächlich gespeichert ist:
+
+| Quelle | Was drin steht | Was **nicht** drin steht |
+|---|---|---|
+| `task_results` (89 Zeilen) | `id, ts, description, result, score, iterations, provider, tags` | **keine Spalte für den Decision Trace**, kein Status |
+| `audit.jsonl` · `typ="task"` (344) | `task_id, status, score, detail, ts` | Status nur `created`/`running`/`done`/`tool_result` — **kein `failed`** |
+| `audit.jsonl` · `typ="capability"` (105) | `task_id, allowed, resource, policy_source, reason, ts` | kein `mode`, kein `declared` |
+| Identitäten | alle **89** `task_results`-IDs kommen in den `task`-Events vor; **7** Läufe haben `capability`-Events | zwei weitere `capability`-IDs (`t-trace-*`) stammen aus Tests |
+
+Daraus folgt: der **Lauf** kommt aus `task_results`, der **Status** aus dem letzten
+`task`-Event, die **Gate-Prüfungen** aus den `capability`-Events. Alles andere bleibt
+Lücke. Ein Trace lässt sich nicht rekonstruieren, weil er nie geschrieben wurde.
+
+### 3. Umsetzung
+
+**Neu: `monitor_evidence.py`** (Kategorie D, rein lesend, kein Kernel-Import):
+`persisted_runs()` liest `task_results` (read-only SQLite-URI) und `audit.jsonl`
+einmal je Änderung (Cache 2 s, weil der WS-Poll im 0,5-s-Takt läuft) und baut
+Läufe im Format der Live-Tasks. `merge_runs()` legt Live-Läufe zuerst und ergänzt
+nur, was nicht live ist — nie überschreiben, nie duplizieren.
+
+**Status als Lücke:** `done` ist final, `running` nicht. Ein Lauf mit letztem
+Audit-Stand `running` bekommt `status: null`, `status_letzter: "running"`,
+`status_final: false`. Die UI zeigt `— (audit: running, kein Abschluss)`. Vorher
+hätte sie „running" behauptet — also einen laufenden Task, der seit Stunden fertig ist.
+
+**`monitor_server.py`:** `_tasks_payload()` liefert live + persistiert plus
+`herkunft_meta` (live / persistiert / mit Trace / ohne Trace). Alle drei
+`tasks`-Sendestellen nutzen ihn.
+
+**`dashboard.html`:** `persistedStats()`; Verlaufskarte und Belegblatt zeigen
+„davon aus der Datenbank", „davon ohne gespeicherten Trace"; das Blatt nennt die
+drei neuen Lücken (Status, `mode`/`declared`, Ausführungsereignisse).
+
+**Export (zwei Wege, ein Text):** `evidenceModel()` ist die einzige Zählquelle;
+`renderEvidenceStage()` und `evidenceMarkdown()` lesen dasselbe Modell, damit
+Bildschirm und Datei nicht auseinanderlaufen können. `exportEvidence()` schreibt
+per `POST /api/evidence/export` eine Serverkopie (`workspace/evidence/beleg-*.md`
++ `.json`, nur von localhost) **und** lädt dieselbe Datei herunter; beide tragen
+denselben SHA-256, den der Browser vor dem Senden berechnet.
+
+### 4. Der Beleg: Vorher → Neustart → Nachher
+
+Echter Lauf über den WebSocket (`087b5aa2`), dann Server beendet (PID 11876) und
+neu gestartet (PID 12751). Vorher: 1 live + 89 aus der DB. Nachher: 0 live, 90 aus
+der DB — dieselben Gate-Läufe, dieselben Zahlen.
+
+| Kennzahl | vor dem Neustart | nach dem Neustart |
+|---|---|---|
+| Task-Läufe sichtbar | 90 (1 live / 89 DB) | 90 (0 live / 90 DB) |
+| Läufe mit Gate-Event | 8 | **8** (identische IDs) |
+| Gate-Prüfungen | 24 | **24** |
+| davon verweigert / erlaubt | 24 / 0 | **24 / 0** |
+| Verlauf je Tag | 30.11.: 5/15 · 01.12.: 3/9 | **unverändert** |
+| Läufe ohne Trace (Lücke) | 82 | 82 |
+
+Der Dateidiff der beiden Exporte zeigt **nur** die ehrlichen Verschiebungen:
+live 1→0 / DB 89→90, `unklar` 1→0 und Audit-Puffer 72→44 (beides live-only Zähler),
+`mode`/`declared` unbekannt statt aus dem Live-Trace, und der Status von `087b5aa2`
+von `done` auf `— (audit: running, kein Abschluss)` — sein Abschluss wurde nie
+persistiert. Die Gate-Zahlen und alle Laufzeilen sind im Diff **nicht** enthalten.
+
+### 5. Datei = Ansicht (nachgewiesen, nicht behauptet)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Download (`beleg-20261201-113554.md`) | 3390 B, `sha256 3d114f81…` — identisch mit dem im Browser berechneten Hash |
+| Serverkopie aus genau dieser Datei (`POST`, localhost) | `workspace/evidence/beleg-20261201-163612.md`, 3390 B, gleicher Hash, `cmp` leer |
+| DOM ↔ Markdown (im Browser verglichen) | `equal: true`, 0 Abweichungen in Zählwerk, Tages- und Lauf-Tabelle |
+| Nach dem Neustart erneut | Export 3408 B, `sha256 5f581aae…`, DOM ↔ Datei wieder `equal: true` |
+| Nach den Text-Ergänzungen | Export 3589 B, `sha256 e8449374…`, DOM ↔ Datei `equal: true` |
+
+Der Preview-Tunnel kommt **nicht** von localhost; die Serverkopie antwortet dort
+ehrlich mit 403 („Beleg-Export nur von localhost"), der Download funktioniert
+trotzdem — die Statuszeile nennt beides. Die Serverkopie wurde deshalb vom
+Workspace aus mit genau der heruntergeladenen Datei geschrieben.
+
+### 6. B35 — Mobil-Layout des Blatts (behoben)
+
+Der 390-px-Screenshot zeigte die Tabelle dreispaltig zusammengequetscht
+(„davon ohne gespeichert en Trace"). Gemessen: 0 auslaufende Knoten, aber unlesbar.
+Fix scoped auf `max-width: 520px`: die Spalte „Quelle im Datensatz" wird
+ausgeblendet (sie steht im Export), der Blattkopf stapelt. Nachher 390 px:
+Blatt **345 px**, 0 auslaufende Knoten, `td.src` → `display: none`,
+`.sheet-head` → `column`. Bei 1440 px bleibt die Spalte sichtbar (Blatt 815 px).
+
+### 7. Validierung (ausgeführt)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Volle Suite | **284 Tests OK** (279 + 5 neue Persistenz-/Export-Tests) |
+| `tests_dashboard_render` | **14 Tests OK** |
+| `node --check` (Inline-Skript, 119 100 Zeichen) | OK |
+| `sanity_check.py` | `Ergebnis: OK` |
+| HTTP `/`, `/healthz` | 200 / 200 |
+| WS `:3004/ws` | `init`, `tasks_request` → 90 Tasks, `herkunft_meta` korrekt |
+| Server-Neustart | Live 0 → 90 persistierte Läufe, 8 Gate-Läufe mit identischen IDs |
+| Druck-Emulation | `body` #fff / #000, Blattrahmen 0, Header und `aside` `display: none` |
+| 1440 / 390 px | Overflow 0 / 0, 0 auslaufende Knoten |
+
+### 8. Umfang
+
+Geändert: `monitor_evidence.py` (neu, D), `monitor_server.py` (D, Payload + Route),
+`dashboard.html` (D), `tests_dashboard_render.py` (E, 5+2 Tests, 3 Assertions).
+`tool_policy.py`, `executor.py`, `memory.py` und `data/neural_weights.json`
+unverändert; `record_*` weiterhin nicht verdrahtet.
+
+### 9. Recherche (Stand 2026-12-01)
+
+Die Nachbarschaft löst genau diese Lücke — mit einem Muster, das Isaac noch fehlt:
+
+| Fund | Datum / Lizenz | Wie es die Persistenz-/Export-Lücke löst |
+|---|---|---|
+| [chainproof](https://github.com/vajramatt/chainproof) | 2026-08-16, MIT | durable missions, append-only Checkpoints; `chainproof export RUN_ID proof.json` + `verify-file` prüft Kette, Sequenz, Kopf **ohne** Datenbank |
+| [halo-record](https://github.com/bkuan001/halo-record) | MIT | `halo export … -o evidence.csv` **plus** `evidence.csv.manifest.json` mit `csv_sha256` — nachträgliche Bearbeitung bricht den Manifest-Bezug |
+| [agent-receipts/dashboard](https://github.com/agent-receipts/dashboard) | Go, lokal | reiner Leser auf der SQLite-Receipt-DB; Verify strukturell (ohne Schlüssel) oder vollständig (Ed25519) |
+| [agent-runner](https://github.com/Codagent-AI/agent-runner/blob/main/docs/run-state-and-audit.md) | — | Run-State **außerhalb** der Session: `state.json`, `audit.log` (JSONL), `run-metrics.json` — „inspected, resumed, debugged, audited after the CLI exits" |
+| [agentlog](https://github.com/rutts29/agentlog) | — | normalisiert on-device-Artefakte in ein **SQLite-Evidence-Ledger**; Dashboard und MCP lesen nur |
+| [agentpaas audit-export](https://github.com/AgentPaaS-ai/agentpaas/blob/main/docs/audit-export.md) | — | `audit export --output audit.jsonl`, `audit verify --file` prüft `seq`/`prev_hash`/`record_hash` auf einer zweiten Maschine |
+| [agentlens](https://github.com/agentkitai/agentlens) | MIT | flugschreiberartige Hash-Kette, explizit für EU-AI-Act-Art.-12-Rechenschaft |
+| [pushary](https://pushary.com/docs/agents/audit-log) | — | „Verifiable export" als JSON mit Kette + signierten Checkpoints, Prüfung ohne Konto/Schlüssel/Netz |
+| [durable-agents](https://github.com/AleBrito124356/durable-agents) | — | SQLite-Job-Store + JSONL-Logs sind die Quelle; das Dashboard ist ein statischer Leser davon |
+| [agent-replay](https://github.com/clay-good/agent-replay) | — | `export --format json/jsonl/golden` aus SQLite-Traces |
+
+**Was das für Isaac heißt:** Alle zehn trennen *Aufzeichnung* (per Run persistiert)
+von *Anzeige* (reiner Leser) — Isaac hat beides vermischt: der Trace lebt nur im
+Executor-Speicher, `task_results` hält nur das Ergebnis. Solange das so ist, kann
+kein Export die Gate-Zahl eines Laufs belegen, außer sie steht zufällig im Audit.
+Konkret offen: (a) Trace je Lauf persistieren (Kernel, Owner-Freigabe),
+(b) Manifest mit `md_sha256` + Kettenkopf (UI/Monitor, klein), (c) portables
+`verify` über die Kette (braucht (a)).
+
+### 10. Offene Prioritäten
+
+| Prio | Punkt | Anmerkung |
+|------|-------|-----------|
+| P1 | **Trace je Lauf persistieren** (B33-Rest) | `executor.py`/`audit.py`; ohne das bleibt die Gate-Zahl persistierter Läufe eine Rekonstruktion aus dem Audit |
+| P1 | Manifest + Kettenkopf beim Export | Vorbild halo-record/chainproof; klein, aber ohne (P1) nur über Live-Traces ehrlich |
+| P1 | Gate-Zustand „held" | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |
+
+## Zyklus 10 — 2026-12-01
+
+**Leitthema: Ein Beleg, den man ohne Dashboard prüfen kann — und der erkennt, wenn jemand ihn verändert hat.**
+
+Zyklus 9 endete mit einer ehrlichen Lücke: das Belegblatt überlebt den Neustart, aber die Datei war nur ein Markdown-Blatt — ihre Herkunft musste man glauben. Zyklus 10 liefert das Manifest und einen Prüfpfad, der ohne Isaac läuft.
+
+### Erst der Bestand, dann der Kettenkopf
+
+Read-only gelesen (`data/isaac.db` → `task_results`, 99 Zeilen; `audit.jsonl`), bevor eine Zeile Code entstand:
+
+| Feld | Woher | Im Kopf? | Warum |
+|---|---|---|---|
+| `id` | `task_results.id` | ja | Identität des Laufs |
+| `ts` | `task_results.ts`, auf 19 Zeichen gekürzt wie im Blatt | ja | Reihenfolge, im Blatt sichtbar |
+| `checks` | Anzahl `capability`-Events je `task_id` | ja | genau die Zahl der Spalte |
+| `denied` | davon `allowed !== true` | ja | genau die Zahl der Spalte |
+| `allowed` | `checks − denied` | ja, abgeleitet | im Blatt als Zeile |
+| `quelle` | `herkunft` (`live` / `task_results`) | ja | Provenienz, im Blatt benannt |
+| Status | letztes `task`-Event | **nein** | Audit kennt kein `failed`, viele Läufe haben keinen Abschluss |
+| `mode`, `declared` | in keinem Event vorhanden | **nein** | nicht erfindbar |
+| Ausführungsereignisse | nur im Speicher des Executors | **nein** | nicht persistiert |
+
+Ein Kopf über Felder, die es nicht gibt, wäre Zierde. Der Kopf deckt genau die Zeilen, die das Blatt zeigt — und die drei Lücken stehen als `luecken[]` im Manifest.
+
+### Eine Formel, zwei Sprachen
+
+```
+sha256(utf8('id|ts|checks|denied|allowed|quelle|prev')) -> hex; genesis prev=''
+```
+
+Python: `monitor_evidence.chain_link()` (hashlib). Browser: `chainLink()` (crypto.subtle). Ein Test nagelt die Zeichenkette auf einen festen Hash fest (`chain_link_is_pinned_to_one_canonical_string`), damit beide Seiten nicht unbemerkt auseinanderlaufen.
+
+### Das Manifest
+
+`beleg-<stamp>.manifest.json`, Schema `isaac-evidence-manifest/1`:
+
+| Feld | Inhalt |
+|---|---|
+| `schema` | `isaac-evidence-manifest/1` |
+| `erzeugt` / `erzeugt_iso` | Blattzeit + vollständiger UTC-Zeitpunkt (ISO 8601) |
+| `datei`, `bytes`, `md_sha256` | Name, Größe und SHA-256 des Blatts |
+| `kennzahlen` | `task_laeufe`, `laeufe_mit_gate`, `pruefungen`, `verweigert`, `erlaubt` — aus demselben `evidenceModel()`, das das Blatt rendert |
+| `fenster` | „letzte 30 Läufe mit Gate-Event, aufsteigend nach ts" |
+| `quellen`, `herkunft` | woher die Felder stammen, live/DB-Zahl |
+| `chain_format`, `chain_head`, `laeufe[]` | Kette mit `prev_hash`/`hash` je Glied |
+| `luecken[]` | die drei nicht ableitbaren Punkte, ausdrücklich benannt |
+| `verification` | Urteil des Servers beim Schreiben (nur in der Serverkopie) |
+
+Beim Schreiben prüft der Server **unabhängig**: `persisted_gate_summary()` liest `task_results`/`audit.jsonl` selbst, `verify_pair()` prüft Blatt + Manifest, das Ergebnis steht als `verification` im Manifest, `close.stimmig` in der Antwort.
+
+### Der Prüfpfad
+
+`python verify_evidence.py <blatt.md> [--manifest …] [--json]` — kein Dashboard, keine Datenbank, kein Schlüssel, nur zwei Dateien. Fünf Prüfungen: `md_sha256`, `bytes`, `zahlen_blatt_manifest`, `kette` (jedes Glied neu gerechnet, in Manifest-Reihenfolge), `kette_gegen_kennzahlen` (Summen). Exit-Codes: **0** unverändert, **1** Abweichung, **2** Datei nicht lesbar.
+
+### Beide Richtungen, echte Läufe
+
+**Erfolg** (Download 16:54, `beleg-20261201-115424.md`, 3589 B, `sha256 d0644a55…`, Manifest 3691 B):
+
+```
+[OK] schema · md_sha256 · bytes · zahlen_blatt_manifest · kette · kette_gegen_kennzahlen
+Kettenkopf 306994490deb… aus 8 Gliedern
+ERGEBNIS  Beleg unverändert  (Exit 0)
+```
+
+**Negativ 1 — ein Zeichen im Blatt** („Task-Läufe sichtbar 99 → 98"), gleiche Größe, gleiche Zahlenbreite:
+
+```
+[FEHL] md_sha256: Datei 8462caf7743d… · Manifest d0644a55227c…
+[FEHL] zahlen_blatt_manifest: task_laeufe: Blatt 98 ≠ Manifest 99
+ERGEBNIS  Abweichung: md_sha256, zahlen_blatt_manifest.   (Exit 1)
+```
+
+**Negativ 2 — Manifest-Zahl** (`verweigert 24 → 23`): Exit 1, `zahlen_blatt_manifest` und `kette_gegen_kennzahlen`.
+**Negativ 3 — Kettenglied** (`checks 3 → 4`): Exit 1, `kette: Glied 3 (f7ac7aa1): hash passt nicht zu den Feldern; Glied 4 (9468fe11): prev_hash passt nicht zur Vorgängerkette` — ein Eingriff in ein Glied bricht alle folgenden.
+**Negativ 4 — Aufruffehler** (Manifest fehlt): Exit 2 mit klarer Meldung, nicht als „bestanden" getarnt.
+
+### Ansicht, Datei, Manifest und Prüfausgabe zeigen dasselbe
+
+| Ort | SHA-256 | Kettenkopf | Zahlen |
+|---|---|---|---|
+| Browser (Blattkopf) | `d0644a55227c…` | `306994490deb0090…`, 8 Läufe | 99 · 8 · 24 · 24 · 0 |
+| Datei (sha256sum) | `d0644a55…` | – | 99 · 8 · 24 · 24 · 0 |
+| Manifest | `md_sha256 = d0644a55…`, 3589 B | `306994490deb…`, 8 Glieder | identisch |
+| `verify_evidence.py` | `d0644a55…` | `306994490deb…` | identisch |
+
+Der Browser prüft seine eigene Ausgabe mit denselben fünf Regeln (`verifyLocal()`): **5/5**. Die Serverkopie (localhost) prüft zusätzlich gegen den eigenen DB-Lesestand: **7/7** inklusive `server_abgleich: Manifest nennt 8 persistierte Läufe · Server liest 8`.
+
+### Neustart
+
+Server 12751 → beendet → neu gestartet (PID 15237), HTTP 200/200. Gate-Zahlen und Kettenkopf **identisch**: 8 Läufe, 24 Prüfungen, 24 verweigert, 0 erlaubt, Kopf `306994490deb…`. Das heruntergeladene Paar wurde nach dem Neustart erneut offline geprüft: Exit 0.
+
+**Befund am Rande:** `Task-Läufe sichtbar` stieg 93 → 99, weil jeder Serverstart seine eigenen Smoke-Tasks schreibt (`code: sortiere eine Liste`, `Suche: Wetter Berlin`, `unterbrochener CHAT`, 16:51:31 und 16:52:32). Das Blatt zählt sie wahrheitsgemäß mit; die Gate-Zahlen bleiben unberührt. Neuer Punkt P2: Boot-Tasks markieren oder ausschließen.
+
+### Optik/Funktion: Verifikationszeile im Blattkopf
+
+Sichtbarer Status direkt im Blatt: `✓ Verifikation: Browser 5/5 · Server nicht erreichbar · Manifest … (3691 B)` plus SHA-256 und Kettenkopf, jeweils mit vollem Wert im `title`.
+
+Der erste Einbau **brach** die 1440-px-Ansicht: die Zeile stand in der linken Kopfspalte, der unbrechbare Dateiname lief in die Export-Spalte. Gemessen, dann behoben — eigene Zeile unter dem Kopf, `overflow-wrap:anywhere`, `flex-wrap:wrap`, `min-width:0`:
+
+| Messung | 1440 px | 390 px | Druck |
+|---|---|---|---|
+| Überlappung Verifikation ↔ Export | **0 px²** | – | – |
+| Text über den Viewport | 0 Knoten | 0 Knoten | – |
+| `scrollWidth` | 815 (Blatt) | **390** bei `innerWidth 390` | – |
+| auslaufende Knoten | 0 | **0** | – |
+| Schrift/Hintergrund | – | – | `#000` auf `#fff`, Header + `aside` aus, Verifikationszeile sichtbar |
+
+### Recherche: Offline-Verifikation von Audit-Paketen (datiert)
+
+| Projekt | Datum | Lizenz | Was es lehrt |
+|---|---|---|---|
+| kobe-finance/provance-verify | 23.10.2026 | Apache-2.0 | Exit 0/1/2 = verifiziert / Prüfung fehlgeschlagen / Eingabe unlesbar — dieselbe Konvention, die hier unabhängig entstand; `--json`; jede Datei gegen SHA-256, Hashes über RFC 8785 (JCS) |
+| policygate-ai/evidence-verifier | 22.11.2026 | Apache-2.0 | ein einzelnes Python-Skript **im Pack**; `SPEC.md` so präzise, dass ein Dritter einen eigenen Verifier schreiben kann; Roots im Pack werden nie vertraut |
+| substrateagnostic/agentledger | 25.12.2025 | MIT | `produce` schreibt `hash_manifest.json` + `entries.ndjson`; Kette + Merkle-Root + Ed25519, Kanonisierung nach RFC 8785 |
+| b7n0de/proofbundle | 16.11.2026 | MIT | Exit 0/1/2/3 (verifiziert / fehlgeschlagen / malformed / Policy); eine Datei, kein Server, kein Netz |
+| FiniumAI/evidence-verify | 27.09.2026 | Apache-2.0 | stdlib-only, re-hasht jedes File, aggregierter Root-Hash, RFC-3161 optional |
+| audit-labs/evidence-seal | – | GPL-3.0 | Manifest mit SHA-256 je Datei + Merkle-Fingerprint; `verify` **nennt jede geänderte Datei** |
+| bkuan001/halo-record | 01.11.2026 | MIT | `evidence.csv.manifest.json` mit `csv_sha256` + Kettenkopf; `halo verify` Exit 1 (kaputt) / 3 (leere Kette) |
+| praesidia.ai (Leitfaden) | 17.10.2026 | Verifier Apache-2.0 | sechs Proof-Zeilen, eine `RESULT`-Zeile, eigener Exit-Code; sagt ausdrücklich, was ein „Pass" **nicht** beweist |
+| deepsweep.ai Evidence Kit | – | – | „zwei kurze Python-Dateien, nichts zu installieren"; Trennung von Beweis und Nicht-Beweis |
+| Compliance-AIops | 12.07.2026 | – | `hash = SHA-256(prev_hash ‖ canonical_json(record))`, Genesis `prev` = 64 Nullen, `chainHead` reproduzierbar |
+| mrpkk/attest | – | Apache-2.0 | Konformitätskorpus mit Vektoren, die **abgelehnt** werden müssen |
+
+Isaac liegt mit diesem Zyklus auf derselben Linie wie provance-verify und halo-record — mit einer bewussten Bescheidenheit: kein Signaturschlüssel, keine externe Zeitankerung, also **Integrität ohne Herkunftsbeweis**. Wer die Datei weiterreicht, kann prüfen, dass sie unverändert ist; nicht, dass Isaac sie erzeugt hat.
+
+### Prüfungen dieses Zyklus
+
+- volle Suite: **291 Tests OK** (284 + 7 neue in `TestEvidenceManifest`)
+- `node --check` OK (128 270 Zeichen Inline-JS)
+- `sanity_check.py`: OK
+- Serverstart, HTTP `/` + `/healthz`: 200/200; WS-Init + `tasks_request` im Browserdurchlauf
+- Export, Download beider Dateien, Offline-Prüfung, drei Negativtests, Serverkopie mit Gegencheck, Neustart, 1440/390/Druck — alles selbst ausgeführt
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Trace je Lauf persistieren | der Kopf belegt die Zeilen; die Ausführung selbst bleibt ungespeichert |
+| P1 | Signatur + Zeitanker (Ed25519, RFC 3161) | heute Integrität ohne Herkunft (Vorbild agentledger/evidence-verifier) |
+| P1 | Gate-Zustand „held" | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P1 | `record_*`-Verdrahtung | offene Owner-Entscheidung, unverändert |
+| P2 | Boot-Smoke-Tasks markieren | zählen sonst als echte Läufe (93 → 99 nach zwei Starts) |
+| P2 | Erfolgspfad | blockiert ohne Provider-Schlüssel |
+| P2 | Capability-Deklaration der Katalog-Werkzeuge | erst dann entsteht ein erlaubter Balken |
+| P3 | Ausführungsereignisse persistieren | würde `unklar`/`status_code` auch nach dem Neustart zeigen |
+
+---
+
+## Zyklus 11 — 2026-12-01 · „Ein Beleg, der seine Herkunft beweist"
+
+**Auftrag:** Manifest mit Ed25519 signieren, den Kettenkopf per RFC 3161 verankern, damit
+`verify_evidence.py` auch die Herkunft prüft — und die Smoke-Tasks der Serverstarts markieren,
+damit sie nicht als echte Läufe im Belegblatt zählen.
+
+### Befund vor dem Bau (am Bestand gemessen, nicht angenommen)
+
+Der Auftrag nannte „Smoke-Tasks der Serverstarts". Die Datenbank sagt etwas anderes:
+`data/isaac.db` hatte zum Start **102 Zeilen**, davon 25 mit `provider` `stub`/`mock-provider`
+und Test-IDs `cp_chat_full_*`. Nach einem vollen Testlauf waren es **296**, nach einem zweiten
+**393** — mit **282** Zeilen `benchmark-provider` aus `evals/` und 64 Zeilen der drei
+Standard-Smokes (`code: sortiere eine Liste`, `Suche: Wetter Berlin`, `unterbrochener CHAT`).
+`tests_phase_a_stabilization.py` und das Eval-Harness schreiben über den echten Executor in
+die **echte** `task_results`-Tabelle. Zwei Folgen:
+
+1. Die Zählung „Task-Läufe sichtbar" war überwiegend Testrauschen: von 102 Zeilen waren 25
+   schon Smoke — die Kennzahl zeigte trotzdem 99, weil sie die Zeilen mitzählte.
+2. Die Benchmark-Zeilen sind **neuer** als die echten Läufe und drängen sie aus dem
+   Lesefenster (`ORDER BY ts DESC LIMIT 200`) — das Blatt hätte nach einem Testlauf
+   „0 Läufe mit Gate-Event" gezeigt, obwohl fünf existieren.
+
+Beides ist mit diesem Zyklus behoben, ohne die Testsuite anzufassen: markiert wird beim Lesen.
+Ursache bleibt offen (siehe „Offen"): Tests sollten `ISAAC_DATA_DIR` auf ein Tempverzeichnis
+setzen, statt in die Alltagsdatenbank zu schreiben.
+
+### Was gebaut wurde
+
+| Baustein | Datei | Inhalt |
+|---|---|---|
+| Signatur + Zeitanker | `evidence_signing.py` (neu, ~330 Zeilen) | Ed25519 über die kanonische Manifestform; RFC-3161-Anfrage/-Antwort mit `openssl ts`; Schlüssel unter `data/` (gitignored, 0600) |
+| Prüfung | `monitor_evidence.verify_pair` | zwei neue Checks `signatur` und `zeitanker`; `ok` nur, wenn beide stimmen |
+| Offline-Prüfer | `verify_evidence.py` | `--legacy` (nur Integrität alter Belege), `--tsa-ca`, `--key-id` zum Pinnen |
+| Server | `write_evidence` + `/api/evidence/export` | signiert **vor** dem Schreiben, holt den Zeitstempel, gibt die signierte Fassung an den Browser zurück |
+| Smoke-Markierung | `monitor_evidence.persisted_runs` | `smoke`/`smoke_grund` je Zeile; echte Läufe zuerst, Lesefenster 5×; Gesamtzahl im `herkunft_meta` |
+| Blatt | `dashboard.html` | Kennzahl „davon Smoke-/Test-Artefakte", Grenze im Text, Herkunftszeile mit Schlüssel-ID und TSA-Zeit |
+
+**Kanonik (zeichengleich in Python und JS, wie der Kettenkopf):**
+`json.dumps(manifest ohne signatur/zeitanker/verification/herkunft, sort_keys=True,
+separators=(',', ':'), ensure_ascii=False)`. Signiert wird also der Inhalt, nicht das
+Prüfergebnis — sonst würde das Ergebnis die eigene Signatur brechen. `key_id` ist der
+16-Hex-Anfang von `SHA-256(DER-Public-Key)`.
+
+**Zeitanker:** `openssl ts -query -data <kettenkopf> -sha256 -cert` → POST an
+`https://freetsa.org/tsr` (überschreibbar per `ISAAC_EVIDENCE_TSA_URL`). Gespeichert werden
+Anfrage, Antwort und TSA-CA, damit `verify_evidence.py` **ohne Netz** prüfen kann. Die Prüfung
+macht `openssl ts -verify` (Signatur + Message-Imprint) und vergleicht die gespeicherte
+`gen_time` mit der im Token.
+
+### Messungen (echt ausgeführt, 2026-12-01)
+
+| Größe | Wert |
+|---|---|
+| Belegblatt | 3618 B · `sha256 807d9d9be170…` |
+| Manifest (signiert + verankert) | **14 587 B** · `sha256 2276a5be3d8b…` |
+| Signatur | Ed25519 · `key_id 972f371d59edf0d4` (Schlüssel 119 B, Modus 0600) |
+| Zeitanker | `Dec 1 20:38:05 2026 GMT` · freetsa.org/tsr · CA `2151b61137ffa86b…` · Token 6192 B Base64 |
+| Kettenkopf | `5d10ab57a1232712…` über 5 echte Läufe · 15 Prüfungen, 15 verweigert |
+| Belegzahlen | 19 echte Läufe sichtbar · 277 Smoke-/Test-Artefakte markiert (nicht gezählt) |
+| `verify_evidence.py` | **8/8 Checks OK**, Exit 0 |
+| Serverantwort | `close.stimmig: true`, `eigene_werte` 5/5/15/15 identisch |
+| Suite | **410 Tests OK** (vorher 291 + 20 neue in `TestEvidenceManifest`/`TestEvidenceOrigin`/`TestSmokeArtefacts`, Rest aus den Isaacs-2.0-Modulen) |
+| `node --check` | OK (132 457 Zeichen Inline-JS) · `sanity_check.py`: OK |
+
+### Negativfälle (alle real ausgeführt, jeweils Exit-Code geprüft)
+
+| Fall | Exit | anschlagende Checks |
+|---|---|---|
+| unverändertes Paar | 0 | — |
+| ein Zeichen im Blatt geändert | 1 | `md_sha256`, `zahlen_blatt_manifest` |
+| Zahl im Manifest geändert | 1 | `zahlen_blatt_manifest`, `kette_gegen_kennzahlen`, `signatur` |
+| Signatur entfernt | 1 | `signatur` |
+| Zeitanker entfernt | 1 | `zeitanker` |
+| `gen_time` im Anker gefälscht | 1 | `zeitanker` |
+| Imprint auf fremden Kopf gesetzt | 1 | `zeitanker` |
+| fremder Schlüssel, gültig signiert | 0 | — (Identität braucht Pinning: so gewollt, wird benannt) |
+| fremder Schlüssel + `--key-id` des Originals | 1 | `signatur` |
+| falsches TSA-CA per `--tsa-ca` | 1 | `zeitanker` |
+| alter Beleg (Schema 1) ohne `--legacy` | 1 | `schema`, `signatur`, `zeitanker` |
+| alter Beleg mit `--legacy` | 0 | — (nur Integrität, ausdrücklich benannt) |
+
+### Optik
+
+- Zählwerk hat eine Zeile mehr („davon Smoke-/Test-Artefakte") — die Zahl steht da, zählt aber nicht.
+- Herkunftszeile unter dem Blattkopf: `Signatur Ed25519 <key_id> · Zeitanker <gen_time> (TSA)`.
+  Fehlt eins, steht es als Lücke da (kein grüner Haken).
+- 1440 px: 0 überstehende Elemente, Blatt 815 px, `scrollWidth` 813. 390 px: `scrollWidth` 390,
+  Blatt 345 px, 0 Ausreißer — auch mit der langen Herkunftszeile. Druck: `#000` auf `#fff`,
+  `aside` aus, Verifikationszeile sichtbar.
+
+### Grenzen dieses Zyklus (bewusst, nicht versteckt)
+
+- **Signatur ≠ Identität.** Ohne gepinnten `--key-id` belegt sie Unversehrtheit, nicht Urheberschaft.
+  Der Prüfer sagt das im Klartext.
+- **Der Zeitanker ist nur so gut wie der TSA.** freetsa ist unabhängig, aber nicht eIDAS-qualifiziert,
+  ohne SLA und mit „max. 1 Anfrage/s/IP". Fällt die TSA aus, schreibt der Export trotzdem — das
+  Manifest trägt dann `status: "fehlgeschlagen"` mit Grund, und `verify` fällt durch.
+- **Der Browser-Export über den Preview-Tunnel ist nicht lokal** und wird vom Server mit 403
+  abgelehnt (bestehende Regel: Schreiben nur von `127.0.0.1`). Die Browser-Datei bleibt dann
+  unversiegelt, und die Zeile sagt genau das. Die signierte Fassung entsteht auf dem lokalen Pfad.
+- **Die Testsuite schreibt weiter in `data/isaac.db`.** Markiert wird beim Lesen; die Zeilen
+  bleiben in der Datenbank. Ein voller Suite-Lauf fügt ~94 Benchmark-Zeilen hinzu.
+
+### Recherche (online, 2026-12-01)
+
+| Quelle | Datum | Lizenz/Art | Was Isaac daraus übernimmt |
+|---|---|---|---|
+| freetsa.org | Zertifikat erneuert 03/2026, gültig bis 02/2040 | freier Dienst, P-384-TSA | Default-TSA; `cacert.pem`-SHA256 `2151b611…` geprüft |
+| open-tsa.eu / tsr.open-tsa.eu | 04.04.2026 | freier RFC-3161-Dienst, Nürnberg, „offline prüfbar" | Alternative per `ISAAC_EVIDENCE_TSA_URL` |
+| sigstore (docs) | – | Apache-2.0 | „countersign the signature, not the artifact" — hier: Anker über den Kettenkopf, Signatur separat |
+| BenchCI · `docs/evidence-integrity.md` | – | – | `SIGNATURE.json` über exakte Manifest-Bytes + `key_id` + `PUBLIC_KEY.pem`; offline verifizierbar |
+| toolkit-ml-provenance | – | – | Ed25519 über **canonical JSON (sorted keys, compact separators)**, PKCS#8 0600 — deckungsgleich mit dieser Umsetzung |
+| agent-bom · `COMPLIANCE_SIGNING.md` | – | – | `key_id` = 16-Hex-Präfix des SHA-256(DER) — dieselbe Konvention |
+| CASTÚO `e3bundle` | 21.08.2026 | MIT | Exit-Zustände `VERIFIED` / `TRUST_NOT_CHECKED` / `INTEGRITY_ONLY` — Vorbild für `--legacy` und den Pin-Hinweis |
+| dillingerstaffing/trust | – | – | RFC 8785 JCS als Kanonik; hier bewusst einfacher (`sort_keys` reicht, keine Float-Werte) |
+| dev.to · „nine free RFC 3161 endpoints" | 16.10.2026 | Artikel | keine der freien TSAs ist „qualified" — genau so steht es in der Grenze |
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | sonst wächst die Alltagsdatenbank mit jedem Suite-Lauf (102 → 393 an einem Abend) |
+| P1 | Trace je Lauf persistieren | der Kopf belegt Zeilen; die Ausführung selbst bleibt ungespeichert |
+| P1 | Gate-Zustand „held\" / `record_*`-Verdrahtung | `tool_policy.py`, Owner-Freigabe, unverändert |
+| P2 | Schlüssel-Backup + Rotation | `data/evidence_signing_key.pem` ist der einzige Ursprung der Herkunft; geht er verloren, sind alte Belege nicht mehr „von Isaac" |
+| P2 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall würde sonst die Zeitfrage offen lassen |
+| P2 | Erfolgspfad / Capability-Deklaration | ohne Provider-Schlüssel bleibt `erlaubt` bei 0 |
+
+---
+
+## Zyklus 12 — 2026-12-01 · „Eine Herkunft, die einen Verlust überlebt“
+
+**Auftrag:** Der Beleg soll auch gegen Verlust und Austausch der Signatur-Identität
+selbst geschützt sein — Schlüssel in zwei Ablagen, wiederherstellbar, und ein
+Identitätswechsel muss laut scheitern, nicht still durchgehen.
+
+### Befund vor dem Bau (am Bestand gemessen)
+
+`evidence_signing.py` erzeugte den Schlüssel bei Bedarf und verließ sich darauf,
+dass er bleibt. Es gab weder eine Kopie noch einen hinterlegten Erwartungswert:
+
+| Zustand vorher | Konsequenz |
+|---|---|
+| genau eine Datei `data/evidence_signing_key.pem`, gitignored | ein `rm`, ein Laufwerksverlust, ein neuer Rechner → **neue Identität** |
+| kein Backup-Manifest, keine Hashes | eine Kopie hätte niemand prüfen können |
+| `--key-id` nur als Kommandozeilen-Argument | im Alltag ungepinnt; ein fremder Schlüssel ging durch |
+| Meldung „Schlüssel X ist nicht der gepinnte Y“ **innerhalb** des `signatur`-Checks | ein Identitätswechsel war ein Nebensatz, kein eigener Befund |
+
+Der Nachbarfall, der die Richtung bestätigt: `oracles/docs/key-management`
+beschreibt einen Vorfall vom 27.08.2026 — ein Seed in `.env` veröffentlichte
+dieselbe Instanz unter **neuer Identität**, beide Hubs mit altem Pin wiesen alles
+ab und lieferten fünf Tage einen Katalog ohne Capability, „with nothing red
+anywhere“. Genau dieser stille Zustand ist der Schaden.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`backup_key()`** | byte-gleiche Kopie an einen zweiten Ort, mit `key-backup.json`: `key_id`, SHA-256 und Größe je Datei, Zeitpunkt, Quelle |
+| **`verify_backup()`** | liest zurück, prüft jede Datei gegen ihren Hash **und** beweist mit `openssl pkey -pubout`, dass der Public Key aus dem Private Key stammt |
+| **`restore_key()`** | atomar (`os.replace`), `0600`, danach Gegenprobe: gleicher `key_id`, gleiche Bytes; optional `--erwartet` |
+| **Pin** | `data/evidence_key_id.pin`, beim ersten Signieren gesetzt (TOFU), **nie** still überschrieben; `pin --key-id` ist die ausdrückliche Rotation |
+| **Check `identitaet`** | eigener Befund in `verify_pair`: `erwartet … · gefunden …`; mit Pin und Abweichung rot, ohne Pin ausdrücklich „ungepinnt — Urheberschaft nicht belegt“ |
+| **`verify_evidence.py`** | Pin aus `--key-id`, `--pin-file` oder `data/evidence_key_id.pin`, `--no-pin` zum bewussten Ignorieren; `!! IDENTITÄT ABWEICHEND` plus `ACHTUNG`-Block, Exit 1 |
+| **CLI `evidence_signing.py`** | `status`, `backup [--to]`, `verify-backup`, `restore [--from] [--erwartet]`, `pin` — ohne Dashboard, ohne Server |
+| **Belegblatt** | zwei Grenzen mehr: wo der Schlüssel liegt, wie man ihn wiederherstellt, was ein Verlust bedeutet; Verifikationszeile zeigt den Identitätsbefund |
+
+Die Reihenfolge bleibt: signieren → ankeren → prüfen → schreiben. Der Pin wird
+beim Signieren gesetzt, aber die Prüfung liest ihn nur.
+
+### Beweis: echter Roundtrip
+
+| Schritt | Ergebnis |
+|---|---|
+| Arbeitsschlüssel | `key_id 972f371d59edf0d4` · priv `sha256 7ceb7227b97a490d…` · pub `c9feedf624ec58e4…` |
+| Backup | `~/.isaac/evidence-backup` (außerhalb des Repos) · 2 Dateien, Hashes ok |
+| Verlust simuliert | `rm data/evidence_signing_key*.pem data/evidence_key_id.pin` → `status`: „Arbeitsschlüssel keiner“, Backup weiter gültig |
+| Restore | `restore` → **derselbe `key_id`**, `cmp` byte-gleich für priv **und** pub, Modus `0600`, Pin neu gesetzt |
+| Export nach Restore | `beleg-20261201-205926.md` (4015 B, `sha256 e14022272361…`) · Server `ok`, `identitaet {erwartet 972f…, gefunden 972f…}` · **10/10 Checks** |
+| `verify_evidence.py` | **Exit 0**, Signatur gültig (gepinnt), Zeitanker `Dec 1 20:59:27 2026 GMT`, `identitaet` OK |
+
+### Negativfälle (alle echt, alle Exit 1)
+
+| Fall | Meldung |
+|---|---|
+| fremder Schlüssel `f4efb5016a140fd6`, Pin erwartet `972f…` | `!! IDENTITÄT ABWEICHEND erwartet 972f371d59edf0d4 · gefunden f4efb5016a140fd6` + `ACHTUNG … nicht von der gepinnten Identität` |
+| `--key-id 0000000000000000` auf echtes Paar | `erwartet 0000000000000000 · gefunden 972f371d59edf0d4`, Checks `signatur, identitaet` |
+| `--pin-file /tmp/falscher.pin` | dieselbe Meldung mit `0123456789abcdef` |
+| Backup fehlt (`/tmp/leer`) | `FEHLER Kein Backup-Manifest: /tmp/leer/key-backup.json` |
+| Backup ein Byte gekippt | `FEHLER Backup beschädigt: evidence_signing_key.pem hat nicht den Hash aus dem Manifest` (auch für `restore`) |
+| `restore --erwartet 0000…` | `FEHLER Backup-Identität weicht ab: erwartet 0000000000000000 · gefunden 972f371d59edf0d4` |
+| `--no-pin` auf echtes Paar | Exit 0, aber `Identität: ungepinnt — Unversehrtheit belegt, Urheberschaft nicht` |
+
+### Optik und Prüfstand
+
+Belegblatt 1440 px: 815 px breit, **0** überstehende Knoten. 390 px: Blatt 345 px,
+`scrollWidth == clientWidth == 390`, **0** Ausreißer; die Herkunftszeile bleibt
+sichtbar. Druck: `#000` auf `#fff`, `aside` `display: none`, Verifikationszeile
+sichtbar. Elf Grenzen im Blatt, darunter die beiden neuen zum Schlüssel.
+
+`node --check` OK (133 308 Zeichen), `sanity_check.py` OK, Server neu gestartet
+(PID 14946), `/` und `/healthz` je 200. Volle Suite in Etappen (die 5-Minuten-Grenze
+der Sandbox erzwingt Teilung): **467 Tests OK** — 314 + 53 + 44 + 9 + 16 + 31,
+keine Fehlschläge. Neu: `TestKeyBackupAndIdentity` (6) und vier Identitätsfälle in
+`TestEvidenceOrigin`.
+
+### Grenzen dieses Zyklus (bewusst, nicht versteckt)
+
+- **Zwei Ablagen, ein Dateisystem.** Das Backup liegt außerhalb des Repos, aber auf
+derselben Maschine. Ein echter zweiter Ort (USB, NAS, Cloud) braucht `backup --to`
+und eine Entscheidung des Besitzers; ein Plattenverlust trifft sonst beide.
+- **Der Pin ist TOFU.** Wer zuerst signiert, setzt ihn. Das schützt gegen
+späteren Austausch, nicht gegen einen von Anfang an falschen Schlüssel.
+- **Kein Rotationsverfahren mit Endorsement.** `pin --key-id` setzt den Erwartungswert
+um, aber der alte Schlüssel signiert den neuen nicht (opentine/warden tun das).
+- **Preview-Tunnel:** der Export-POST ist dort kein localhost (403), die Zeile sagt
+dann ehrlich `Identität ungeprüft`; belegt ist der Identitätsbefund über die
+Serverantwort.
+
+### Nachbarn (datiert, Lizenz)
+
+| Projekt | Datum | Lizenz | Lehre |
+|---|---|---|---|
+| [trustdex](https://github.com/grigent/trustdex) `RUNTIME_EVIDENCE.md` | 2026 | – | Pin **außerhalb** des Kanals; `producer-key-changed` ist ein Review-Event; Keysets für Rotation/Revocation |
+| [Lians-ai](https://github.com/Lians-ai/Lians) `evidence-signing-key-custody.md` | 2026 | – | neuer Schlüssel `preactive` eintragen, verteilen, erst dann signieren; alte Public Keys mindestens bis zur Aufbewahrungsfrist behalten |
+| [warden](https://github.com/ethosagent/warden) `admin-audit-key.md` | 2026 | – | Key-Wechsel als **neues Segment**, das den alten Kopf verlinkt und den alten `key_id` nennt; Prüfung ohne Schlüsseldatei |
+| [sparc](https://github.com/ruvnet/sparc) `EVIDENCE_ATTESTATION.md` | 2026 | – | alte Public Keys behalten, sonst werden archivierte Läufe unlesbar; Signatur ≠ Beweis, dass ein Test lief |
+| [opentine](https://opentine.com/docs/keys) (tine 0.41) | 2026 | – | `key rotate`: alter Schlüssel **endorsed** den neuen (`tine-key-rotation/1`), `not_after`/`not_before` |
+| [fluxdyne-verify](https://github.com/Fluxdyne/fluxdyne-verify) | 09.06.2026 | – | `key_id` = SHA-256-Fingerprint; Lifecycle-Registry; „live“ akzeptiert nur den aktiven Schlüssel, retired nur historisch |
+| [oracles](https://github.com/alexar76/oracles) `key-management` | 2026 | – | der ATLAS-Vorfall (27.08.2026): stille Neu-Identität, fünf Tage Ablehnung, „nothing red anywhere“ |
+| [bide](https://github.com/bide-ai/bide) `key-custody.md` | 2026 | – | Public Key so lange behalten, wie Köpfe darunter verifizieren müssen |
+
+Isaacs Eigenheit bleibt: der Prüfer nennt die Identität als **eigenen Check** und
+ohne Pin ausdrücklich die Lücke — die Nachbarn haben Registry oder Keyset, aber
+keine so kurze, offline laufende Kette aus Blatt → Manifest → Pin.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert P1; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein **zweites Medium** | `backup --to` existiert, die Ortswahl ist eine Besitzerentscheidung |
+| P2 | Rotation mit Endorsement + Keyset | `pin --key-id` allein lässt alte Belege ohne Übergang |
+| P2 | Trace je Lauf, Gate-Zustand „held“, `record_*` | unverändert kernel-/owner-blockiert |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | ein TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 13 — 2026-12-01 · „Die Herkunft bekommt ein Gesicht“
+
+**Auftrag:** Die Herkunft des Belegs als eigenen, sichtbaren Bereich im Dashboard
+zeigen — erwarteter/gefundener `key_id`, Pin- und Backup-Zustand, und ein
+unübersehbarer Warnzustand statt stiller Normalanzeige. Eine Wahrheit: dieselbe
+Prüfung wie `verify_evidence.py`.
+
+### Befund vor dem Bau
+
+Zyklus 12 hatte Signatur, Pin und Backup — sichtbar war davon **eine Textzeile**
+unter dem Blattkopf, und die zeigte nur den `key_id` der Signatur. Der Pin-Zustand
+war im Browser gar nicht bekannt, der Backup-Zustand nirgends. Wer das Dashboard
+öffnete, sah „Herkunft: Signatur Ed25519 972f…“ und musste glauben, dass Pin und
+Backup stimmen. Genau die Lücke, die `policygate-ai/evidence-verifier` in seiner
+Ausgabe benennt: `KEY NOT PINNED: verified against the key inside this pack`.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_report()`** (`monitor_evidence.py`) | ruft `verify_pair()` auf dem jüngsten Blatt/Manifest und `verify_backup()`; liefert `zustand` (`ok`/`unpin`/`warn`/`leer`), `identitaet {erwartet, gefunden, gepinnt, wechsel}`, `pin`, `backup {ok, pfad, dateien, key_id, fehler}`, `beleg`, `pruefungen {ok, gesamt, fehlend}` |
+| **`GET /api/evidence/herkunft`** | Kategorie D, rein lesend; gibt genau diesen Bericht aus, ohne zweite Zählung |
+| **Panel `#evidence-herkunft`** | eigener Abschnitt „Herkunft & Signatur“ im Belegblatt: Zustands-Badge, ein Satz Klartext, sieben Zeilen (`Wirksam`, `Erwartet`, `Gefunden`, `Signatur`, `Zeitanker`, `Beleg`, `Backup`), Pfad- und Quellenzeile |
+| **Warnzustand** | `role="alert"`, Badge `badge-rose`, roter Rahmen `rgba(255,51,102,0.55)`, Satz in `#ff3366`: „nicht weiterreichen, bevor der Wechsel erklärt ist“ |
+| **Unpin-Zustand** | Badge `badge-amber` mit „Unversehrt · ungepinnt“ und dem Satz „Unversehrtheit ist belegt, Urheberschaft nicht“ |
+| **Ladepfad** | `loadHerkunft()` beim Rendern des Blatts und nach jedem Export; 15 s Cache, damit kein Poll-Loop entsteht; im Node-Harness ohne `fetch` bleibt der ehrliche Leerzustand |
+
+### Echte Läufe
+
+| Lauf | Was real passierte | Ergebnis im Dashboard |
+|---|---|---|
+| Normal | Export `beleg-20261201-211218.md` über `POST /api/evidence/export`, Pin `972f…` | `data-zustand="ok"`, Badge „Identität gepinnt und bestätigt“, `ERWARTET 972f371d59edf0d4 · Pin gesetzt`, `GEFUNDEN 972f371d59edf0d4`, `BACKUP gültig · 2 Dateien · key_id 972f…`, `BELEG … · 9/9 Prüfungen` |
+| Falscher Pin, echter Export | `pin --key-id 0123456789abcdef`, dann derselbe Export (`beleg-20261201-211145.md`) | Server: `close.stimmig false`, fehlende Checks `signatur, identitaet`; Dashboard: `role="alert"`, `IDENTITÄT WEICHT AB`, `ERWARTET 0123456789abcdef · Pin gesetzt`, `GEFUNDEN 972f371d59edf0d4`, `SIGNATUR nicht bestätigt`, `7/9` |
+| Fremder Schlüssel | Pin zurück auf `972f…`, fremdsigniertes Manifest (`f4efb5016a140fd6`) als jüngstes Paar | `ERWARTET 972f371d59edf0d4 · Pin gesetzt`, `GEFUNDEN f4efb5016a140fd6`, `warn` |
+| Zurück zum Normalzustand | neuen Export geschrieben | `zustand ok`, CLI `verify_evidence.py` **Exit 0**, 9/9 Checks, `identitaet` OK |
+
+Die Werte im Panel sind die Serverantwort; `verify_evidence.py` prüft dasselbe Paar mit
+`verify_pair()` und zeigt dieselben Zahlen (`9/9`), weil beide dieselbe Funktion rufen.
+
+### Optik (gemessen)
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blattbreite | 815 px | 345 px |
+| Panelbreite | 815 px | 323 px |
+| `scrollWidth` / `clientWidth` | 1440 / 1440 | 390 / 390 |
+| überstehende Knoten im Blatt | **0** | **0** |
+| Zeilenraster | 118 px + Rest | einspaltig gestapelt |
+
+Druck: `body` `#fff`/`#000`, Panel `background: rgba(0,0,0,0)` (transparent), Rahmen
+`rgb(153,153,153)`, alle Texte inkl. `h4` `rgb(0,0,0)`, `aside` `display: none`. Der
+Warnzustand druckt mit denselben `!important`-Regeln (`.sheet *`), also ebenfalls
+schwarz auf weiß — nur der Rahmen bleibt grau, nicht rose.
+
+Screenshots: `artifacts/zyklus13-herkunft-1440.png`,
+`zyklus13-herkunft-warnung-1440.png`, `zyklus13-herkunft-fremdschluessel-1440.png`
+(aufgenommen, **nicht** visuell nachgesehen — die Aussagen oben stammen aus DOM- und
+`getComputedStyle`-Messungen).
+
+### Prüfstand
+
+Server neu gestartet (PID 17980), `/` und `/healthz` je 200,
+`GET /api/evidence/herkunft` liefert den Bericht. `node --check` OK (137 320 Zeichen),
+`sanity_check.py` OK, Suite in zwei Blöcken **472 Tests OK** (363 + 109), keine
+Fehlschläge. Neu: `TestHerkunftReport` (5) und drei Harness-Assertions für den Block.
+
+### Grenzen — unverändert, im Panel sichtbar statt geglättet
+
+- **Ein Dateisystem:** das Backup liegt außerhalb des Repos, aber auf derselben
+  Maschine. Das Panel zeigt den Pfad; ein echter zweiter Ort bleibt `backup --to`.
+- **TOFU-Pin:** der Pin wurde beim ersten Signieren gesetzt. Das Panel sagt
+  „Pin gesetzt“, nicht „Pin verifiziert“.
+- **Kein Endorsement/Keyset:** ein Wechsel ist laut, aber nicht überbrückt — genau
+  das, was `marina` als „later phases“ bezeichnet.
+
+In diesem Zyklus wurde **keine** dieser Grenzen geschlossen; geschlossen wurde die
+vorherige Sichtbarkeitslücke.
+
+### Recherche (tatsächlich geöffnet, Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [botzrDev/aegis · ADR 0004](https://github.com/botzrDev/aegis/blob/main/docs/adr/0004-embedded-key-with-labelled-trust.md) | accepted 2026-08-10 | zwei Erfolgszustände: `Verified (pinned to <fp>)` und `Verified (unpinned)` — letzteres „internal consistency only, explicitly not a claim about provenance“; fremder `key_id` → **Tampered**. Deckungsgleich mit `ok`/`unpin`/`warn` |
+| [policygate-ai/evidence-verifier](https://github.com/policygate-ai/evidence-verifier) | 22.11.2026 | `KEY NOT PINNED: verified against the key inside this pack (kid …)`, `--expect-kid`; warnt, dass der Kid im selben Repo wie der Pack steht |
+| [vesmot74-code/evident-ledger · SIGNING_KEY_OPERATIONS](https://github.com/vesmot74-code/evident-ledger/blob/main/docs/SIGNING_KEY_OPERATIONS.md) | Restore-Drill 23.07.2026 | dokumentierter Drill: `sha256 active == backup PASS`, „no new-key WARNING“; Schlüsselverlust = „Severity Critical“, neue Identität, alte Proofs ungültig |
+| [Stellar-Agent-Guard dashboard · PR #564](https://github.com/Stellar-Agent-Guard/stellar-agent-guard-dashboard/pull/564) | 19.11.2026 | Provenienz **vor** der Aktion im UI: „Provenance is part of the verified identity“; ein abgeschnittener Hash genügt nicht, die Quelle muss benannt sein |
+| [Microsoft waza · Execution provenance](https://microsoft.github.io/waza/guides/execution-provenance/) | – | Lab-UI: vertrauenswürdigen Public Key einfügen, dann „verification state, signer, statement … and failure reasons“ |
+| [PyPI Security-Tab + depsignal](https://dev.to/techdevfun/pypi-added-a-security-tab-to-every-package-i-built-a-one-command-ci-gate-that-reads-it-50bd) | 15.11.2026 (PyPI 06.11.2026) | vier Provenienz-Warnungen `Incomplete · Inconsistent · Change · Loss` — Zustände, nicht nur ein grüner Haken |
+| [h2oai marina · learned bundles](https://h2oai.github.io/marina/docs/guides/learned-bundles/) | – | eingebetteter Public Key „is never trusted on its own“; Rotation mit Endorsement ausdrücklich „later phases“ |
+
+Unsicher: Lizenzen und genaue Versionen standen in den Auszügen nicht; die Datumsangaben
+sind die der jeweiligen Seite (Commit-/PR-Datum), nicht unabhängig geprüft. Nicht geöffnet:
+die vollständigen Repositories, nur die genannten Dateien/Auszüge.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Rotation mit Endorsement + Keyset | Wechsel bleibt sonst ein Bruch statt eines Übergangs (marina, opentine) |
+| P2 | Herkunft je Lauf, nicht nur je Blatt | das Panel prüft das jüngste Paar; ein alter Beleg braucht einen eigenen Aufruf |
+| P3 | Zustand im Cockpit spiegeln | der Warnzustand ist nur auf Ansicht 11 sichtbar |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 14 — 2026-12-01 · „Eine Herkunft mit Gedächtnis“
+
+**Auftrag:** Herkunft nicht nur für das jüngste Blatt, sondern als knappe Historie der
+letzten Belege — je Eintrag Zustand, `key_id` erwartet/gefunden, Zeitpunkt — und
+derselbe Warnzustand im Cockpit. Eine Wahrheit: `verify_pair`.
+
+### Befund vor dem Bau
+
+Zyklus 13 prüfte genau **ein** Paar (das jüngste). Wer wissen wollte, ob der Beleg von
+vorgestern noch zur gepinnten Identität passt, musste den Prüfer von Hand aufrufen. Und
+der Warnzustand war nur auf Ansicht 11 sichtbar — im Cockpit, wo man täglich hinsieht,
+stand nichts. Der Nachbarvergleich zeigt, dass beide Lücken typisch sind: `qwed-dashboard`
+merkt sich im Browser, welche Signaturschlüssel er je gesehen hat, und meldet einen
+verschwundenen Schlüssel so lange, bis man ihn wegklickt; `KiCI` speichert je Attestation
+ein Urteil (`verified` / `failed` / `unverifiable` / `pending`) und zeigt „a real badge per
+row“.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_history(limit=5)`** | iteriert die jüngsten Blatt/Manifest-Paare (neueste zuerst) und ruft für jedes `herkunft_report()` — also `verify_pair()`. Keine zweite Prüfung, keine zweite Zählung. |
+| **Zeitachse** | `zeit` kommt aus dem Dateinamen `beleg-YYYYMMDD-HHMMSS` (Schreibzeit des Servers), nicht aus der Browserzeit; die Browserzeit bleibt als `zeit_browser` erhalten |
+| **`herkunft_report(mit_historie=5)`** | hängt die Historie an dieselbe Antwort; das Backup wird **einmal** geprüft und an alle Einträge weitergereicht |
+| **`GET /api/evidence/herkunft?limit=5`** | liefert Bericht + Historie (1–20 Einträge), weiterhin rein lesend |
+| **`#evidence-historie`** | im Herkunfts-Panel: Kopfzeile `BELEG-HISTORIE 5/5 · NEUESTE ZUERST`, je Eintrag eine Zeile mit Badge (`ok`/`unpin`/`warn`), Dateiname, Zeit und `erwartet … · gefunden … · 7/9`; Warnzeilen mit `role="alert"` und roter linker Kante — nicht wegklickbar |
+| **Cockpit** | `#cockpit-herkunft` mit demselben Zustand: bei `warn` ein `notice notice-rose` mit `role="alert"`, beiden `key_id` und der Zahl betroffener Einträge; sonst eine ruhige Zeile („gepinnt bestätigt · 972f…“ bzw. „ungepinnt …“) |
+| **Laden** | `loadHerkunft()` läuft jetzt für Cockpit **und** Belegblatt, 15 s Cache |
+
+### Echte Läufe
+
+| Lauf | Ergebnis |
+|---|---|
+| Normal | zwei Exporte (`212039`, `212041`) → Historie `ok, ok, ok, ok, ok`, `zeit` aus den Dateinamen |
+| Falscher Pin, echter Export (`212047`) | dieser Eintrag `warn` (`erwartet 0123456789abcdef · gefunden 972f…`), Server `close.stimmig false`, fehlend `signatur, identitaet`; weil der Pin für **alle** Einträge gilt, kippten alle fünf auf `warn` — das ist die korrekte Aussage, nicht ein Fehler |
+| Fremder Schlüssel (`212100`, signiert mit `becc423f0a7863e5`) | genau **ein** Eintrag `warn`, vier `ok`; Gesamtzustand `warn`; Cockpit: `notice notice-rose`, `role="alert"`, „erwartet 972f371d59edf0d4 · gefunden becc423f0a7863e5 · 1 Eintrag/Einträge der Historie betroffen“ |
+| Zurück zum Normalzustand (`212132`) | Historie 5× `ok`, Cockpit `notice` ohne Rose, „gepinnt bestätigt · 972f371d59edf0d4“; `verify_evidence.py` **Exit 0** |
+
+DOM-Auszug (1440 px, gemischt):
+
+```
+BELEG-HISTORIE 5/5 · NEUESTE ZUERST
+warn  beleg-20261201-212100.md  2026-12-01 21:21:00  erwartet 972f371d59edf0d4 · gefunden becc423f0a7863e5 · 7/9
+ok    beleg-20261201-212047.md  2026-12-01 21:20:47  erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 9/9
+ok    beleg-20261201-212041.md  2026-12-01 21:20:41  …
+```
+
+### Optik (gemessen)
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blatt | 815 px | 345 px |
+| Historie | 815 px | 323 px |
+| `scrollWidth` / `clientWidth` | 1440 / 1440 | 390 / 390 |
+| überstehende Knoten | **0** | **0** |
+| Warnzeilen mit `role=alert` | 1 | 1 |
+
+Druck (Warnzustand): `body` `#fff` / `#000`, Warnzeile `background: rgba(0,0,0,0)`,
+linke Kante `rgb(153,153,153)`, Dateiname und Schlüsselzeile `rgb(0,0,0)`, Panel
+`rgba(0,0,0,0)`, `aside` `display: none`. Die rote Kante wird also bewusst zu Grau —
+auf Papier zählt der Text, nicht die Farbe.
+
+Screenshots: `artifacts/zyklus14-historie-1440.png` (ganze Seite),
+`zyklus14-historie-390.png`, `zyklus14-cockpit-warnung-1440.png`,
+`zyklus14-cockpit-normal-1440.png` — aufgenommen, **nicht** visuell nachgesehen; die
+Aussagen stammen aus DOM- und `getComputedStyle`-Messungen.
+
+### Prüfstand
+
+Server neu gestartet (PID 20378), `/` und `/healthz` je 200,
+`/api/evidence/herkunft` liefert Bericht + Historie. `node --check` OK (140 714 Zeichen),
+`sanity_check.py` OK, Suite **477 Tests OK** (368 + 109), keine Fehlschläge. Neu:
+`TestHerkunftHistory` (5) — darunter der Beweis, dass ein fremder Eintrag im Dashboard
+denselben `erwartet`/`gefunden`-Wert trägt wie `verify_evidence.py`.
+
+### Grenzen — keine davon geschlossen
+
+- **Ein Dateisystem** — Backup außerhalb des Repos, aber auf derselben Maschine.
+- **TOFU-Pin** — der Pin gilt global; ein falscher Pin warnt deshalb *alle* Einträge,
+auch die korrekt signierten. Das ist ehrlich, aber keine Rotation.
+- **Kein Endorsement/Keyset** — die Historie macht einen Wechsel sichtbar, aber
+überbrückt ihn nicht. `laravel-chronicle` zeigt, wie das aussieht: ein Keyring, in dem
+alle Schlüssel (auch pensionierte) prüfen und jedes Artefakt `alg` + `key_id` trägt.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [QWED-AI/qwed-dashboard](https://github.masuit.org/QWED-AI/qwed-dashboard) | WIP (kein Datum im Auszug) | Browser merkt sich, **wann er welchen Signaturschlüssel zuerst sah**; ein verschwundener Schlüssel wird gemeldet, „until you dismiss it“ — Rotation oder Neustart ohne Key-Datei |
+| [KiCI · Build provenance](https://docs.kici.dev/architecture/security/provenance) | – | Urteil je Attestation beim Ingest: `verified` / `failed` / `unverifiable` / `pending`; „a real badge per row“; `unverifiable` heißt „we could not check“, nicht Fälschung |
+| [laravel-chronicle/core](https://github.com/laravel-chronicle/core) | – | Keyring: ein aktiver Schlüssel signiert, **alle** prüfen; jedes Artefakt trägt `alg` + `key_id`; Rotation invalidiert alte Checkpoints nicht |
+| [mrpkk/attest](https://github.com/mrpkk/attest) | 04.10.2026 | Urteile `ok` / `tampered` / `unsigned` / `wrong_key` / `expired`; der Schlüssel liegt **absichtlich nicht** im Report |
+| [PasskeyBridge · Supply-Chain-Provenienz](https://docs.passkeybridge.io/guides/supply-chain-provenance) | – | Liste der 50 neuesten Attestierungen, je Zeile Badge + Log-Index + relative Zeit; Aufklappen zeigt `verification_errors` |
+| [Weaverlab vm-dashboard · audit-log](https://github.com/Weaverlab-xyz/vm-dashboard-community/blob/main/docs/admin/audit-log.md) | – | Einträge neueste zuerst; „Verify chain“ sagt das Ergebnis **in beide Richtungen** an, ein intakter Stand wird ausgesprochen, nicht angenommen |
+| [Clear-Capabilities · artifact-provenance](https://github.com/Clear-Capabilities/agentic-security/blob/main/docs/guides/artifact-provenance.md) | – | `state ∈ verified, invalid, missing, unavailable`; das Attest sagt selbst, was es nicht beweist |
+
+Unsicher: Lizenzen und Versionen standen in diesen Auszügen nicht (außer `attest`:
+Apache-2.0, dort genannt); Datumsangaben sind die der Seiten, nicht unabhängig geprüft.
+Geöffnet wurden nur diese Seiten/Auszüge, nicht die vollständigen Repositories.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert; jede Suite schreibt Smoke-Zeilen |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | `laravel-chronicle` und `opentine` zeigen den Weg; heute warnt ein Wechsel nur |
+| P2 | Historie exportieren | die Datei enthält die Historie noch nicht, nur das Manifest |
+| P3 | Eintrag anklickbar → Detail | heute zeigt die Zeile nur `7/9`; die fehlenden Checks stehen nur im Panel |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 15 — 2026-12-01 · „Die Herkunft reist mit“
+
+**Auftrag:** Der exportierte Beleg soll seine Herkunft selbst tragen — nicht nur das
+Dashboard. Wer die Datei weitergibt, sieht sonst keine Historie.
+
+### Befund
+
+Die Historie aus Zyklus 14 lebte im Browser: `herkunft_history()` wurde gerendert, aber
+nie geschrieben. Die Datei enthielt Beleg und Manifest, das Manifest eine Kurzfassung
+*einer* Signatur — nicht die Reihe der letzten fünf Paare. Nachbarn lösen das anders:
+`openartifact` wickelt einen SBOM-Download mit `?attest=true` in eine signierte DSSE-Hülle
+(„the document itself is the predicate“), `in-toto` hängt Provenienz-Statements an eine
+`.intoto.jsonl` neben dem Artefakt.
+
+### Was gebaut wurde
+
+| Baustein | Inhalt |
+|---|---|
+| **`herkunft_markdown(report)`** | gibt `herkunft_report()` als ruhigen Abschnitt wieder — keine Prüfung, keine Zählung, reine Wiedergabe |
+| **`write_evidence()`** | hängt den Abschnitt an die Markdown-Datei, **bevor** Prüfsumme, Signatur und Anker entstehen; ein bereits vorhandener Abschnitt wird nicht verdoppelt |
+| **Neue Signatur** | weil der Text sich ändert, wird `md_sha256` neu gesetzt und die alte Signatur verworfen und neu gesetzt (der Anker hängt nur am Kettenkopf und bleibt gültig) |
+| **`beleg-*.json`** | trägt `herkunft` mit denselben Feldnamen wie die Server-Antwort: `historie.limit`, `historie.anzahl`, `historie.zustand`, `historie.eintraege[].{md,zustand,erwartet,gefunden,zeit,gepinnt}` |
+| **Antwort** | `markdown` enthält die **geschriebene** Fassung; das Dashboard lädt genau diese herunter und prüft lokal auf ihr |
+
+### Echter Lauf — Normal (Datei `beleg-20261201-212959.md`, 4 935 B)
+
+```
+## Herkunft der Belege
+
+Geprüft mit `verify_pair()` — derselbe Pfad wie `verify_evidence.py`. Neueste zuerst, 5 von 5.
+
+- `beleg-20261201-212132.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:21:32
+- `beleg-20261201-212047.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:47
+- `beleg-20261201-212041.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:41
+- `beleg-20261201-212039.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:20:39
+- `beleg-20261201-211218.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:12:18
+
+Grenzen: ein Dateisystem (das Backup liegt außerhalb des Repos, aber auf derselben Maschine), TOFU-Pin (gilt global für alle Belege), kein Endorsement/Keyset. Keine dieser Grenzen ist in diesem Beleg geschlossen.
+```
+
+Signatur `Ed25519 · 972f371d59edf0d4`, Anker `ok`, `close.stimmig true`,
+`verify_evidence.py` **Exit 0**.
+
+### Echter Lauf — Fremdschlüssel (`beleg-20261201-213010.md`)
+
+Ein zweites Paar (`beleg-20261201-213100`) wurde mit einem **anderen** Schlüssel
+(`2509b57380482020`) signiert und echt exportiert. Der Abschnitt der neuen Datei:
+
+```
+- `beleg-20261201-213100.md` · warn · erwartet 972f371d59edf0d4 · gefunden 2509b57380482020 · 2026-12-01 21:31:00
+- `beleg-20261201-212959.md` · ok · erwartet 972f371d59edf0d4 · gefunden 972f371d59edf0d4 · 2026-12-01 21:29:59
+
+**Warnung:** 1 von 5 Belegen stammt von einem anderen Schlüssel als dem erwarteten. Das Blatt ist unversehrt, aber nicht von der gepinnten Identität — nicht weiterreichen, bevor der Wechsel erklärt ist.
+```
+
+Der Prüfer auf dem fremden Paar: `verify_evidence.py` **Exit 1**,
+`[FEHL] signatur: Signatur-Identität weicht ab: erwartet 972f371d59edf0d4 · gefunden 2509b57380482020`.
+Danach Datei entfernt, erneut exportiert (`beleg-20261201-213022.md`): 5× `ok`, CLI **Exit 0**.
+
+### Optik (gemessen)
+
+Die App rendert keine `.md`-Ansicht; gemessen wurde (a) der Abschnitt in der Typografie des
+Blattes (temporär in `#evidence-sheet` eingesetzt, danach entfernt) und (b) das Blatt selbst.
+
+| Größe | 1440 px | 390 px |
+|---|---|---|
+| Blattbreite | 815 px | 345 px |
+| Messfläche des Abschnitts | 773 px | 323 px |
+| Grenzen-Absatz (212 Zeichen) | 36 px hoch = 2 Zeilen | 70 px = 4 Zeilen |
+| Belegzeile (109 Zeichen) | 19 px = 1 Zeile | 54 px = 3 Zeilen |
+| `scrollWidth / clientWidth` der Fläche | 773 / 773 | 323 / 323 |
+| überstehende Knoten | **0** | **0** |
+| Seite `scrollWidth / clientWidth` | 1440 / 1440 | 390 / 390 |
+
+Schrift 11,2 px (1440) bzw. 10,88 px (390) `Space Grotesk`. Druck: `body` `rgb(255,255,255)` /
+`rgb(0,0,0)`, Blatt 1420 px. Der Abschnitt hat 8 Zeilen, 919 B, längste Zeile 212 Zeichen —
+reiner Fließtext und eine Liste, keine Tabelle, also umbruchfest.
+
+### Prüfstand
+
+Server neu gestartet (PID 23851), `/` und `/healthz` je **200**. `node --check` OK
+(187 033 Zeichen), `sanity_check.py` OK, Suite **480 Tests OK** (371 + 109), keine Fehlschläge.
+Neu: `TestExportCarriesOrigin` (3) — Abschnitt im Markdown, gleiche Feldnamen im JSON,
+Warnung bei fremdem Schlüssel. Zwei alte Zusicherungen wurden bewusst nachgezogen: die
+Datei ist nicht mehr byte-gleich dem Browser-Text (der Server ergänzt den Abschnitt), und
+die Signatur wird deshalb neu gesetzt.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem** — Backup außerhalb des Repos, aber auf derselben Maschine; der Abschnitt sagt das jetzt in der Datei selbst.
+- **TOFU-Pin global** — ein falscher Pin warnt alle Einträge; keine Rotation.
+- **Kein Endorsement/Keyset** — der Export zeigt den Wechsel, überbrückt ihn nicht.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Was dort steht |
+|---|---|---|
+| [openartifact · sbom.md](https://github.com/openartifact/openartifact/blob/main/docs/security/sbom.md) | – | `?attest=true` wickelt den SBOM-Download in ein signiertes DSSE/in-toto-Statement — „the document itself is the predicate“ |
+| [in-toto · bundle spec](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) | – | Provenienz- und SBOM-Statements werden an eine `.intoto.jsonl` **neben** dem Artefakt angehängt |
+| [Docker · SBOM attestations](https://docs.docker.com/build/metadata/attestations/sbom) | 08.10.2026 | BuildKit erzeugt SPDX-SBOMs als in-toto-Statement (`spdx.dev/Document`) am Image-Digest |
+| [Infrahub · SBOM](https://docs.infrahub.app/development-resources/sbom) | – | SPDX und CycloneDX, per `cosign` keyless als Attestierung signiert; `cosign verify-attestation` prüft und liefert den SBOM in einem Schritt |
+| [Safeguard · CDXA vs in-toto/SLSA](https://safeguard.sh/resources/blog/cyclonedx-attestations-cdxa-vs-in-toto-slsa-provenance-and-sigstore-bundles) | 23.10.2026 | Trennt die Schichten: CDXA = Aussagen gegen einen Standard, in-toto = Bindung an den Digest, Sigstore = wer signiert hat |
+| [CycloneDX · Overview](https://cyclonedx.org/specification/overview) | Release 21.10.2025, publiziert 10.12.2025 | 1.7, ECMA-424; Komponenten tragen „complete pedigree and provenance“ |
+
+Unsicher: Lizenzen standen in keinem dieser Auszüge; Docker und Infrahub sind Herstellerdokus,
+ihre Aussagen sind nicht unabhängig geprüft. Geöffnet wurden nur diese Seiten.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren (`ISAAC_DATA_DIR`) | unverändert |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | Export zeigt den Wechsel, überbrückt ihn nicht |
+| P2 | Herkunft auch im Manifest als vollständige Reihe | heute steht sie im Markdown und in `beleg-*.json`, das Manifest trägt nur die Kurzfassung |
+| P3 | Eintrag anklickbar → fehlende Checks | im Dashboard weiterhin nur `7/9` |
+| P3 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+
+---
+
+## Zyklus 16 · 03.12.2026
+
+Leitthema: **Die Herkunft ist Server-Aussage — und sie steht im Manifest.** Zyklus 15 hängte den
+Abschnitt an, aber nur wenn er noch nicht im Text stand; ein Client konnte ihn damit *ersetzen*.
+Und im Manifest stand nur die Kurzfassung einer Signatur, nicht die Reihe.
+
+### Der Defekt
+
+`write_evidence()` fragte `if HERKUNFT_ABSCHNITT not in markdown`. Wer die Datei exportierte und
+den Abschnitt schon mitschickte, bekam ihn **nicht** ergänzt — der Client-Text galt. Das ist genau
+die Umkehrung der Zusage „der Abschnitt stammt vom Server": nicht Dopplung wurde verhindert,
+sondern Ersetzung erlaubt.
+
+### Umgesetzt
+
+| Baustein | Inhalt |
+|---|---|
+| `_herkunft_abschnitt_entfernen()` | schneidet jeden mitgeschickten Abschnitt gleichen Namens (jede ATX-Stufe, Groß-/Kleinschreibung egal) bis zur nächsten Überschrift gleicher oder höherer Stufe heraus — vor dem Anhängen |
+| `write_evidence()` | hängt den Server-Abschnitt **immer** an; die Prüfsumme, die Signatur und der Anker folgen der geschriebenen Fassung |
+| Antwort + Nutzlast | `herkunft_abschnitt: {quelle: "server", client_teile_ersetzt: n}`, im Blatt als Satz: „n mitgeschickte(r) Abschnitt gleichen Namens wurde(n) ersetzt" |
+| `herkunft_reihe()` | die volle Reihe (`limit`, `anzahl`, `zustand`, `eintraege[]` mit `md/manifest/zeit/zustand/erwartet/gefunden/gepinnt/pruefungen`) liegt als `herkunft_reihe` **in der signierten Manifestform** |
+| `herkunft_markdown()` | nennt je Eintrag jetzt `ok/gesamt (fehlt: …)` statt nur den Zustand |
+| Dashboard | je Historienzeile ein `<details>`: `7/9 · 2 fehlt` → `signatur · zeitanker` (P3 aus Zyklus 15) |
+| Tests | `TestExportCarriesOrigin` +3 (Ersetzen, Zitat im Codeblock, signierte Reihe inkl. Manipulationsprobe), `TestHerkunftChecks` +1 (Render der echten Funktion im Node-Harness) |
+
+Ein Zitat im Codeblock bleibt stehen: dort steht der Text nicht als Überschrift, und der
+Server-Abschnitt kommt trotzdem. Entfernt wird nur, was den Abschnitt *als Abschnitt* beansprucht.
+
+### Echte Läufe (Server PID 6032, `/` und `/healthz` je 200)
+
+| Lauf | Ergebnis |
+|---|---|
+| Export mit unterschobenem Abschnitt (`beleg-20261203-031724.md`, 5 132 B) | `client_teile_ersetzt: 2` (eigener Beleg + Unterschiebung), **eine** Überschrift, `0000000000000000` nicht in der Datei, Satz „2 mitgeschickte(r) … ersetzt" im Blatt, `verification.ok true`, `close.stimmig true` |
+| Normaler Export aus dem Blattentext (`beleg-20261203-031734.md`, 4 970 B) | `client_teile_ersetzt: 0`, eine Überschrift, Reihe `anzahl 5`, `zustand ok`, `signatur Ed25519 · 972f371d59edf0d4` |
+
+Manifest des Normal-Exports: `herkunft_reihe` mit 5 Einträgen, erster Eintrag
+`beleg-20261203-031724.md · ok · 9/9 · 2026-12-03 03:17:24` — der eigene Beleg ist der nächste,
+weil die Reihe vor dem Signieren feststeht.
+
+Beide Richtungen des Prüfers, echt gemessen:
+
+| Fall | Exit |
+|---|---|
+| unverändertes Paar (`verify_evidence.py`) | **0** — `signatur`, `zeitanker`, `identitaet` je OK |
+| `herkunft_reihe.eintraege[0].gefunden` verändert | **1** — `[FEHL] signatur: Signatur ungültig`, `ERGEBNIS Abweichung: signatur` |
+
+Die Reihe liegt damit **in** der signierten Form: sie lässt sich nicht unbemerkt kürzen oder
+umschreiben. Genau die Lücke, die in-toto für Bundles offen benennt (siehe Recherche).
+
+### Optik — gemessen am gerenderten Markup
+
+Die App rendert keine `.md`-Ansicht; gemessen wurde die echte Renderfunktion im Node-Harness:
+
+```
+… gefunden 2509b57380482020 · <details class="origin-checks"><summary>7/9 · 2 fehlt</summary><div>signatur · zeitanker</div></details>
+```
+
+History-View 9 115 Zeichen, 2 × `origin-checks`, **0** `undefined`/`NaN`, Harness-Fehlerliste leer.
+**Nicht im Browser nachgesehen:** der Cloud-Browser antwortet auf den Preview-Host mit
+„Sign-in required" (`typeof setNav === "undefined"`); die Aussage stützt sich auf das gerenderte
+Markup, nicht auf Pixel.
+
+### Prüfstand
+
+Server neu gestartet (PID 6032), `/` und `/healthz` **200/200**. `node --check` OK (141 828
+Zeichen), `sanity_check.py` OK, Suite **484 Tests OK** (375 + 109), keine Fehlschläge.
+Das `.venv` musste neu angelegt werden (Checkpoint lässt Abhängigkeiten fallen): `flask`,
+`pyyaml`, `requests`, `aiohttp`, `websockets`, `python-dotenv`.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem** (Backup auf derselben Maschine), **TOFU-Pin global**, **kein Endorsement/Keyset**.
+- **Die Reihe im Manifest ist ein Stand, keine Prüfung**: sie sagt, welche Paare der Server beim
+  Signieren geprüft hat — nicht, dass sie heute noch so aussehen. Wer das wissen will, ruft
+  `verify_evidence.py` je Paar auf.
+- **Tests schreiben weiter in `data/`** (`ISAAC_DATA_DIR` ist vorhanden, aber nicht in allen
+  Testmodulen gesetzt) — unverändert P1.
+
+### Recherche (tatsächlich geöffnete Auszüge)
+
+| Quelle | Datum | Lehre |
+|---|---|---|
+| [in-toto · bundle spec](https://github.com/in-toto/attestation/blob/main/spec/v1/bundle.md) | – | „The Bundle is not authenticated as a whole … an attacker might be able to delete valid attestations, replay obsolete attestations, and/or inject invalid … without being detected" — die Lücke, die Isaacs signierte Reihe schließt |
+| [Sigstore · Bundle Format](https://docs.sigstore.dev/about/bundle) | – | Content = Signatur über Artefakt-Hash **oder** DSSE-Envelope; Zeitstempel (RFC 3161) liegt im Verification Material |
+| [HashiCorp · Packer v1.16.0](https://www.hashicorp.com/en/blog/packer-v1160-brings-verifiable-provenance-to-machine-images) | 13.08.2026 | „provenance attestation … bound to the SHA-256 digest of the artifact file" — Digest-Bindung als Normalfall |
+| [Nesbitt · Signing and Attestations Across Package Registries](https://nesbitt.io/2026/10/30/signing-and-attestations-across-package-registries.html) | 30.10.2026 | Registry liefert je Version **mehrere** Bundles (Provenance + Publish-Attestation); Signatur bindet Bytes an Schlüssel, Attestierung sagt Herkunft |
+| [Safeguard · CDXA vs in-toto/SLSA](https://safeguard.sh/resources/blog/cyclonedx-attestations-cdxa-vs-in-toto-slsa-provenance-and-sigstore-bundles) | 23.10.2026 | „Provenance says how a build ran, not that its inputs were safe" — Herkunft ist keine Freigabe |
+
+Unsicher: Lizenzen standen in keinem Auszug; die in-toto-Seite ist eine Spezifikation, keine
+Erprobung. Geöffnet wurden nur diese Seiten.
+
+### Offen
+
+| Prio | Punkt | Warum |
+|---|---|---|
+| P1 | Tests von `data/` isolieren | `ISAAC_DATA_DIR` existiert, die Mehrheit der Module setzt es nicht |
+| P1 | Backup auf ein zweites Medium | `backup --to` vorhanden, Ortswahl ist Besitzerentscheidung |
+| P2 | Keyset/Rotation mit Endorsement | Export zeigt den Wechsel, überbrückt ihn nicht |
+| P2 | Zweiter Zeitanker (OpenTimestamps) | TSA-Ausfall ließe die Zeitfrage offen |
+| P3 | Reihe im Manifest gegen `verify_evidence.py` prüfen | heute deckt die Signatur sie, der Prüfer liest sie nicht |
+
+---
+
+## Zyklus 17 · 03.12.2026
+
+Leitthema: **Die Suite fasst den echten Bestand nicht mehr an.** Seit Zyklus 11 stand „Tests
+schreiben weiter in `data/`" als P1 in jeder Liste. Jetzt ist es gemessen, behoben und mit
+Fingerabdrücken belegt.
+
+### Der Befund, vor dem Umbau gemessen
+
+Fingerabdruck über Pfade **und** Inhalte von `data/` (`scripts/data_fingerprint.py`), Block A
+der Suite dazwischen, Server lief:
+
+| | Dateien | Baum-SHA-256 |
+|---|---|---|
+| vorher | 31 | `322ca51e0692f0d6…` |
+| nachher | 31 | `33d1c4b6d6fa4847…` |
+
+Zehn Dateien hatten anderen Inhalt: `audit.jsonl`, `decay_state.json`, `empathie_modell.json`,
+`goal_digest_state.json`, `isaac.db`, `learning_events.jsonl`, `meaning.json`,
+`memory_usage.jsonl`, `neural_weights.json`, `owner_blockers.jsonl` — keine neuen Pfade.
+Zwei davon (`empathie_modell.json`, `background_state.json`) schrieb der laufende Kernel selbst;
+nach der Isolation blieben genau diese beiden übrig, solange der Server lief, und **keine** mehr,
+sobald er für die Messung stand.
+
+### Was der Vorher-Lauf gekostet hat (Nebenbefund, echt)
+
+`data/isaac.db` wuchs durch die Testläufe von ~390 auf **1 090** Zeilen. Die fünf echten
+Gate-Läufe stehen jetzt auf Position **1000 / 1015 / 1016 / 1017 / 1054** (0 = neuester) und
+liegen damit außerhalb des 200-Zeilen-Lesefensters. Folge, gemessen: ein Export gegen den
+laufenden Kernel meldet `server_abgleich: FEHL — Manifest nennt 5 persistierte Läufe · Server
+liest 0`, während das Manifest vom 01.12. noch `Server liest 5` festhält. Das ist genau der in
+Zyklus 11 beschriebene Fehlermodus — hier von der Testsuite ausgelöst. Die Zeilen selbst sind
+unversehrt; nur das Fenster sieht sie nicht mehr.
+
+### Umgesetzt
+
+| Baustein | Inhalt |
+|---|---|
+| `tests_isolation.py` (neu) | legt beim Import ein prozess-eigenes Temp-Verzeichnis an und setzt `ISAAC_DATA_DIR`, `ISAAC_EVIDENCE_DIR`, `ISAAC_EVIDENCE_KEY_DIR`, `ISAAC_EVIDENCE_BACKUP_DIR`; `atexit` räumt auf; eine von außen gesetzte Vorgabe (CI, `evals/eval_runner.py`) wird respektiert, nicht überschrieben |
+| 59 Testmodule | binden die Isolation mit einer Zeile ganz oben ein (vor dem ersten Projekt-Import) |
+| `evidence_signing.key_dir()` | fällt ohne Override auf `config.DATA_DIR` zurück statt auf ein relatives `"data"` am cwd — Schlüssel und Pin folgen derselben Autorität wie der übrige Zustand |
+| `tool_registry.py`, `updater.py`, `credential_access.py`, `empathie.py` | vier hartkodierte `data/`-Pfade auf `config.DATA_DIR` umgestellt (Default unverändert: `<repo>/data`) |
+| `scripts/data_fingerprint.py` (neu) | Pfad + Größe + SHA-256 je Datei, Baum-Hash; `--kurz` für den Vergleich in einer Zeile |
+| `TestDataIsolation` | hält fest, dass `config.DATA_DIR` außerhalb des Repos liegt und eine Schreibprobe dort landet, nicht in `data/` |
+
+`config.DATA_DIR` war die Autorität schon immer — vier Module hatten sie umgangen. Diese vier sind
+jetzt angeglichen, nicht neu erfunden.
+
+### Beweise (alle echt, in dieser Reihenfolge)
+
+| Lauf | Tests | Fingerabdruck vorher → nachher |
+|---|---|---|
+| Block A, Fix, Server **aus** | 376 OK | `84da7c3710cd3813…` → **identisch**, 0 neue Pfade |
+| Block A, Fix, Server **an**, mit Testresten in `data/` | 376 OK | `1582e9462eac78b3…` → **identisch** |
+| Block B, Fix, Server an, dieselben Testreste | 109 OK | `1582e9462eac78b3…` → **identisch** |
+| Block A, alle 59 Module gepatcht | 376 OK | `dc6e9ea0d3ca108a…` → **identisch** |
+| Block B, alle 59 Module gepatcht, Server aus | 109 OK | `dc6e9ea0d3ca108a…` → **identisch** |
+
+Testreste für den Härtefall waren echte Dateien im Bestand
+(`data/testrest-zyklus17.json` 35 B, `data/beleg-00000000-000000.md` 71 B). Nach den Läufen:
+beide unverändert (gleiche Größe), keine neuen Pfade, danach wieder entfernt — der Baum hatte
+wieder 31 Dateien, keine neuen, keine verschwundenen; einzig `tools_registry.json` trägt noch
+die Änderung des **Vorher**-Laufs.
+
+Testzahl: **485** (376 + 109) gegen 484 im Zyklus davor — der Zuwachs ist genau der neue
+Wächter-Test, kein stiller Drop-out. `sanity_check.py` OK. Server neu gestartet (PID 30497),
+`/` und `/healthz` **200/200**. Echter Export nach dem Umbau (`beleg-20261203-042126.md`,
+4 970 B): `signatur`, `zeitanker`, `identitaet`, `md_sha256`, `bytes`, `kette`,
+`kette_gegen_kennzahlen` je OK — **9 von 10 Prüfungen** des Servers, offen bleibt allein
+`server_abgleich` (der Fenster-Befund oben). `verify_evidence.py` **Exit 0**; die Signatur
+identifiziert weiterhin `972f371d59edf0d4`.
+
+### Punktliste — Stand nach Zyklus 17
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Fingerabdrücke oben; `tests_isolation.py`, `TestDataIsolation`, `scripts/data_fingerprint.py` |
+| P3 · Eintrag anklickbar → fehlende Checks | Zyklus 16, `TestHerkunftChecks` |
+| P2 · Herkunft als vollständige Reihe im Manifest | Zyklus 16, `herkunft_reihe` in der signierten Form, Manipulationsprobe Exit 1 |
+
+**Bewusst offen (machbar, nicht in diesem Zyklus)**
+
+| Punkt | Grund |
+|---|---|
+| P3 · `verify_evidence.py` liest die Manifest-Reihe nicht | die Signatur deckt sie, der Prüfer nennt sie nicht; eigener kleiner Schritt |
+| P2 · `data/` ist bereits aufgebläht (1 090 Zeilen) | das ist echter Bestand, kein Testmüll — Aufräumen ist eine Besitzerentscheidung, keine Agentenaktion |
+
+**Nur der Nutzer entscheidet**
+
+| Punkt | Warum nicht von mir |
+|---|---|
+| Backup auf ein zweites Medium (`backup --to`) | Ortswahl und Medium sind Besitzerentscheidung |
+| Keyset/Rotation mit Endorsement | ändert die Vertrauensarchitektur, nicht additiv |
+| Zweiter Zeitanker (OpenTimestamps) | zusätzliche Abhängigkeit von einem fremden Dienst |
+| Optik-Prüfung im Browser | der Preview-Host antwortet mit „Sign-in required" — nur der Nutzer kann die Sitzung öffnen oder einen Host freigeben |
+
+**Kernel-/owner-blockiert (unverändert)**
+
+Trace je Lauf, Gate-Zustand „held", `record_*`-Verdrahtung — alle drei brauchen Änderungen an
+`executor.py`, `tool_policy.py` bzw. Freigaben, die dieser Zyklus nicht hat.
+
+### Grenzen — keine geschlossen
+
+- **Ein Dateisystem**, **TOFU-Pin global**, **kein Endorsement/Keyset** — unverändert.
+- **Die Isolation endet mit dem Prozess**: `atexit` räumt auf, ein `kill -9` hinterlässt ein
+  Temp-Verzeichnis, das das Betriebssystem später einsammelt. Belege in `workspace/evidence/`
+  sind davon nicht betroffen (eigene Variable).
+- **Der laufende Kernel schreibt weiter in `data/`** — das ist Betrieb, nicht Test. Für den
+  sauberen Beweis wurde er für zwei Messungen gestoppt.
+
+### Recherche
+
+Keine neue Außenrecherche in diesem Zyklus: der Auftrag war ein messbarer Umbau im eigenen
+Bestand, und die einschlägigen Muster (isolierte Fixtures, `tmp_path`) sind seit Zyklus 1 in
+`docs/OPEN_SOURCE_PATTERNS.md` referenziert. Was hier steht, ist gemessen, nicht zitiert.
+
+---
+
+## Zyklus 18 · 03.12.2026
+
+Zwei kleine Schließungen: die Isolation bekommt einen Wächter, und `verify_evidence.py` liest
+endlich die Herkunftsreihe, die seit Zyklus 16 in der signierten Manifestform liegt.
+
+### Der Wächter über die Kopfzeilen
+
+`tests_isolation.ungebundene_module()` liest jede `tests_*.py`, parst sie mit `ast` und
+verlangt zwei Dinge: `import tests_isolation` muss vorkommen **und** vor dem ersten Import
+eines Moduls aus diesem Repo stehen. „Projektmodul“ ist dabei nicht geraten, sondern
+abgeleitet: eine `*.py` oder ein Paket mit `__init__.py` im Wurzelverzeichnis. Damit ist die
+Regel prüfbar, ohne eine Liste zu pflegen, die veraltet.
+
+Der Wächter läuft in **beiden** Blöcken (`TestDataIsolation` in `tests_dashboard_render.py`,
+`TestIsolationBinding` in `tests_isaac_runtime_audit.py`) — sonst sähe ihn nur Block A.
+Dazu der Gegenbeweis in `test_the_guard_itself_recognises_a_missing_or_late_binding`:
+drei erfundene Kopfzeilen in einem Temp-Verzeichnis, eine ohne Import, eine mit Import
+*nach* `import config`, eine korrekte. Erwartet werden genau die zwei Verstöße — ein
+Wächter, der nie anschlägt, schützt nichts.
+
+Gemessen am echten Bestand: **58 Module geprüft, 0 Befunde**.
+
+### Die Herkunftsreihe als eigener Befund
+
+`verify_pair()` prüft jetzt `herkunft_reihe` gegen ihre eigenen Angaben: `anzahl` gegen die
+Liste, den Gesamtzustand gegen den schlechtesten Einzelzustand (`warn` vor `unpin` vor `ok`),
+je Eintrag die Prüfquote (`ok` + `fehlend` = `gesamt`) und die Bedeutung von „ok“ — nur
+gepinnt, nur mit gleichem `key_id`, nur ohne fehlenden Check. Belege vor Zyklus 16 führen die
+Reihe nicht; dort steht „nicht enthalten … nichts zu prüfen“ als Befund, statt einen alten,
+völlig unversehrten Beleg zum Fehlfall zu machen.
+
+Weil die Prüfung in `verify_pair()` sitzt, sehen sie alle drei: `verify_evidence.py`, der
+Herkunftsbericht des Dashboards und die Prüfung beim Schreiben.
+
+### Beweise (gemessen)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Fingerabdruck `data/`, vor und nach beiden Blöcken | `36feaab5…` → `36feaab5…` |
+| dito nach dem Merge des entfernten Stands (`a244410`) | `5a0f5a6b…` → `5a0f5a6b…`, 379 + 110 OK |
+| Block A | **379 Tests OK** in 109,0 s |
+| Block B | **110 Tests OK** in 83,5 s |
+| `verify_evidence.py workspace/evidence/beleg-20261203-042131.md` | **Exit 0**, 10 Prüfungen OK, `herkunft_reihe: 5 Einträge · Zustand ok · alle Prüfquoten stimmen` |
+| `GET /api/evidence/herkunft?limit=5` (Server, neu gestartet) | 5 Paare, jedes **10/10 · fehlend []** — vorher waren es 9 Prüfungen je Paar |
+| Abweichung mit **gültiger** Signatur (Test) | `anzahl` verstellt, neu signiert → genau **ein** Fehlbefund: `herkunft_reihe` |
+
+Testzahl **489** statt 485: drei neue Tests in Block A (Wächter, Wächter-Gegenbeweis,
+Reihen-Prüfung), einer in Block B. Kein Drop-out.
+
+### Punktliste — Stand nach Zyklus 18
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Zyklus 17, Fingerabdrücke; jetzt zusätzlich bewacht |
+| P1b · eine neue Testdatei kann die Isolation nicht mehr still vergessen | `ungebundene_module()`, Wächter in beiden Blöcken, Gegenbeweis im Test |
+| P3 · `verify_evidence.py` liest die Manifest-Reihe | neuer Befund `herkunft_reihe`, Deviationstest, 10/10 auf fünf echten Belegen |
+| P3b · Eintrag anklickbar → fehlende Checks | Zyklus 16, `TestHerkunftChecks` |
+| P2 · Herkunft als vollständige Reihe im Manifest | Zyklus 16 |
+
+**Bewusst offen (machbar, nicht in diesem Zyklus)**
+
+| Punkt | Grund |
+|---|---|
+| `data/` ist aufgebläht (1 090 Zeilen) | echter Bestand, Aufräumen ist Besitzerentscheidung |
+| `server_abgleich` meldet 0 statt 5 | Folge des Vor-Fix-Laufs; die Zeilen liegen außerhalb des 200-Zeilen-Fensters — Fenstergröße ist eine Designentscheidung, kein Testfehler |
+| Suite schreibt `evals/kernel_benchmark_snapshot.json` | dieselbe Fehlerklasse wie P1, aber außerhalb von `data/`: der Snapshot ist ein Messartefakt, kein Beweisbestand — eigener Schritt, nicht in diesem Zyklus |
+
+**Nur der Nutzer entscheidet** (unverändert): Backup auf ein zweites Medium · Keyset/Rotation
+mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser (Preview verlangt
+„Sign-in required“).
+
+**Kernel-/owner-blockiert** (unverändert): Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+### Grenzen
+
+- Der Wächter prüft die **Kopfzeile**, nicht das Verhalten: ein Modul, das die Isolation
+  korrekt importiert und danach `config.DATA_DIR` überschreibt, fängt er nicht. Das bleibt
+  Aufgabe von `TestDataIsolation` und des Fingerabdrucks.
+- Die Reihen-Prüfung erkennt **Widersprüche in der Reihe**, nicht ihre Vollständigkeit: ob
+  der Server wirklich die fünf jüngsten Paare geprüft hat, kann sie nicht wissen — nur, dass
+  die signierte Aussage in sich stimmt.
+- Fünf echte Belege geprüft; ein Beleg **ohne** Reihe existiert im Bestand nicht (alle fünf
+  jüngsten tragen sie), der Zweig ist nur durch Testdaten belegt.
+
+### Recherche
+
+Keine neue Außenrecherche: der Auftrag war eine Lücke im eigenen Prüfpfad, und die Muster
+(AST-basierte Kopfzeilen-Prüfung, Invariantenprüfung signierter Felder) stehen seit Zyklus 1
+in `docs/OPEN_SOURCE_PATTERNS.md`. Alles oben ist gemessen, nicht zitiert.
+
+---
+
+## Zyklus 19 · 03.12.2026
+
+Anlass war derselbe Fehler wie in Zyklus 17, nur eine Ebene weiter: der Lauf schrieb eine
+**getrackte** Datei, `evals/kernel_benchmark_snapshot.json`. Die Isolation deckte bis dahin
+nur `data/` ab — der Snapshot lag außerhalb ihres Blicks und wurde deshalb unbemerkt
+überschrieben.
+
+### (a) Der Benchmark schreibt nicht mehr ins Repo
+
+`evals/kernel_benchmark.py` liest sein Ziel jetzt aus `ISAAC_BENCHMARK_SNAPSHOT`; ohne
+Variable bleibt es beim bisherigen Pfad (der eingecheckte Stand bleibt also gültig und
+benutzbar). `tests_isolation.py` setzt die Variable beim Import auf ein prozess-eigenes
+Temp-Verzeichnis — **immer**, auch wenn `ISAAC_DATA_DIR` von außen vorgegeben ist (CI). Damit
+gilt die Regel unabhängig davon, wer den Prozess startet, und nicht nur für den einen Test,
+der den Benchmark heute aufruft.
+
+### (b) Der Vergleich wächst über `data/` hinaus
+
+`tracked_tree.py` nimmt die Dateiliste aus `git ls-files` (keine gepflegte Liste, eine neue
+Datei ist automatisch dabei), lässt `data/` aus und rechnet über Pfad + Größe + SHA-256 einen
+Baum-Hash. `--basis` schreibt den Stand, `--vergleich` prüft dagegen und **benennt** jede
+Abweichung als `geaendert`, `neu`, `entfernt` oder `status`; Exit 1 bei Befund. Eine geänderte
+Datei erzeugt genau einen Eintrag, nicht zwei (Inhalt ist der Beweis, `git status` nur die
+Sicht des Repos).
+
+### (c) Der Wächter löst beweisbar aus
+
+`TestTrackedTreeOutsideData` baut ein echtes Mini-Repo (git init, zwei Dateien, ein Commit),
+nimmt den Stand und lässt dann einen „Testfall“ eine getrackte Datei anfassen. Erwartet wird
+genau `('geaendert', 'snapshot.json')` — kein Sammelbefund. Zwei weitere Tests zeigen, dass
+auch `neu` (per `git add`) und `entfernt` (per `git rm --cached`) benannt werden, und dass die
+echte Liste aus git kommt und `data/` nicht enthält.
+
+### Weitere Schreiber — geprüft, nicht vermutet
+
+Über beide Blöcke hinweg: **0 Befunde**. Kein anderes Testmodul verändert eine getrackte Datei.
+Vor dem Umbau war genau eine betroffen (`evals/kernel_benchmark_snapshot.json`, als `M` im
+Status nach dem Lauf) — dieselbe Datei, die der Wächter jetzt benennt.
+
+### Beweise (gemessen, Server gestoppt für den `data/`-Vergleich)
+
+| Prüfung | Ergebnis |
+|---|---|
+| getrackter Baum (823 Dateien, ohne `data/`) vor/nach beiden Blöcken | `1f8f647b…` → `1f8f647b…`, `--vergleich` Exit 0 |
+| `data/`-Fingerabdruck vor/nach beiden Blöcken | `d6c669c9…` → `d6c669c9…` |
+| `git status --porcelain` vor/nach | identisch: nur `?? artifacts/`, `?? workspace/` (echte Belege, keine Reste des Laufs) |
+| Block A | **382 Tests OK** in 109,4 s |
+| Block B | **111 Tests OK** in 122,7 s |
+| `verify_evidence.py` auf dem jüngsten Beleg | **Exit 0**, `signatur`, `zeitanker`, `herkunft_reihe` (5 Einträge, Zustand ok) OK |
+
+Testzahl **493** statt 489 (+3 in Block A, +1 in Block B), kein Drop-out. Der Wächter in Block B
+kostet einen zweiten Benchmark-Lauf — Block B braucht dadurch rund 40 s länger als vorher.
+
+### Punktliste — Stand nach Zyklus 19
+
+**Erledigt (mit Beleg)**
+
+| Punkt | Beleg |
+|---|---|
+| P1 · Tests von `data/` isolieren | Zyklus 17, Fingerabdruck; Zyklus 18 Wächter über die Kopfzeilen |
+| P1c · **keine getrackte Datei** mehr vom Lauf verändert | `ISAAC_BENCHMARK_SNAPSHOT` + `tracked_tree.py`, 823 Dateien vor/nach identisch |
+| P1d · Rückfall schlägt laut fehl | `TestTrackedTreeOutsideData` (geaendert/neu/entfernt) + `tracked_tree.py --vergleich` Exit 1 |
+| P3 · `verify_evidence.py` liest die Manifest-Reihe | Zyklus 18, hier erneut Exit 0 auf dem jüngsten Beleg |
+
+**Bewusst offen**
+
+| Punkt | Grund |
+|---|---|
+| `data/` ist aufgebläht (1 090 Zeilen) | echter Bestand, Aufräumen ist Besitzerentscheidung |
+| `server_abgleich` meldet 0 statt 5 | Zeilen liegen außerhalb des 200-Zeilen-Fensters; Fenstergröße ist eine Designentscheidung |
+| unversionierte Schreiber außerhalb `data/` | `tracked_tree.py` sieht nur getrackte Pfade — was ein Lauf nach `workspace/` schreibt, deckt der Vergleich nicht ab |
+| Benchmark doppelt in Block B | der Wächter prüft den echten Lauf, nicht eine Attrappe — kostet ~40 s |
+
+**Nur der Nutzer entscheidet** (unverändert): Backup auf ein zweites Medium · Keyset/Rotation
+mit Endorsement · zweiter Zeitanker · Optik-Prüfung im Browser.
+
+**Kernel-/owner-blockiert** (unverändert): Trace je Lauf, Gate-Zustand „held“, `record_*`.
+
+### Grenzen
+
+- Der Vergleich ist ein **externer Schritt** (wie der `data/`-Fingerabdruck): ein Test kann den
+  Lauf, zu dem er gehört, nicht von innen beobachten. Bewacht wird die Mechanik (der Wächter
+  schlägt nachweislich an), nicht der Lauf selbst.
+- `git ls-files` liest den **Index**, nicht das Dateisystem: eine Datei, die ein Lauf löscht und
+  neu schreibt, fällt über den Inhalt auf — eine Datei, die nur ihre mtime ändert, nicht (so
+  gewollt, Zeitstempel sind kein Inhalt).
+- Die Messung von `data/` gilt nur bei **gestopptem Kernel**; mit laufendem Server schreibt
+  dieser selbst dorthin. Der getrackte Baum ist davon unberührt (auch mit laufendem Server
+  identisch gemessen).

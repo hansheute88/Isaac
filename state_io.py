@@ -35,6 +35,6 @@ def load_json_or_recover(path: Path, *, fallback_factory: Callable[[], Any], con
     try:
         with path.open("r", encoding="utf-8") as fh:
             return json.load(fh)
-    except (json.JSONDecodeError, OSError) as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
         log.warning("%s is invalid and will be reset (%s)", context, exc.__class__.__name__)
         return fallback_factory()

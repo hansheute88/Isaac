@@ -471,6 +471,9 @@ ISAAC_DISABLE_VECTOR_MEMORY=1 python3 scripts/owner_action_live_test.py --live
 # Terminal 1
 bash run_isaac.sh
 
+# Cloud-Vorschau: Dashboard + WS auf einem Port (Default 3000), Modell-Vorprüfung
+sh run_isaac.sh preview
+
 # Terminal 2 — einzelne Befehle
 python3 - <<'PY'
 import asyncio, os
