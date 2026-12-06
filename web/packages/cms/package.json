@@ -13,13 +13,13 @@
     "@t3-oss/env-nextjs": "^0.13.10",
     "basehub": "^9.5.3",
     "react": "19.2.4",
-    "zod": "^4.3.6"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "25.3.5",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "next": "16.4.5"
+    "next": "16.4.6"
   }
 }
