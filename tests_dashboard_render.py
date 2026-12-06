@@ -2797,6 +2797,8 @@ class TestPruefstandPanel(unittest.TestCase):
             "quote_belegt": 0.0, "quote_nenner": "Läufe mit Behauptung",
             "widerspruch_anzahl": 25, "widerspruch": [],
             "widerspruch_gezeigt": 20, "widerspruch_obergrenze": 20,
+            "widerspruch_in_liste": 20, "widerspruch_in_seite": 15,
+            "widerspruch_nicht_geliefert": 5,
             "widerspruch_gekuerzt": True, "widerspruch_liste_stimmig": True,
             "widerspruch_bedeutung": "kein Abschlussstatus",
             "unknown": {"anzahl": 0, "bedeutung": "Behauptung ohne Regel",
@@ -2809,19 +2811,25 @@ class TestPruefstandPanel(unittest.TestCase):
         view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
                           "report": basis})
         self.assertIn("pruef-report-widerspruch", view)
-        self.assertIn("Gezeigt: 20 von 25", view)
+        self.assertIn("In dieser Antwort: 20 von 25", view)
+        self.assertIn("20 in der Liste, 15 in den Seitenzeilen", view)
         self.assertIn("gekürzt", view)
-        self.assertIn("die übrigen 5", view)
+        self.assertIn("5 stehen weder in der Liste noch in dieser Seite", view)
+        self.assertIn("?nur=widerspruch", view)
         self.assertIn("Listenprüfung ✓", view)
         self.assertNotIn("undefined", view)
 
         voll = dict(basis)
         voll["widerspruch_anzahl"] = 20
+        voll["widerspruch_gezeigt"] = 20
+        voll["widerspruch_in_liste"] = 20
+        voll["widerspruch_in_seite"] = 20
+        voll["widerspruch_nicht_geliefert"] = 0
         voll["widerspruch_gekuerzt"] = False
         view = self._run({"paare": self.PAARE, "pruefung": None, "abdeckung": None,
                           "report": voll})
-        self.assertIn("Gezeigt: 20 von 20", view)
-        self.assertIn("die Liste ist vollständig", view)
+        self.assertIn("In dieser Antwort: 20 von 20", view)
+        self.assertIn("— vollständig", view)
         self.assertNotIn("gekürzt</strong>", view, "genau an der Grenze: keine Kürzung behaupten")
         self.assertNotIn("widerspruch: true", view)
         self.assertNotIn("undefined", view)
@@ -3848,23 +3856,35 @@ class TestBelegAbdeckung(unittest.TestCase):
         self.assertTrue(p2["seite"]["stimmig"])
 
     def test_the_contradiction_list_names_its_bound(self):
-        """Zyklus 34: die Widerspruchs-Liste ist begrenzt — und sagt es."""
+        """Zyklus 34/55: die Liste ist begrenzt — `gezeigt` sagt, was die Antwort liefert."""
         ids = [f"w-{i:02d}" for i in range(25)]
         self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)],
                       offen=ids)
         res = self.me.report(limit=50)
         self.assertEqual(res["widerspruch_anzahl"], 25)
-        self.assertEqual(len(res["widerspruch"]), 20, "die Antwort bleibt begrenzt")
-        self.assertEqual(res["widerspruch_gezeigt"], 20)
+        self.assertEqual(len(res["widerspruch"]), 20, "die Liste bleibt begrenzt")
+        # Zyklus 55: alle 25 stehen als Seitenzeilen in derselben Antwort — es fehlt
+        # keiner, auch wenn die Liste nur 20 Zeilen trägt.
+        self.assertEqual(res["widerspruch_gezeigt"], 25)
+        self.assertEqual(res["widerspruch_in_liste"], 20)
+        self.assertEqual(res["widerspruch_in_seite"], 25)
+        self.assertEqual(res["widerspruch_nicht_geliefert"], 0)
         self.assertEqual(res["widerspruch_obergrenze"], 20)
-        self.assertIs(res["widerspruch_gekuerzt"], True)
+        self.assertIs(res["widerspruch_gekuerzt"], False)
         self.assertTrue(res["widerspruch_liste_stimmig"], res["widerspruch_liste_pruefungen"])
         self.assertIn("Widerspruch: true", "Widerspruch: true")
         self.assertIn("genau an der Grenze", res["widerspruch_liste_regel"])
+        self.assertIn("nur=widerspruch", res["widerspruch_liste_regel"])
         # Die gezeigten Ids stammen aus dem Bestand und kommen nicht doppelt vor.
         gezeigt = [e["id"] for e in res["widerspruch"]]
         self.assertEqual(len(gezeigt), len(set(gezeigt)))
         self.assertTrue(set(gezeigt).issubset(set(ids)), gezeigt)
+        # Eine Seite, die fünf Widersprüche nicht enthält, meldet die Kürzung.
+        eng = self.me.report(limit=10)
+        self.assertEqual(eng["widerspruch_gezeigt"], 20)
+        self.assertEqual(eng["widerspruch_nicht_geliefert"], 5)
+        self.assertIs(eng["widerspruch_gekuerzt"], True)
+        self.assertTrue(eng["widerspruch_liste_stimmig"], eng["widerspruch_liste_pruefungen"])
 
     def test_exactly_at_the_bound_is_not_reported_as_truncated(self):
         """20 Widersprüche bei Obergrenze 20 sind vollständig — kein stilles „gekürzt"."""
@@ -3883,9 +3903,41 @@ class TestBelegAbdeckung(unittest.TestCase):
                       offen=ids)
         res = self.me.behauptung()
         self.assertEqual(res["widerspruch_anzahl"], 23)
-        self.assertEqual(res["widerspruch_gezeigt"], 20)
-        self.assertIs(res["widerspruch_gekuerzt"], True)
+        # Zyklus 55: die Liste dieser Antwort trägt alle 23 — also fehlt keiner.
+        self.assertEqual(res["widerspruch_gezeigt"], 23)
+        self.assertEqual(res["widerspruch_in_liste"], 20)
+        self.assertEqual(res["widerspruch_in_seite"], 23)
+        self.assertEqual(res["widerspruch_nicht_geliefert"], 0)
+        self.assertIs(res["widerspruch_gekuerzt"], False)
         self.assertTrue(res["widerspruch_liste_stimmig"], res["widerspruch_liste_pruefungen"])
+        # Eine Liste, die drei Widersprüche abschneidet, sagt es.
+        eng = self.me.behauptung(limit=10)
+        self.assertEqual(eng["widerspruch_gezeigt"], 20)
+        self.assertEqual(eng["widerspruch_nicht_geliefert"], 3)
+        self.assertIs(eng["widerspruch_gekuerzt"], True)
+        self.assertTrue(eng["widerspruch_liste_stimmig"], eng["widerspruch_liste_pruefungen"])
+
+    def test_the_filtered_report_delivers_every_contradiction_and_says_so(self):
+        """Zyklus 55: `nur=widerspruch` liefert alle — `gezeigt` darf nicht die Liste zählen.
+
+        Vorher stand in derselben Antwort „gezeigt 20 von 23 — gekürzt", während
+        `zeilen` alle 23 Widersprüche trug: der Leser wurde auf andere Seiten
+        verwiesen für Zeilen, die vor ihm lagen.
+        """
+        ids = [f"f-{i:02d}" for i in range(23)]
+        self._bestand([(tid, f"2026-12-01T{i:02d}:00:00") for i, tid in enumerate(ids)],
+                      offen=ids)
+        res = self.me.report(nur="widerspruch")
+        self.assertEqual(len(res["zeilen"]), 23)
+        self.assertTrue(all(z["widerspruch"] for z in res["zeilen"]))
+        self.assertEqual(res["widerspruch_gezeigt"], 23)
+        self.assertEqual(res["widerspruch_in_seite"], 23)
+        self.assertEqual(res["widerspruch_nicht_geliefert"], 0)
+        self.assertIs(res["widerspruch_gekuerzt"], False)
+        self.assertTrue(res["widerspruch_liste_stimmig"], res["widerspruch_liste_pruefungen"])
+        # Die Einzelprüfung: geliefert + nicht geliefert = Widersprüche.
+        formeln = [p["formel"] for p in res["widerspruch_liste_pruefungen"]]
+        self.assertIn("23 + 0 = 23", formeln)
 
     def test_the_snapshot_names_the_bestand_and_is_recomputable(self):
         """Zyklus 32: die Snapshot-Id ist aus der Antwort selbst nachrechenbar."""
