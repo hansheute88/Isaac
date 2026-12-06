@@ -1,5 +1,7 @@
 """Regressionen gegen falsche Zielabschlüsse und falsch gebundene Ergebnisse."""
 
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
+
 import tempfile
 import unittest
 from pathlib import Path

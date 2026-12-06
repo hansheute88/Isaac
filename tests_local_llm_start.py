@@ -11,6 +11,8 @@ LOCAL_LLM_PYTHON mit einem Interpreter ohne llama_cpp ausgelöst.
 """
 from __future__ import annotations
 
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
+
 import os
 import pathlib
 import shutil
