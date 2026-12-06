@@ -5762,3 +5762,64 @@ Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff b
 Block A **514 OK** (512 + 2 neue Tests), Block B **114 OK** (76,5 s), `sanity_check.py` OK, `node --check` OK (176 067 Zeichen, 1 Script-Block). Ein erster Block-A-Lauf war rot: `test_the_report_carries_schema_verdicts_and_an_unknown_queue` hielt die Zahl der Berichts-Gleichungen (4) fest — sie ist mit der neuen Gleichung 5, und der Test sagt jetzt, welche fünf; keine Prüfung wurde entfernt oder abgeschwächt. `data/`: die 24 Kerndateien blieben unberührt; geschrieben hat nur der Kernel — 16:26 `decay_state.json` (Neustart), 16:34 die Ausschüttung (`isaac.db`, `owner_goals.json`, `task_tool_states.json`, `goal_digest_state.json`), 16:36 `background_state.json`, 16:44 `audit.jsonl` und `instincts.json` (Hintergrund-Tick). **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
 
 **Commit dieses Zyklus:** `a434a55` — „Count the ruled runs over the bestand, not over the page“
+
+## Zyklus 55 · 06.12.2026 · Eine Zahl, die zählte, was sie nicht auslieferte
+
+**Ist-Stand 54 nicht bestätigt — und aus Rawdaten erklärt:** erwartet waren 111 / 1181; gemessen wurden am laufenden Kernel (PID 1253, 19:59) **114 / 1184**, `bis 2026-12-04 16:49:28`, `snapshot 89209a38…`, `etag W/"b31cbf32f0aff676"`, `mit_regel 114`, `ohne_regel 0`, `mit_behauptung 27`, Urteile `fraglich 5 · nicht_belegbar 22 · ohne_behauptung 87`, `widerspruch 27 / 20 / true`, fünf Gleichungen `27 = 27 · 0 = 0 · 114 = 114 · 114 = 114 · 1184 = 1184`, `abgleich_stimmig true`, `geprueft 5`, Felder 56 / 71, Liste 50 gezeigt / 64 nicht (Behauptungsansicht), Reihenfolge `114 = 114` · `111 = 111` beidseitig `stimmig`.
+
+**Differenz je Ausschüttung vorgerechnet:** zwischen dem Zyklus-54-Endstand (`bis 2026-12-04 16:34:16`, gemessen 16:45:45) und dieser Messung liegt **eine** Goal-Ausschüttung `2026-12-04 16:49:28` mit **3** Zeilen — `016a9f9e`, `5a41754c`, `babe3c27`, alle „Recovery nach Fail: Ersten Arbeitsplan", provider `none`. Damit `111 + 3 = 114`, `1181 + 3 = 1184`, `ohne_behauptung 84 + 3 = 87`, `liste_nicht_gezeigt 61 + 3 = 64`, Reihenfolge `111 + 3 = 114`; `smoke 1070` und `widerspruch 27` unverändert. Die Zahl 111 / 1181 war zum Zeitpunkt ihrer Messung richtig — der Kernel schrieb 15 Minuten nach ihr weiter (mtime `isaac.db` 16:49), nicht falsch.
+
+Unabhängig nachgerechnet (eigene SQL auf `isaac.db`, eigener `audit.jsonl`-Leser, kein Import von `monitor_evidence`): `1184 = 114 echt + 1070 smoke` (949 `benchmark-provider`, 38 `mock-provider`, 83 Testbeschreibung), Urteile `fraglich 5 · nicht_belegbar 22 · ohne_behauptung 87`, Status der echten Läufe `None 27 / failed 87`, Zeitraum `2026-11-30 04:22:24 → 2026-12-04 16:49:28` — deckungsgleich mit der Antwort.
+
+### Reparatur zuerst: ein Satz, der einen Weg verschwieg
+
+`widerspruch_liste_regel` sagte ausgeliefert: „Vollständig aufzählbar sind sie über die Seiten des Berichts (`zeilen[].widerspruch: true`)" — und nannte damit das Blättern als einzigen Weg, obwohl seit Zyklus 45 `nur=widerspruch` genau diese Liste in **einer** Antwort liefert (am Kernel gemessen: 27 Zeilen, `hat_mehr false`). Der Satz nennt jetzt beide Wege und den Filter beim Namen. Dieselbe Textstelle trug den zweiten Fehler, der zum Punkt wurde.
+
+### Der Punkt: `gezeigt` zählte die Liste, nicht die Antwort
+
+`widerspruch_gezeigt` war die Länge der auf 20 gekürzten Liste `widerspruch` — seine eigene Regel versprach aber „wie viele davon in dieser Antwort stehen". Gemessen am laufenden Kernel vor der Änderung, echtes HTTP:
+
+| Abruf | `widerspruch_anzahl` | **`gezeigt`** | `gekuerzt` | Widerspruchszeilen in derselben Antwort |
+|---|---|---|---|---|
+| `/report` | 27 | **20** | true | **27** (in `zeilen`, 50 Zeilen) |
+| `/report?limit=10` | 27 | **20** | true | 10 (dazu 20 in der Liste) |
+| `/report?nur=widerspruch` | 27 | **20** | true | **27** (nur diese) |
+| `/behauptung` | 27 | **20** | true | **27** (in `liste`) |
+| `/behauptung?limit=100` | 27 | **20** | true | **27** |
+
+Vier von fünf Antworten behaupteten „7 fehlen" und lieferten in derselben Antwort alle 27 — eine davon (`nur=widerspruch`) existiert überhaupt nur, um sie auszuliefern. Die Berichtskarte schrieb den Fehler zusätzlich in Prosa: „die übrigen 7 stehen als `widerspruch: true` in den Seiten des Berichts" — ein Verweis auf Seiten, auf denen der Leser schon stand.
+
+Geschlossen: `gezeigt` zählt jetzt, was **diese Antwort** ausliefert — Zeilen der Liste `widerspruch` plus Widersprüche in ihren Seitenzeilen, jede Id einmal. Drei neue Felder machen die Zusammensetzung sichtbar: `widerspruch_in_liste`, `widerspruch_in_seite`, `widerspruch_nicht_geliefert`. `gekuerzt` heißt jetzt „mindestens eine Id steht in keiner der beiden" — die Grenze der Liste ist kein Verschweigen mehr. Die beiden Listenprüfungen sind zwei unabhängige Ableitungen (Mengendifferenz und Arithmetik): „gezeigt + nicht geliefert = Widersprüche" und „gekuerzt = (anzahl > gezeigt)"; vor der Änderung hätte die erste `20 + 0 = 27` gemeldet.
+
+| Prüfung (echtes HTTP, nach der Änderung) | Ergebnis |
+|---|---|
+| `/report` | `gezeigt` **27**, `in_liste 20`, `in_seite 27`, `nicht_geliefert 0`, `gekuerzt` **false** |
+| `/report?nur=widerspruch` | `gezeigt` **27**, `in_seite 27`, `nicht_geliefert 0`, `gekuerzt` **false** |
+| `/behauptung` | `gezeigt` **27**, `in_liste 20`, `in_seite 27`, `nicht_geliefert 0`, `gekuerzt` **false** |
+| `/report?limit=10` und `?limit=5` (echte Kürzung) | `gezeigt` **20**, `in_seite 10 / 5`, `nicht_geliefert` **7**, `gekuerzt` **true** |
+| Listenprüfungen | `27 + 0 = 27` ✓ · `0 = 0` ✓ (bei `limit=10`: `20 + 7 = 27` ✓ · `1 = 1` ✓) |
+| Felder / Schema | **59 / 74** (vorher 56 / 71 — drei Felder je Antwort, `schema_stimmig true`) |
+| Unverändert | fünf Gleichungen, `abgleich 5`, `snapshot 89209a38…` **gleich**, `mit_regel 114`, `ohne_regel 0`, Urteile 5 / 22 / 87, ETag-Matrix (304 nur für dieselbe Darstellung) |
+
+Unabhängig gegengeprüft: die 27 Widersprüche aus Rawdaten (`behauptet` und kein Abschlussstatus) sind **exakt** die Vereinigung aus Liste und Seitenzeilen von `/report`, `/report?nur=widerspruch` und `/behauptung`; bei `?limit=10` sind 20 davon ausgeliefert und die fehlenden 7 sind genau die 7, die die Antwort als `nicht_geliefert` nennt. Die Snapshot-Id blieb gleich, weil die Änderung keine Zeile und kein Urteil anfasst — nur die Zählung.
+
+### Recherche (neu seit Revision 64)
+
+| Eintrag | Datum | Kern |
+|---|---|---|
+| [BetaNYC/New-York-City-Budget #49 — Truncated search results report a page total as if it were the full total](https://github.com/BetaNYC/New-York-City-Budget/issues/49) | 12.08.2026 („opened on Aug 12, 2026" im Text) | „A truncated response therefore reports a figure that reads like the total for the query, with nothing indicating the result set was cut"; und die Selbstkorrektur: ein falscher Nenner „would replace one false impression of completeness with another" — genau die Bewegung von „20 von 27" zu „27 von 27, 0 fehlen" |
+| [bytedance/deer-flow #7829 — mark stalled pagination results as incomplete](https://github.com/bytedance/deer-flow/issues/7829) | 02.11.2026 („opened on Nov 2, 2026") | `truncated: false`, obwohl `has_more: true` — „Agents can therefore treat partial data as the complete dataset"; das Flag muss die Antwort beschreiben, nicht den Container |
+| [hirose-paper-mfg.co.jp — total だけでは LIMIT の上限で切れたことに気づけない理由](https://www.hirose-paper-mfg.co.jp/blog/pagination-total-count-limit-plus-one/) | 01.10.2026 („公開日: 2026.10.01") | „上限で切れたときと本当に全部届いたときが、同じレスポンスになる" — gekürzt und vollständig sind byte-gleich, wenn die Zahl die falsche Quelle zählt (dort `total = items.length`) |
+| [dev.to (ellieui) — Your API Returned 200 OK, But Your Dataset Is Still Incomplete](https://dev.to/ellieui/your-api-returned-200-ok-but-your-dataset-is-still-incomplete-5h2a) | 03.11.2026 („Posted on Nov 3") | „The check that catches it has to be independent of the thing being checked. Fetched count matching stored count passes cleanly when both numbers come from the same loop" — der Maßstab für die Nachrechnung aus `isaac.db`/`audit.jsonl` |
+
+Bewusst ausgelassen: [dev.to (minia2a) — A count that counts the slice is not a count](https://dev.to/minia2a/a-count-that-counts-the-slice-is-not-a-count-hd1) 27.11.2026 — inhaltlich die nächste Fundstelle, aber **bereits in Revision 64 zitiert** (Dublette). Ferner nicht übernommen: ninjio-Doku (kein Datum im Text), zerodramasecurity (Datum nur im Metadatum), pedroquadro (kein Zyklusbezug zur Zählung der Antwort).
+
+### Verworfen (mit Grund) — die übrigen offenen Kandidaten
+
+Offset in `audit.jsonl`: Kernel-Schreibpfad (`audit.py`), nur mit Handeingriff belegbar. Cursor-/Berichtssignatur: braucht einen Schlüssel. Ein `unknown`-Status ohne live belegbaren Lauf (Bestand führt 0 `unknown`-Läufe). Die vier alten `running`-Läufe und der `data/`-Bestand: kernel-blockiert. `belegt 0`/R1: im echten Bestand nicht erreichbar (implicit-deny). Nutzerentscheidungen (Provider, R/W/X, zweiter Zeitanker, Backup-Medium, Keyset, EU-AI-Act-Fenster): bleiben offen.
+
+### Grenzen
+
+Block A **515 OK** (414 s; 514 + 1 neuer Test), Block B **114 OK** (73,5 s), `sanity_check.py` OK, `node --check` OK (176 169 Zeichen, 1 Script-Block). Nach dem Neuaufsetzen des Workspace fehlte die `.venv` und wurde aus `requirements.txt` neu gebaut; der Datenbestand war vollständig da (`isaac.db` Stand 04.12. 16:49). `data/`: geschrieben hat nur der Kernel — 20:08 `audit.jsonl` und `background_state.json` (Neustart/Tick), 20:09 `isaac.db-wal`/`-shm`; keine neue Ausschüttung, der Bestand blieb bei 114 / 1184. **Nicht geprüft:** Browser-Optik („Sign-in required"), kein Chat-Lauf.
+
+**Commit dieses Zyklus:** `f6b19c2` — „Count the contradictions this answer delivers, not the list cap"
