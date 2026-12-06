@@ -1,4 +1,7 @@
 """Regression tests for opt-in Sentry telemetry privacy defaults."""
+
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
+
 import os
 import sys
 import types
