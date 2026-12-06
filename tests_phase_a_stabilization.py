@@ -2570,6 +2570,117 @@ class TestMcpToolRuntime(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_mcp_client_prefers_modern_era_without_initialize(self):
+        """A modern-only MCP server must never receive a legacy initialize."""
+        from mcp_client import MCPClient
+
+        client = MCPClient("http://127.0.0.1:9", prefer_modern=True)
+        calls = {"legacy": 0}
+
+        async def modern(method, params=None, req_id=None):
+            return {"ok": True, "status_code": 200, "result": {"tools": [{"name": "t"}]}}
+
+        async def legacy(method, params=None, req_id=None):
+            calls["legacy"] += 1
+            return {"ok": True, "status_code": 200, "result": {}}
+
+        async def _run():
+            with patch.object(client, "_modern_post", modern), patch.object(
+                client, "_legacy_post", legacy
+            ):
+                self.assertTrue(await client.ensure_jsonrpc())
+
+        asyncio.run(_run())
+        self.assertEqual(client.era, "modern")
+        self.assertEqual(client.protocol_version, "2026-07-28")
+        self.assertEqual(client.transport, "jsonrpc")
+        self.assertEqual(calls["legacy"], 0, "modern server must not see initialize")
+        self.assertEqual(client._tools_cache, [{"name": "t"}])
+
+    def test_mcp_client_falls_back_to_legacy_and_adopts_server_version(self):
+        """A rejecting modern probe falls back once and honours the negotiated version."""
+        from mcp_client import MCPClient
+
+        client = MCPClient("http://127.0.0.1:9", prefer_modern=True)
+        seen = {"legacy_methods": []}
+
+        async def modern(method, params=None, req_id=None):
+            return {
+                "ok": False,
+                "status_code": 400,
+                "error": "Unsupported MCP protocol version",
+            }
+
+        async def legacy(method, params=None, req_id=None):
+            seen["legacy_methods"].append(method)
+            if method == "initialize":
+                return {"ok": True, "status_code": 200, "result": {"protocolVersion": "2025-11-25"}}
+            return {"ok": True, "status_code": 200, "result": {}}
+
+        async def no_notify(*args, **kwargs):
+            return None
+
+        async def _run():
+            with patch.object(client, "_modern_post", modern), patch.object(
+                client, "_legacy_post", legacy
+            ), patch.object(client, "notify", no_notify):
+                self.assertTrue(await client.ensure_jsonrpc())
+
+        asyncio.run(_run())
+        self.assertEqual(seen["legacy_methods"], ["initialize"])
+        self.assertEqual(client.era, "legacy")
+        self.assertEqual(client.protocol_version, "2025-11-25")
+        self.assertEqual(client._modern_probe.get("status_code"), 400)
+
+    def test_mcp_client_modern_can_be_disabled(self):
+        from mcp_client import MCPClient
+
+        client = MCPClient("http://127.0.0.1:9", prefer_modern=False)
+        probed = {"modern": 0}
+
+        async def modern(method, params=None, req_id=None):
+            probed["modern"] += 1
+            return {"ok": True, "status_code": 200, "result": {"tools": []}}
+
+        async def legacy(method, params=None, req_id=None):
+            return {"ok": True, "status_code": 200, "result": {"protocolVersion": "2024-11-05"}}
+
+        async def no_notify(*args, **kwargs):
+            return None
+
+        async def _run():
+            with patch.object(client, "_modern_post", modern), patch.object(
+                client, "_legacy_post", legacy
+            ), patch.object(client, "notify", no_notify):
+                self.assertTrue(await client.ensure_jsonrpc())
+
+        asyncio.run(_run())
+        self.assertEqual(probed["modern"], 0)
+        self.assertEqual(client.era, "legacy")
+        self.assertEqual(client.protocol_version, "2024-11-05")
+
+    def test_mcp_client_modern_request_wire_format(self):
+        """Modern calls carry version metadata plus transport headers, no session id."""
+        from mcp_client import MCPClient
+
+        client = MCPClient("https://example.test")
+        payload = client.modern_payload(
+            "tools/call", {"name": "isaac.goal_list", "arguments": {}}, 7
+        )
+        headers = client.modern_headers("tools/call", "isaac.goal_list")
+        meta = payload["params"]["_meta"]
+        self.assertEqual(payload["id"], 7)
+        self.assertEqual(meta["io.modelcontextprotocol/protocolVersion"], "2026-07-28")
+        self.assertEqual(
+            meta["io.modelcontextprotocol/clientInfo"]["name"], "isaac-mcp-client"
+        )
+        self.assertEqual(headers["MCP-Protocol-Version"], "2026-07-28")
+        self.assertEqual(headers["Mcp-Method"], "tools/call")
+        self.assertEqual(headers["Mcp-Name"], "isaac.goal_list")
+        self.assertNotIn("Mcp-Session-Id", headers)
+        self.assertEqual(client.mcp_url, "https://example.test/api/mcp")
+        self.assertEqual(client.jsonrpc_url, "https://example.test/api/mcp/jsonrpc")
+
     def test_invoke_mcp_tool_uses_local_registry_fallback(self):
         from tool_runtime import invoke_mcp_tool
 
