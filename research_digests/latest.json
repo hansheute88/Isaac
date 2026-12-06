@@ -1,22 +1,35 @@
 {
-  "generated_at": "2026-12-06T01:27:23.921616+00:00",
-  "count": 1,
+  "generated_at": "2026-12-06T09:16:10.584785+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "lobsters",
-      "id": "z7o2fl",
-      "title": "NixOS deployment tool Colmena 0.6.0 released",
-      "url": "https://lobste.rs/s/z7o2fl/nixos_deployment_tool_colmena_0_6_0",
-      "published": "2026-12-05",
+      "source": "hackernews",
+      "id": "50779419",
+      "title": "The bitter lesson for agent memory",
+      "url": "https://hatchery.build/blog/the-bitter-lesson-for-agent-memory",
+      "published": "2026-12-06",
       "summary": "",
       "meta": {
-        "score": 5,
-        "comments": 2,
+        "points": 309,
+        "comments": 103,
+        "hn_url": "https://news.ycombinator.com/item?id=50779419"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "lzzjns",
+      "title": "Aseprite Model Maker 3D",
+      "url": "https://lobste.rs/s/lzzjns/aseprite_model_maker_3d",
+      "published": "2026-12-06",
+      "summary": "",
+      "meta": {
+        "score": 1,
+        "comments": 0,
         "tags": [
-          "devops",
-          "nix"
+          "art",
+          "games"
         ],
-        "article_url": "https://discourse.nixos.org/t/colmena-0-6-0-released/81681"
+        "article_url": "https://puszke.itch.io/asepritemodelmaker"
       }
     }
   ],
