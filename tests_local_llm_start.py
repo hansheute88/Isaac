@@ -11,6 +11,7 @@ LOCAL_LLM_PYTHON mit einem Interpreter ohne llama_cpp ausgelöst.
 """
 from __future__ import annotations
 
+import tests_isolation
 import os
 import pathlib
 import shutil
