@@ -39,7 +39,7 @@ from audit          import AuditLog, setup_privilege_audit
 from isaac_runtime_audit import audited_surface, emit_proof_audit_readiness
 from memory         import get_memory
 from executor       import get_executor, TaskType, TaskStatus, Strategy
-from relay          import get_relay
+from relay          import get_relay, relay_failure_user_message
 from logic          import get_logic
 from empathie       import get_empathie
 from sudo_gate      import get_sudo
@@ -369,12 +369,28 @@ class IsaacKernel:
                     op="function",
                     user_input=user_input,
                 ):
-                    return await self._process_body(user_input, sudo_token=sudo_token)
+                    return self._owner_facing_answer(
+                        await self._process_body(user_input, sudo_token=sudo_token)
+                    )
         except Exception as exc:
             log.debug("sentry process wrapper: %s", exc)
-        return await self._process_body(user_input, sudo_token=sudo_token)
+        return self._owner_facing_answer(
+            await self._process_body(user_input, sudo_token=sudo_token)
+        )
 
     handle_message = process
+
+    def _owner_facing_answer(self, antwort: str) -> str:
+        """Rohe Relay-Fehlermeldungen nie als Isaac-Antwort an den Owner ausgeben.
+
+        Task-Status, Audit und Benchmark behalten den ``[RELAY…]``-String; nur der
+        Dashboard-/API-Text wird durch eine ehrliche, handlungsfähige Meldung ersetzt.
+        """
+        try:
+            return relay_failure_user_message(antwort, self.relay.provider_status())
+        except Exception as exc:
+            log.debug("relay failure user message skipped: %s", exc)
+            return antwort
 
     @staticmethod
     def _redact_secrets(text: str) -> str:
