@@ -1313,6 +1313,9 @@ class Executor:
                 effective_prompt, system, preferred=current_prov, task_id=task.id
             )
             model_call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
+            # Relay rejects empty answers, but a provider hiccup must never
+            # crash `antwort.startswith` again (live: NoneType has no startswith).
+            antwort = antwort if isinstance(antwort, str) else ""
             task.provider_used = prov
             task.log(f"Latency: prep={provider_hint_ms}ms model={model_call_ms}ms provider={prov}")
 
@@ -2463,10 +2466,11 @@ class Executor:
                         preferred=task.provider,
                         task_id=task.id,
                     ),
-                    timeout=8.0,
+                    timeout=self.relay.timeout_for(task.provider),
                 )
             except asyncio.TimeoutError:
                 antwort, prov = "[RELAY] Alle Provider fehlgeschlagen.", "none"
+            antwort = antwort if isinstance(antwort, str) else ""
             task.provider_used = prov
             task.antwort = antwort
             score = self.logic.evaluate(antwort, task.prompt, task.id)
