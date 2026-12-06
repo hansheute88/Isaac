@@ -29,6 +29,7 @@ import re
 import time
 import hashlib
 import logging
+import os
 import sys
 from typing import Optional, Any
 
@@ -39,7 +40,7 @@ from audit          import AuditLog, setup_privilege_audit
 from isaac_runtime_audit import audited_surface, emit_proof_audit_readiness
 from memory         import get_memory
 from executor       import get_executor, TaskType, TaskStatus, Strategy
-from relay          import get_relay
+from relay          import get_relay, relay_failure_user_message
 from logic          import get_logic
 from empathie       import get_empathie
 from sudo_gate      import get_sudo
@@ -369,12 +370,28 @@ class IsaacKernel:
                     op="function",
                     user_input=user_input,
                 ):
-                    return await self._process_body(user_input, sudo_token=sudo_token)
+                    return self._owner_facing_answer(
+                        await self._process_body(user_input, sudo_token=sudo_token)
+                    )
         except Exception as exc:
             log.debug("sentry process wrapper: %s", exc)
-        return await self._process_body(user_input, sudo_token=sudo_token)
+        return self._owner_facing_answer(
+            await self._process_body(user_input, sudo_token=sudo_token)
+        )
 
     handle_message = process
+
+    def _owner_facing_answer(self, antwort: str) -> str:
+        """Rohe Relay-Fehlermeldungen nie als Isaac-Antwort an den Owner ausgeben.
+
+        Task-Status, Audit und Benchmark behalten den ``[RELAY…]``-String; nur der
+        Dashboard-/API-Text wird durch eine ehrliche, handlungsfähige Meldung ersetzt.
+        """
+        try:
+            return relay_failure_user_message(antwort, self.relay.provider_status())
+        except Exception as exc:
+            log.debug("relay failure user message skipped: %s", exc)
+            return antwort
 
     @staticmethod
     def _redact_secrets(text: str) -> str:
@@ -1064,6 +1081,10 @@ class IsaacKernel:
         structured_ctx = self._format_retrieval_context(retrieval_ctx)
         if intent == Intent.CHAT and self._is_short_followup(user_input):
             structured_ctx = self._strip_mission_noise_from_context(structured_ctx)
+        # Kleine lokale CPU-Modelle (z. B. Qwen 1.5B auf 2 Threads): der volle
+        # Kontextblock (~1100 Tokens) sprengt Prompt-Eval und Zeitlimit. Nur der
+        # Kontext wird auf ein Budget gekürzt, die Nutzerfrage bleibt vollständig.
+        structured_ctx = self._trim_local_prompt_context(structured_ctx, provider)
         kontext = structured_ctx.strip()
         if agent_ctx_block:
             kontext = f"{agent_ctx_block}\n\n{kontext}".strip() if kontext else agent_ctx_block
@@ -1238,6 +1259,20 @@ class IsaacKernel:
                     not task.provider_used or score <= 1.0):
                 antwort = local_fast_response(user_input)
                 score = max(score, 6.0)
+
+        # Ehrlicher lokaler Fallback: ein kleines Loopback-Modell lief ins
+        # Zeitlimit oder lieferte nichts. Dann eine klare Auskunft (oder eine
+        # deterministische Mini-Rechnung) statt "Timeout" oder Nonsense —
+        # niemals ein erfundener Erfolg.
+        if task.typ == TaskType.CHAT and self._local_llm_provider(provider):
+            if self._local_answer_failed(antwort, task, score):
+                honest = self._honest_local_answer(user_input)
+                if honest:
+                    log.warning(
+                        "Lokaler Fallback: %s → ehrliche Auskunft (%s)",
+                        user_input[:60], (task.fehler or "")[:60],
+                    )
+                    antwort = honest
 
         if score >= 8.0:
             self.meaning.record_impact("Steffen", f"antwort_{task.typ.value}", "positive", weight=(score - 7) / 3, reason=f"Score {score:.1f}")
@@ -3959,6 +3994,98 @@ class IsaacKernel:
                 return True
         return False
 
+    def _local_llm_provider(self, provider_hint: Optional[str] = None):
+        """ProviderConfig, wenn der aktive LLM-Slot ein lokales Loopback-Backend ist."""
+        try:
+            from config import is_loopback_provider
+
+            cfg = get_config()
+            for name in ((provider_hint or "").strip(), cfg.relay.primary_provider):
+                if not name:
+                    continue
+                pcfg = cfg.get_provider(name)
+                if pcfg and is_loopback_provider(pcfg):
+                    return pcfg
+        except Exception as exc:
+            log.debug("Lokaler Provider-Check skip: %s", exc)
+        return None
+
+    def _trim_local_prompt_context(self, ctx: str, provider_hint: Optional[str]) -> str:
+        """Kontext für kleine lokale CPU-Modelle auf ein Budget kürzen.
+
+        Der volle Retrieval-Kontext (~1100 Tokens) braucht bei Qwen 1.5B auf
+        zwei Threads über 180 s für den Prompt-Eval — Isaac antwortete dann
+        nur noch "Timeout". Die Nutzerfrage bleibt unberührt; gekürzt wird
+        ausschließlich der Kontextblock (`LOCAL_LLM_CONTEXT_MAX_CHARS`).
+        """
+        text = (ctx or "").strip()
+        if not text or self._local_llm_provider(provider_hint) is None:
+            return ctx
+        try:
+            budget = max(120, int(os.getenv("LOCAL_LLM_CONTEXT_MAX_CHARS", "480")))
+        except ValueError:
+            budget = 480
+        if len(text) <= budget:
+            return text
+        return text[:budget].rstrip() + "\n[… Kontext für lokales Modell gekürzt]"
+
+    @staticmethod
+    def _local_answer_failed(answer: str, task, score: float) -> bool:
+        """True, wenn der lokale Lauf nichts Brauchbares geliefert hat."""
+        low = (answer or "").strip().lower()
+        if not low:
+            return True
+        if low in {"timeout", "[timeout]", "none"}:
+            return True
+        if "[relay" in low or low.startswith("[fehler]"):
+            return True
+        if not getattr(task, "provider_used", ""):
+            return True
+        return score <= 1.0
+
+    @staticmethod
+    def _honest_local_answer(user_input: str) -> str:
+        """Ehrliche lokale Auskunft statt Zeitlimit/Nonsense.
+
+        Einfache Rechnungen werden deterministisch beantwortet; alles andere
+        bleibt ausdrücklich unbeantwortet — kein erfundener Erfolg.
+        """
+        import re
+
+        text = (user_input or "").strip()
+        match = re.fullmatch(
+            r"(?:was\s+ist\s+|wie\s+viel\s+ist\s+|berechne\s+|rechne\s+)?"
+            r"(-?\d+(?:[.,]\d+)?)\s*(?:\+|plus|-|minus|\*|x|×|·|:|/)\s*"
+            r"(-?\d+(?:[.,]\d+)?)\s*(?:=|\?)?",
+            text.lower(),
+        )
+        if match:
+            raw = text.lower()
+            a = float(match.group(1).replace(",", "."))
+            b = float(match.group(2).replace(",", "."))
+            op = "+"
+            for symbol, name in (("+", "+"), ("plus", "+"), ("*", "*"), ("x", "*"),
+                                 ("×", "*"), ("·", "*"), (":", "/"), ("/", "/"),
+                                 ("minus", "-"), ("-", "-")):
+                if symbol in raw:
+                    op = name
+                    break
+            if op == "/" and b == 0:
+                return f"{a:g} / {b:g} ist nicht definiert (Division durch 0)."
+            value = {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[op]
+            pretty = int(value) if float(value).is_integer() else round(value, 6)
+            return f"{a:g} {op} {b:g} = {pretty}"
+        return (
+            "Lokal konnte ich das nicht zuverlässig beantworten:"
+            " das kleine lokale Modell ist nicht erreichbar"
+            " oder hat das Zeitlimit gerissen "
+            "(kein Provider-Fehler, aber auch keine echte Antwort)."
+            " Stell die Frage kürzer, starte den lokalen Server"
+            " (bash scripts/start_local_llm.sh) oder setze einen Cloud-Key"
+            " (GROQ_API_KEY, GEMINI_API_KEY oder OPENROUTER_API_KEY)"
+            " als Projekt-Secret, dann antworte ich vollständig."
+        )
+
     @staticmethod
     def _strip_mission_noise_from_context(text: str) -> str:
         """Remove key-hunt / browser-login / provisioning noise from context blocks."""
@@ -4480,6 +4607,17 @@ async def main():
             )
     except Exception as e:
         logging.getLogger("Isaac").warning("Secrets/tool-bridge bootstrap skipped: %s", e)
+
+    # Guard-Worker vorwärmen: sonst zahlt der erste MCP-Aufruf mit Regex-Schema
+    # ~320 ms Interpreterstart + jsonschema-Import. Der Start läuft neben dem Boot
+    # (Daemon-Thread), damit er den Kernelstart nicht verlängert; ein Fehlschlag
+    # kippt den Start nicht und der erste Aufruf startet den Worker selbst.
+    try:
+        from tool_argument_guard import warm_worker_async
+
+        warm_worker_async()
+    except Exception as e:
+        logging.getLogger("Isaac").warning("Guard warm-up skipped: %s", e)
 
     # Optional Sentry AI monitoring (no-op without SENTRY_DSN)
     try:

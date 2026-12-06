@@ -28,6 +28,74 @@ classify → retrieve → strategy → task → execute → evaluate → memory
 | `LOCAL_LLM_MODEL` | Exakter Model-Name, den der Server serviert |
 | `LOCAL_LLM_API_KEY` | Optional; die meisten lokalen Server brauchen keinen Key |
 | `LOCAL_LLM_TIMEOUT` | Default 180s (größere Modelle brauchen oft länger) |
+| `LOCAL_LLM_MAX_TOKENS` | Antwort-Deckel für Loopback-Modelle (Default 320) |
+| `LOCAL_LLM_CONTEXT_MAX_CHARS` | Kontext-Budget im Prompt (Default 480 Zeichen) |
+
+### Kleine CPU-Modelle (Qwen 1.5B, 2 Threads)
+
+Auf einer 2-CPU-Box ohne GPU generiert ein Qwen2.5-1.5B (Q4_K_M) nur
+~1 Token/s und ~22–40 Tokens/s Prompt-Eval. Für Loopback-Provider gilt
+deshalb automatisch:
+
+- **Kurze Systemvorgabe:** `relay.py` ersetzt den langen Kernel-Prompt
+durch eine kompakte Vorgabe (Rolle, Deutsch, knapp, keine erfundenen
+  Fakten) — Prompt-Eval bleibt bei ~0.1–0.2 s pro Token.
+- **Kontext-Budget:** `isaac_core.py` kürzt den Kontextblock auf
+  `LOCAL_LLM_CONTEXT_MAX_CHARS`; die Nutzerfrage bleibt vollständig.
+  Ohne Budget sprengten ~1100 Kontext-Tokens den Prompt-Eval (>180 s).
+- **Stopp am Absatzende:** `stop = ["\n\n", "\nUser:", "<|im_end|>"]`
+  beendet das Modell nach 1–3 Sätzen statt nach `LOCAL_LLM_MAX_TOKENS`.
+- **Ehrlicher Fallback:** Ist der lokale Server nicht erreichbar, läuft
+  ein Lauf ins Zeitlimit oder liefert leer, antwortet Isaac mit einer
+  klaren Auskunft (oder einer deterministischen Mini-Rechnung) — nie mit
+  „Timeout“, `[RELAY]`- oder Provider-Fehlertexten.
+
+Gemessen (Qwen2.5-1.5B-Instruct Q4_K_M, 2 Threads, n_ctx 2048):
+
+| Fall | Prompt-Tokens | Dauer | Antwort |
+|------|---------------|-------|---------|
+| Direkt „Was ist 2+2?“ | 77 | 8–13 s | „2+2 ist 4.“ |
+| Dashboard „Was ist 2+2?“ | 157–305 | 47–101 s | „2 + 2 ist 4.“ |
+
+
+### Lokales Modell starten (ein Befehl)
+
+`scripts/start_local_llm.sh` startet den Server (Qwen2.5-1.5B, Alias
+`isaac-local`, Port 8080) und prüft vorher Wheel und Modell:
+
+```bash
+bash scripts/start_local_llm.sh
+# bereit: http://127.0.0.1:8080/v1/chat/completions
+```
+
+Fehlt etwas, meldet das Skript klar, was fehlt und wie es zu holen ist
+(`pip install llama_cpp_python` / `curl -L --fail -o "$HOME/models/…" <GGUF-URL>`).
+Ist der Server schon erreichbar, beendet es sich ohne zweiten Prozess.
+
+Ohne laufenden Server und ohne Cloud-Key antwortet Isaac im Dashboard mit
+einer verständlichen deutschen Auskunft (oder einer deterministischen
+Mini-Rechnung) — nicht mit `[RELAY]`-/Provider-Fehlertexten.
+
+### Fehlerpfade prüfen (ohne das venv zu zerstören)
+
+Ein echtes Deinstallieren von `llama_cpp_python` würde das venv zerstören.
+Deshalb löst `LOCAL_LLM_PYTHON` den Wheel-Pfad mit einem Prüf-Interpreter
+ohne `llama_cpp` aus:
+
+```bash
+# Wheel/Paket fehlt → FEHLER + Installationshinweis, Exit 1
+LOCAL_LLM_PYTHON=/usr/bin/python3 bash scripts/start_local_llm.sh; echo "exit=$?"
+
+# Modell fehlt → FEHLER + Download-Befehl, Exit 1
+LOCAL_LLM_MODEL_FILE=/tmp/gibt-es-nicht.gguf bash scripts/start_local_llm.sh; echo "exit=$?"
+
+# Regressionstest der beiden Fehlerpfade
+.venv/bin/python -m unittest tests_local_llm_start
+```
+
+Das reale venv, die installierten Pakete, das GGUF und der laufende Kernel
+bleiben dabei unverändert. Beide Fehlerpfade enden vor jedem Serverstart —
+es entsteht kein zweiter Prozess und kein Provider-Fehler im Dashboard.
 
 ### Wichtig: volle URL, nicht API-Root
 
@@ -131,6 +199,58 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 4. Server stoppen → klare Meldung, dass lokales LLM nicht erreichbar ist (kein Crash).
 
 Optional ohne Env: Provider per Dashboard/API upserten (`provider_type=openai_compat`, volle `base_url`, Model, `is_default=true`). Persistenz: `data/provider_settings.json`.
+
+## Rezept: llama.cpp-Python-Server ohne Root (CPU, Cloud-Devcontainer)
+
+Für Umgebungen ohne GPU und ohne `sudo` (z. B. Devcontainer/VM): `llama_cpp.server`
+spricht die OpenAI-API auf Loopback, das Modell liegt außerhalb des Repos.
+
+```bash
+# 1. Wheel (CPU) in das Projekt-venv — kein Compiler nötig
+.venv/bin/pip install llama-cpp-python \
+  --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+\.venv/bin/pip install fastapi "uvicorn[standard]" sse-starlette pydantic-settings starlette_context
+
+# 2. Kleines GGUF (~0.5 GB) nach $HOME/models (nicht ins Repo)
+mkdir -p "$HOME/models"
+curl -L -o "$HOME/models/qwen2.5-0.5b-instruct-q4_k_m.gguf" \
+  https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+
+# 3. OpenAI-kompatibler Server auf Loopback
+nohup .venv/bin/python -m llama_cpp.server \
+  --model "$HOME/models/qwen2.5-0.5b-instruct-q4_k_m.gguf" \
+  --model_alias isaac-local --host 127.0.0.1 --port 8080 \
+  --n_ctx 2048 --n_threads 2 > logs/local-llm.log 2>&1 &
+```
+
+Isaac-Env für diesen Slot:
+
+```bash
+ACTIVE_PROVIDER=local
+LOCAL_LLM_ENABLED=1
+LOCAL_LLM_BASE_URL=http://127.0.0.1:8080/v1/chat/completions
+LOCAL_LLM_MODEL=isaac-local
+LOCAL_LLM_TIMEOUT=120
+LOCAL_LLM_MAX_TOKENS=320
+ISAAC_ALLOW_LOCAL_LLM=1
+```
+
+`LOCAL_LLM_MAX_TOKENS` (Default 320) begrenzt nur keylose Loopback-Provider:
+Cloud-Provider behalten 1200. Ohne den Deckel erzeugte der CPU-Server 1.2k
+Tokens, riss `LOCAL_LLM_TIMEOUT` und Isaac antwortete nur "Timeout".
+
+**Nur ein Server-Prozess gleichzeitig:** Zwei gestartete `llama_cpp.server`
+belegen je ~0.5–2 GB RSS. Bei 3.9 GB RAM thrashd die Page-Cache, die
+Generierung fällt von ~17 auf ~2 Tokens/s. Vor dem Neustart PID aus der
+pid-Datei prüfen und beenden.
+
+Richtwerte CPU (2 Kerne, 0.5B Q4): Prompt-Eval ~55 tok/s, Generierung ~1 tok/s.
+Ein Chat-Turn mit ~1400 Tokens Systemprompt dauert ~45 s. Isaacs Provider-Timeout
+(`LOCAL_LLM_TIMEOUT`) muss das abdecken; `relay.timeout_for()` übernimmt ihn für
+Fallback-Läufe.
+
+Hinweis: Wheel, Modell und Server-Prozess liegen **außerhalb** des Repos und
+überleben kein Archiv/Restore — nach dem Wiederherstellen Schritte 1–3 wiederholen.
 
 ## Typische Fehler
 

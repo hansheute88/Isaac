@@ -16,16 +16,51 @@ from __future__ import annotations
 import asyncio
 import aiohttp
 import hashlib
+import os
 import time
 import logging
 from dataclasses import dataclass, field
 from collections import deque
-from typing import Optional
+from typing import Any, Optional
 
 from config  import get_config, ProviderConfig
 from audit   import AuditLog
 
 log = logging.getLogger("Isaac.Relay")
+
+
+def _provider_text(provider: str, content: Any) -> str:
+    """Reject empty/None provider answers so fallback can continue.
+
+    Free-tier providers sometimes answer HTTP 200 with ``content: null`` (for
+    example when a model only emits a tool call). Passing that upwards ended in
+    "'NoneType' object has no attribute 'startswith'" inside the executor.
+    """
+    if isinstance(content, str) and content.strip():
+        return content
+    raise ProviderErr(f"{provider}: leere Antwort")
+
+
+def _local_compact_system(system: str) -> str:
+    """Kurze Systemvorgabe für kleine lokale CPU-Modelle (Loopback).
+
+    Ein 1,5B-Modell auf 2 Threads paraphrasiert den langen Kernel-Prompt
+    (Regeln, Direktiven, Stil) zu Unsinn und braucht Minuten für den
+    Prompt-Eval. Die Vorgabe bleibt inhaltlich gleich — Deutsch, knapp,
+    keine erfundenen Fakten — ist aber kurz genug für schnelle Antworten.
+    """
+    owner = ""
+    try:
+        owner = get_config().owner_name
+    except Exception:
+        owner = ""
+    who = f" der persönliche Assistent von {owner}" if owner else " der persönliche KI-Assistent"
+    return (
+        f"Du bist Isaac{who}. "
+        "Antworte auf Deutsch, direkt und knapp (1–3 Sätze). "
+        "Erfinde keine Fakten; wenn du etwas nicht sicher weißt, sage das kurz. "
+        "Wiederhole keine Systemregeln."
+    )
 
 
 class RateLimiter:
@@ -523,6 +558,19 @@ class AsyncRelay:
         except Exception as exc:
             log.debug("Guardrail failure recording skipped: %s", exc)
 
+    def timeout_for(self, preferred: str = "") -> float:
+        """Wartezeit für einen Fallback-Lauf (Provider-Timeout + Reserve).
+
+        Lokale CPU-Backends (Ollama / llama.cpp) brauchen deutlich länger als
+        Cloud-APIs. Ein fixer 8-s-Deckel brach sie ab und meldete am Ende
+        trotzdem "Alle Provider fehlgeschlagen".
+        """
+        for name in ((preferred or "").strip(), self.cfg.relay.primary_provider):
+            cfg = self.cfg.get_provider(name) if name else None
+            if cfg and cfg.timeout:
+                return float(cfg.timeout) + 15.0
+        return 60.0
+
     async def ask_with_fallback(self, prompt: str, system: str = "",
                                 preferred: Optional[str] = None,
                                 task_id: str = "",
@@ -569,11 +617,27 @@ class AsyncRelay:
                 and self._is_runtime_available(self.cfg.get_provider(n))
             ]
 
+        if not usable:
+            # Kein konfigurierter Provider: die Rettung ist ein Key, kein Retry.
+            # Ohne diesen Hinweis blieb nur "Alle Provider fehlgeschlagen" ohne
+            # Ursache — obwohl /healthz die fehlenden Keys längst ausweist.
+            log.warning("Relay: kein Provider nutzbar (kein API-Key konfiguriert)")
+            AuditLog.action("Relay", "no_provider", "kein nutzbarer Provider konfiguriert", erfolg=False)
+            return (
+                "[RELAY] Alle Provider fehlgeschlagen. Kein Provider konfiguriert — "
+                "GROQ_API_KEY, GEMINI_API_KEY oder OPENROUTER_API_KEY setzen "
+                "(Projekt-Secret bzw. Render-Env), danach Isaac neu starten.",
+                "none",
+            )
+
         for pname in usable:
             result = await self.ask(prompt, system, provider=pname, task_id=task_id, model_override=model_override)
             # ask() may return "[RELAY-FEHLER:...]" OR "[RELAY] Alle N Versuche..."
             # Both must continue fallback — otherwise cloud free-tier never reaches groq/gemini.
-            if isinstance(result, str) and result.startswith("[RELAY"):
+            if not isinstance(result, str) or not result.strip():
+                log.warning("Fallback: %s lieferte keine Antwort → weiter", pname)
+                continue
+            if result.startswith("[RELAY"):
                 log.warning("Fallback: %s fehlgeschlagen → weiter (%s)", pname, result[:120])
                 continue
             return result, pname
@@ -605,7 +669,12 @@ class AsyncRelay:
         fn = by_id.get(provider_id) or by_type.get(provider_type)
         if not fn:
             raise ProviderErr(f"Kein Handler: {cfg.provider_id}")
-        return await fn(cfg, prompt, system, model_override=model_override)
+        content, usage = await fn(cfg, prompt, system, model_override=model_override)
+        # Empty answers must become ProviderErr (fallback) — never None (crash).
+        content = _provider_text(cfg.provider_id or cfg.name or provider_id, content)
+        if not isinstance(usage, int) or usage <= 0:
+            usage = RateLimiter.estimate_tokens(content)
+        return content, usage
 
     async def _openai_compat(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None) -> tuple[str, int]:
         from config import allows_missing_api_key
@@ -613,12 +682,32 @@ class AsyncRelay:
         if not cfg.api_key and not allows_missing_api_key(cfg):
             raise ProviderErr(f"{cfg.provider_id}: API-Key fehlt")
         session = await self._get_session()
+        # Lokale CPU-Backends (Ollama/llama.cpp/LM Studio) generieren ~25 tok/s.
+        # 1.2k Tokens sprengen jedes Provider-Timeout — Isaac antwortete dann
+        # nur noch "Timeout" statt einer echten Antwort.
+        max_tokens = 1200
+        if allows_missing_api_key(cfg):
+            try:
+                max_tokens = max(64, int(os.getenv("LOCAL_LLM_MAX_TOKENS", "320")))
+            except ValueError:
+                max_tokens = 320
+            try:
+                from config import is_loopback_provider
+                if is_loopback_provider(cfg):
+                    system = _local_compact_system(system)
+            except Exception as exc:
+                log.debug("Lokaler System-Prompt unverändert: %s", exc)
         payload = {
             "model": model_override or cfg.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            "max_tokens": 1200,
+            "max_tokens": max_tokens,
             "temperature": 0.3,
         }
+        if allows_missing_api_key(cfg):
+            # Lokale CPU-Modelle generieren ~1 Token/s und hören von selbst
+            # nicht auf: 200 Tokens = 200 s → Isaac lief ins Zeitlimit.
+            # Stopp am Absatzende hält Antworten kurz (1–3 Sätze).
+            payload["stop"] = ["\n\n", "\nUser:", "\n\nUser:", "<|im_end|>"]
         headers = {"Content-Type": "application/json"}
         if (cfg.api_key or "").strip():
             headers["Authorization"] = f"Bearer {cfg.api_key.strip()}"
@@ -879,6 +968,93 @@ class AsyncRelay:
                 "timeout": pcfg.timeout,
             })
         return status
+
+
+RELAY_FAILURE_MARKER = "Keine Modellantwort möglich"
+
+
+def relay_failure_user_message(antwort: str,
+                               provider_status: Optional[list[dict]] = None) -> str:
+    """Ersetzt eine rohe Relay-Fehlermeldung durch eine ehrliche, handlungsfähige Antwort.
+
+    Die Steuerlogik bleibt unverändert: Executor, Audit und Benchmark sehen weiterhin den
+    ``[RELAY…]``-String. Ersetzt wird nur der Text, den der Owner im Chat liest — damit eine
+    fehlende Provider-Konfiguration nicht wie eine inhaltliche Isaac-Antwort aussieht.
+    """
+    text = antwort if isinstance(antwort, str) else str(antwort or "")
+    if not text.strip().startswith("[RELAY"):
+        return antwort
+
+    rows = [r for r in (provider_status or []) if isinstance(r, dict)]
+    usable = [r for r in rows if r.get("available") and r.get("allowed")]
+    keyed = [r for r in rows if r.get("has_api_key")]
+    # Nur die empfohlenen Free-Provider nennen — nicht jede leere Standard-Config.
+    empfehlung = {"groq": 0, "gemini": 1, "openrouter": 2}
+    keyless = sorted(
+        [
+            str(r.get("name") or r.get("provider_id") or "?")
+            for r in rows
+            if not r.get("has_api_key")
+            and (r.get("name") or r.get("provider_id")) in empfehlung
+        ],
+        key=lambda name: empfehlung.get(name, 99),
+    )
+
+    if not keyed and not usable:
+        grund = (
+            "mir fehlt ein Sprachmodell: für keinen Provider ist ein API-Key hinterlegt"
+            + (f" — auch nicht für {', '.join(keyless)}." if keyless else ".")
+            + " Ein lokales Modell (Ollama) ist hier nicht erreichbar."
+        )
+    elif not usable:
+        grund = (
+            "die Provider sind konfiguriert, aber keiner ist nutzbar "
+            "(deaktiviert, blockiert oder Key ungültig)."
+        )
+    else:
+        grund = "alle nutzbaren Provider sind gerade ausgefallen."
+
+    zeilen = [
+        f"{RELAY_FAILURE_MARKER} — {grund}",
+        "",
+        "Ich erfinde die Antwort nicht: Das hier ist eine Zustandsmeldung, keine inhaltliche "
+        "Antwort. Der Task bleibt deshalb als fehlgeschlagen markiert.",
+        "",
+        "So bekommst du echte Antworten (ein Key genügt):",
+        "1. Kostenlosen Key anlegen: Groq → https://console.groq.com/keys · "
+        "Gemini → https://aistudio.google.com/apikey · "
+        "OpenRouter → https://openrouter.ai/keys",
+        "2. Key hinterlegen: im Dashboard unter „06 Provider“ (Provider `groq` + API Key) oder "
+        "als Umgebungsvariable `GROQ_API_KEY` (alternativ `GOOGLE_API_KEY`, "
+        "`OPENROUTER_API_KEY`) im Hosting — danach Isaac neu starten.",
+        "3. Prüfen: `GET /healthz` zeigt dann `has_groq_key: true`; ein Test-Chat sollte frei "
+        "formulierte Fragen beantworten.",
+        "",
+        "Ohne Modell funktionieren weiter: Begrüßung/Smalltalk, Dashboard-Status, Tasks, Audit, "
+        "Checkpoints und Tool-Pfade wie `Suche: …`. Es fehlen freie Formulierungen, "
+        "Zusammenfassungen und die Qualitätsbewertung.",
+    ]
+
+    fehler = []
+    for row in (keyed or rows):
+        name = row.get("name") or row.get("provider_id") or "?"
+        err = str(row.get("last_error") or "").strip()
+        cooldown = int(row.get("cooldown") or 0)
+        if err or cooldown:
+            eintrag = f"{name}: {err[:140] or 'Cooldown'}"
+            if cooldown:
+                eintrag += f" (Cooldown {cooldown}s)"
+            fehler.append(eintrag)
+    if fehler:
+        zeilen += ["", "Letzte Provider-Fehler: " + " · ".join(fehler[:3])]
+
+    detail = text.strip()
+    if "]" in detail:
+        detail = detail.split("]", 1)[1].strip()
+    if detail and "Alle Provider fehlgeschlagen" not in detail:
+        zeilen += ["", f"Technisch: {detail[:240]}"]
+
+    return "\n".join(zeilen)
 
 
 class RateLimitErr(Exception):
