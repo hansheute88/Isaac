@@ -970,6 +970,93 @@ class AsyncRelay:
         return status
 
 
+RELAY_FAILURE_MARKER = "Keine Modellantwort möglich"
+
+
+def relay_failure_user_message(antwort: str,
+                               provider_status: Optional[list[dict]] = None) -> str:
+    """Ersetzt eine rohe Relay-Fehlermeldung durch eine ehrliche, handlungsfähige Antwort.
+
+    Die Steuerlogik bleibt unverändert: Executor, Audit und Benchmark sehen weiterhin den
+    ``[RELAY…]``-String. Ersetzt wird nur der Text, den der Owner im Chat liest — damit eine
+    fehlende Provider-Konfiguration nicht wie eine inhaltliche Isaac-Antwort aussieht.
+    """
+    text = antwort if isinstance(antwort, str) else str(antwort or "")
+    if not text.strip().startswith("[RELAY"):
+        return antwort
+
+    rows = [r for r in (provider_status or []) if isinstance(r, dict)]
+    usable = [r for r in rows if r.get("available") and r.get("allowed")]
+    keyed = [r for r in rows if r.get("has_api_key")]
+    # Nur die empfohlenen Free-Provider nennen — nicht jede leere Standard-Config.
+    empfehlung = {"groq": 0, "gemini": 1, "openrouter": 2}
+    keyless = sorted(
+        [
+            str(r.get("name") or r.get("provider_id") or "?")
+            for r in rows
+            if not r.get("has_api_key")
+            and (r.get("name") or r.get("provider_id")) in empfehlung
+        ],
+        key=lambda name: empfehlung.get(name, 99),
+    )
+
+    if not keyed and not usable:
+        grund = (
+            "mir fehlt ein Sprachmodell: für keinen Provider ist ein API-Key hinterlegt"
+            + (f" — auch nicht für {', '.join(keyless)}." if keyless else ".")
+            + " Ein lokales Modell (Ollama) ist hier nicht erreichbar."
+        )
+    elif not usable:
+        grund = (
+            "die Provider sind konfiguriert, aber keiner ist nutzbar "
+            "(deaktiviert, blockiert oder Key ungültig)."
+        )
+    else:
+        grund = "alle nutzbaren Provider sind gerade ausgefallen."
+
+    zeilen = [
+        f"{RELAY_FAILURE_MARKER} — {grund}",
+        "",
+        "Ich erfinde die Antwort nicht: Das hier ist eine Zustandsmeldung, keine inhaltliche "
+        "Antwort. Der Task bleibt deshalb als fehlgeschlagen markiert.",
+        "",
+        "So bekommst du echte Antworten (ein Key genügt):",
+        "1. Kostenlosen Key anlegen: Groq → https://console.groq.com/keys · "
+        "Gemini → https://aistudio.google.com/apikey · "
+        "OpenRouter → https://openrouter.ai/keys",
+        "2. Key hinterlegen: im Dashboard unter „06 Provider“ (Provider `groq` + API Key) oder "
+        "als Umgebungsvariable `GROQ_API_KEY` (alternativ `GOOGLE_API_KEY`, "
+        "`OPENROUTER_API_KEY`) im Hosting — danach Isaac neu starten.",
+        "3. Prüfen: `GET /healthz` zeigt dann `has_groq_key: true`; ein Test-Chat sollte frei "
+        "formulierte Fragen beantworten.",
+        "",
+        "Ohne Modell funktionieren weiter: Begrüßung/Smalltalk, Dashboard-Status, Tasks, Audit, "
+        "Checkpoints und Tool-Pfade wie `Suche: …`. Es fehlen freie Formulierungen, "
+        "Zusammenfassungen und die Qualitätsbewertung.",
+    ]
+
+    fehler = []
+    for row in (keyed or rows):
+        name = row.get("name") or row.get("provider_id") or "?"
+        err = str(row.get("last_error") or "").strip()
+        cooldown = int(row.get("cooldown") or 0)
+        if err or cooldown:
+            eintrag = f"{name}: {err[:140] or 'Cooldown'}"
+            if cooldown:
+                eintrag += f" (Cooldown {cooldown}s)"
+            fehler.append(eintrag)
+    if fehler:
+        zeilen += ["", "Letzte Provider-Fehler: " + " · ".join(fehler[:3])]
+
+    detail = text.strip()
+    if "]" in detail:
+        detail = detail.split("]", 1)[1].strip()
+    if detail and "Alle Provider fehlgeschlagen" not in detail:
+        zeilen += ["", f"Technisch: {detail[:240]}"]
+
+    return "\n".join(zeilen)
+
+
 class RateLimitErr(Exception):
     pass
 

@@ -1099,6 +1099,14 @@ function $(id) { return document.getElementById(id); }
 function esc(str) {
   return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+/* Roh-Marker des Relays bleiben in Task-/Audit-Daten (Evidenz), nicht in der UI:
+   der Dialog zeigt die vollständige, handlungsfähige Antwort, Signale nur die Kurzform. */
+function uiErrorText(value) {
+  const text = String(value ?? '');
+  return text.includes('[RELAY')
+    ? 'Keine Modellantwort möglich — kein Provider verfügbar (Begründung und Lösungsschritte im Dialog)'
+    : text;
+}
 function num(v, fallback = 0) {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
@@ -1650,7 +1658,7 @@ function renderTasksStage() {
           <div style="margin:10px 0 6px;">
             <span class="eyebrow">Ergebnis</span>
             <div class="mono" style="font-size:0.76rem;margin-top:4px;padding:6px;background:var(--bg-app);border-radius:4px;white-space:pre-wrap;user-select:text;">
-              ${esc(t.antwort_kurz || t.fehler || '—')}
+              ${esc(uiErrorText(t.antwort_kurz || t.fehler || '—'))}
             </div>
           </div>
 
@@ -2250,7 +2258,7 @@ function anomalyItems() {
   const failed = taskList().filter(t => String(t.status || '').toLowerCase() === 'failed');
   if (failed.length) {
     const last = failed[0];
-    const reason = String(last.fehler || '').slice(0, 90);
+    const reason = uiErrorText(last.fehler).slice(0, 90);
     out.push({
       level: 'rose',
       kind: 'Task',
@@ -3769,14 +3777,14 @@ function handleWSMessage(msg) {
     case 'audit':
       (msg.entries || []).slice(-40).forEach(e => {
         const text = e.text || e.event || e.message || JSON.stringify(e);
-        logLine('audit', String(text));
+        logLine('audit', uiErrorText(String(text)));
       });
       break;
 
     case 'audit_event':
       if (msg.entry) {
         const e = msg.entry;
-        logLine('audit', String(e.text || e.event || e.message || JSON.stringify(e)));
+        logLine('audit', uiErrorText(String(e.text || e.event || e.message || JSON.stringify(e))));
       }
       break;
 

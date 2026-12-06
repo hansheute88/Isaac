@@ -46,6 +46,7 @@ PIPELINE_ERROR_MARKERS = (
     "Ungültige R/W/X-Anforderung",
     "R/W/X blockiert",
     "[RELAY] Alle Provider fehlgeschlagen",
+    "Keine Modellantwort möglich",  # menschliche Fassung, siehe relay.RELAY_FAILURE_MARKER
     "[Keine Antwort]",
 )
 

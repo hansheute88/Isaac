@@ -90,18 +90,22 @@ async def one_chat(uri: str, text: str, timeout: float = 120.0) -> dict[str, Any
     }
 
 
+# Menschliche Fassung einer Relay-Fehlermeldung (siehe relay.RELAY_FAILURE_MARKER)
+RELAY_FAILURE_MARKER = "Keine Modellantwort möglich"
+
+
 def classify_expectation(case_id: str, response: str) -> tuple[bool, str]:
     r = (response or "").strip()
     if not r:
         return False, "empty response"
     if case_id == "A":
         # local greeting — usually short, German, no RELAY error
-        if "[RELAY" in r or "[Fehler]" in r:
+        if "[RELAY" in r or RELAY_FAILURE_MARKER in r or "[Fehler]" in r:
             return False, "greeting should not hit relay error"
         return True, "greeting path"
     if case_id == "C":
         # may use LLM — accept if not hard failure
-        if "[RELAY] Alle Provider" in r:
+        if "[RELAY] Alle Provider" in r or RELAY_FAILURE_MARKER in r:
             return False, "all providers failed"
         if "[Fehler]" in r[:30]:
             return False, "error response"
