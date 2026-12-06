@@ -1,35 +1,16 @@
 {
-  "generated_at": "2026-12-06T09:16:10.584785+00:00",
-  "count": 2,
+  "generated_at": "2026-12-06T18:05:00.731310+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "hackernews",
-      "id": "50779419",
-      "title": "The bitter lesson for agent memory",
-      "url": "https://hatchery.build/blog/the-bitter-lesson-for-agent-memory",
+      "source": "openalex",
+      "id": "https://openalex.org/W7244654484",
+      "title": "Cross-Principal Capability Laundering in LLM Agents",
+      "url": "https://doi.org/10.1007/978-981-92-8964-6_40",
       "published": "2026-12-06",
       "summary": "",
       "meta": {
-        "points": 309,
-        "comments": 103,
-        "hn_url": "https://news.ycombinator.com/item?id=50779419"
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "lzzjns",
-      "title": "Aseprite Model Maker 3D",
-      "url": "https://lobste.rs/s/lzzjns/aseprite_model_maker_3d",
-      "published": "2026-12-06",
-      "summary": "",
-      "meta": {
-        "score": 1,
-        "comments": 0,
-        "tags": [
-          "art",
-          "games"
-        ],
-        "article_url": "https://puszke.itch.io/asepritemodelmaker"
+        "cited_by": 0
       }
     }
   ],
