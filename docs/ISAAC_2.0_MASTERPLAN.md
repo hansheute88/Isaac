@@ -638,11 +638,43 @@ DoD:
 
 ## Track G — SDK / CLI
 
-Deliverables:
-- stable Python API
-- CLI
-- examples
-- developer documentation
+Status: **Offline scope complete; provider-backed execution remains open — SDK + CLI + examples/docs (2026-11-23)**
+
+Completed:
+- stable Python API: `isaac_sdk.py` (`AgentRuntime`, `PolicyFacade`, `AgentResult`)
+- CLI: `isaac_cli.py` plus `[project.scripts] isaac` in `pyproject.toml`; commands `init`, `run`, `audit`, `trace`, `root-cause`, `capabilities`, `quarantine`, `benchmark`, `report`; JSON output, offline against `--state-dir` / `ISAAC_STATE_DIR`
+- console-script declaration verified offline: pyproject target resolved, loaded through `importlib.metadata.EntryPoint`, and executed as an `isaac` shim over an isolated `PATH`/`PYTHONPATH`; JSON key/type structure and exit codes match `python -m isaac_cli` for `init`, `run`, `capabilities`, denied quarantine (3) and missing root-cause (2)
+- versioned CLI JSON contract: every top-level payload carries `schema` plus explicit `schema_version` (`1`); `CliJsonContractTests` pins exact top-level keys/types, schema identifiers and exit codes for the covered command and error paths (including refusals and state errors), and the console-script test asserts version equality with `python -m isaac_cli`
+- persistent R/W/X registry: `PersistentRWXRegistry` in `<state>/data/capabilities.json`; the executor loads it at startup (missing/unreadable state falls back to implicit deny); decisions audited through `AuditLog.capability`
+- task-bound query: `AuditLog.action(..., task_id=...)` and `normalize_audit_events` feed the public SDK path `AgentRuntime.trace/root_cause`; `tests_isaac20_trace_e2e.py` executes a real offline `TaskType.FILE` task through `Executor` (no provider/relay/network) and proves the resulting task events are returned by `isaac trace`/`root-cause`
+- concurrency-safe governance state: `governance_integrity.StateLock` serializes cross-process read-modify-write on registry/ledger and audit appends (`fcntl` on POSIX, `msvcrt` on Windows); registry/ledger carry monotone top-level `revision` plus `integrity.revision`, stale `save()` raises `RevisionConflict`, readers refresh on file change, and audit entries carry a unique monotone `audit_revision` append offset; atomic writes use a unique temp file + `os.replace`
+- guarded quarantine: `QuarantineLedger` in `<state>/data/quarantine.json`; requires `--approve` **and** a persisted `write` policy on `provider:<name>`; release is reversible and append-only, every record carries an audit event ID
+- tamper-evident governance state: ledger v2 uses a SHA-256 hash chain (`sequence`, `prev_hash`, `record_hash`, `integrity.chain_head`), registry v2 uses a canonical policy checksum; loads recompute instead of trusting stored hashes, tampered state fails closed (exit 5), `--verify` paths report `isaac.cli.integrity.v1`, and legacy v1 files are sealed on their next write; tests cover tamper detection, fail-closed mutations, recovery, and legacy migration
+- examples: `examples/isaac_sdk_demo.py` (offline, ohne Provider/Tools/Netzwerk)
+- developer documentation: `docs/ISAAC_SDK.md`
+- installable CLI package: `pyproject.toml` ships the CLI runtime modules and `benchmarks`; `tests_isaac20_packaging.py` builds a wheel offline, installs it into a temporary prefix, and runs the real `isaac` console script outside the checkout against a temporary state dir; 2.0 CI now uses Python 3.12
+- real offline `isaac run`: `run --execute --task "datei: read ..."` creates a real `TaskType.FILE` task through the existing `Executor` (no provider/relay/network), honors `--task-id`, returns the actual answer/status with `executed: true`, and leaves the default SDK-envelope path unchanged; `tests_isaac20_run_e2e.py` verifies execution, traceability and refusal of non-file prompts
+- contract tests: `tests_isaac20_sdk.py`, `tests_isaac20_cli.py`, `tests_isaac20_integrity.py`, `tests_isaac20_packaging.py`, `tests_isaac20_concurrency.py`, `tests_isaac20_trace_e2e.py`, `tests_isaac20_run_e2e.py` (echte Subprozesse gegen echtes State, echtes Wheel bzw. echten Executor), CI-wired
+
+Open (owner decision / external, not silently skipped):
+- Auto-loading the persisted quarantine ledger into the live `ProviderBlacklist` at runtime start; this would change live provider availability and therefore needs an explicit owner decision
+- official 30-day proof run needs the Windows host and 24h/48h/72h/30d wall-clock time
+
+### Follow-up status matrix (2026-11-23)
+
+| Rang | Punkt | Status | Beleg |
+|------|-------|--------|-------|
+| 1 | Quarantäne-Ledger auf Live-`ProviderBlacklist` anwenden | **blockiert** – Owner-Entscheidung | Offener Punkt unten; `isaac_guardrails.py:102` nennt `ProviderBlacklist` als einzige Verfügbarkeitsautorität; die CLI lädt das Ledger nicht beim Runtime-Start |
+| 2 | Installierbares CLI-Paket (Wheel, Console-Script außerhalb Checkout) | **erledigt** (2026-11-23) | `pyproject.toml:20-32`; `tests_isaac20_packaging.py`; CI-Schritt „Install dependencies“ + Python 3.12 |
+| 3 | Nebenläufigkeits-sicherer Governance-State | **erledigt** (2026-11-23) | `governance_integrity.py` `StateLock`/`write_json_atomic`; `isaac_capabilities.py:335,379`; `isaac_guardrails.py:520,556`; `audit.py:41`; `tests_isaac20_concurrency.py` (10 Prozesse je State, Revision + Konflikt) |
+| 4 | Task-gebundene Trace auf einem real ausgeführten Task | **erledigt** (2026-11-23) | `executor.py:565,797` setzt `task_id` auf `created`/`running`; `tests_isaac20_trace_e2e.py` führt echten `TaskType.FILE`-Task offline aus (`status=done`) und prüft `isaac trace` + `root-cause`; kein Provider nötig |
+| 5 | Versionierter CLI-JSON-Vertrag | **erledigt** | `CLI_SCHEMA_VERSION`/`_payload` in `isaac_cli.py`; `CliJsonContractTests`; Doku „Versionierter JSON-Vertrag“ |
+| 6 | Tamper-Evidence für Ledger/Registry | **erledigt** | Ledger-Hash-Chain/Registry-Checksum in `isaac_guardrails.py`/`isaac_capabilities.py`; `tests_isaac20_integrity.py`; Doku „Tamper-Evidence“ |
+| 7a | Offline-FILE-Scope von `isaac run --execute` | **erledigt** (2026-11-23) | `isaac_cli.py` `_load_local_file_runtime`/`_cmd_run`/`--execute`; `executor.py` `create_task(task_id=...)`/`_execute`; `tests_isaac20_run_e2e.py` führt echten `TaskType.FILE`-Task aus, prüft Antwort, `executed: true`, `--task-id`, Trace und dass ein simulierter `ImportError` **innerhalb** von `executor.py` als echter Checkout-Fehler (Exit 5) erscheint; `tests_isaac20_packaging.py` prüft Rejection nur bei fehlendem Top-Level-Modul `executor` im installierten Wheel; Default-`run` bleibt Envelope (`executed: false`) |
+| 7b | Providergebundene `isaac run`-Ausführung | **blockiert** – Live-Executor/Provider | Kein Provider-/Netzwerkpfad im CLI; `run --execute` lehnt Nicht-Dateibefehle mit Exit `2` ab; allgemeine Chat-/AI-Ausführung bleibt beim Live-Runtime-Pfad |
+| 8 | Windows-Console-Script-Parität | **blockiert** – externer Windows-Host | `docs/ISAAC_30DAY_PROOF_RUNBOOK.md:1` ist ein Windows-11-Runbook; Zeile 78 nennt den echten Windows-Runtime-Nachweis ausdrücklich ungeprüft |
+
+Nächster offener Rang: **Rang 7b (providergebunden, live-blockiert)** und **Rang 8 (extern blockiert)**. Rang 7a (offline FILE-Scope) ist erledigt.
 
 DoD:
 - third-party developer can instrument an agent without understanding Isaac internals
@@ -787,7 +819,7 @@ Current position:
 - E3: controlled architecture ablation benchmark is implemented and wired into Isaac 2.0 CI.
 - F1: governance evidence package is implemented with integrity verification and CI validation.
 - F2: governance evidence provenance manifest is complete; it binds the F1 evidence hash and benchmark contracts to the source revision/CI run, detects tampering, and is published as a CI artifact.
-- G1: stable SDK facade is implemented with explicit contracts over existing governance primitives and validated by dedicated tests and CI.
+- G1: stable SDK facade is implemented with explicit contracts over existing governance primitives and validated by dedicated tests and CI; Track-G CLI, persistent R/W/X registry, task-bound trace/root-cause and guarded quarantine ledger added 2026-11-23 (see Track G).
 - H1: investor demonstration is complete and validated by an end-to-end CI test over real E1/E2/E3 execution and R/W/X authorization evidence.
 
 E1 measures the D3 lifecycle rather than merely asserting that methods execute:

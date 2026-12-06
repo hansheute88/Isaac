@@ -83,6 +83,28 @@ class IsaacSdkTests(unittest.TestCase):
             "observed",
         )
 
+    def test_example_demo_runs_offline(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent
+        proc = subprocess.run(
+            [sys.executable, str(root / "examples" / "isaac_sdk_demo.py")],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["schema"], "isaac.sdk.demo.v1")
+        self.assertTrue(payload["policy"]["write_allowed"])
+        self.assertFalse(payload["policy"]["execute_allowed"])
+        self.assertEqual(payload["root_cause"]["candidate_count"], 2)
+        self.assertEqual(payload["root_cause"]["candidates"][0]["confidence"], "explicit")
+
     def test_root_cause_does_not_promote_observation_to_cause(self):
         events = [
             CausalEvent(

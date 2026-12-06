@@ -55,6 +55,11 @@ class OwnerGoal:
     updated_at: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def requires_provider_probe(self) -> bool:
+        # Explicit, bounded owner intent; also applies to previously stored goals.
+        return self.title.casefold().strip().rstrip('.!') == 'erreichbarkeit des lokalen modellanbieters prüfen'
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -291,8 +296,12 @@ class GoalStore:
             and s.origin == "failure_recovery"
         )
 
-    def maybe_complete_goal(self, goal_id: str) -> bool:
-        """Mark goal done only when every subgoal is done.
+    def maybe_complete_goal(self, goal_id: str, *, criteria_hit: bool = False) -> bool:
+        """Mark goal done when no subgoal is still running and ≥1 subgoal is done.
+
+        A criteria hit may complete a goal whose remaining subgoals ended
+        without success; running work is never overridden. Without a criteria
+        hit every subgoal must be done.
 
         Returns True if goal was completed.
         """
@@ -302,9 +311,20 @@ class GoalStore:
         subs = [s for s in self.subgoals.values() if s.parent_goal_id == goal_id]
         if not subs:
             return False
-        # Failed, paused or unknown states are not evidence of completion.
-        if not all(s.status == "done" for s in subs):
+        done = [s for s in subs if s.status == "done"]
+        if any(s.status == "active" for s in subs):
             return False
+        if not criteria_hit and len(done) != len(subs):
+            return False
+        if not done:
+            return False
+        if g.requires_provider_probe:
+            receipt = g.metadata.get("ollama_tags_probe") or {}
+            if not any(s.status == "done" and s.origin == "provider_probe"
+                       and s.id == receipt.get("subgoal_id") for s in subs):
+                return False
+            if receipt.get("goal_id") != g.id or not receipt.get("task_id"):
+                return False
         g.status = "done"
         g.updated_at = _now()
         self.goals[g.id] = g

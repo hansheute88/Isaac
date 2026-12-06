@@ -1417,8 +1417,27 @@ class TestCriticalBugs(unittest.TestCase):
         # redaction
         exec_entry = next(e for e in portable["entries"] if e["phase"] == "execution")
         self.assertEqual(exec_entry["data"].get("api_key"), "[REDACTED]")
-        red = redact_trace_data({"password": "x", "ok": True})
+        # usage counters are measurements, not secrets
+        self.assertEqual(exec_entry["data"].get("input_tokens"), 20)
+        self.assertEqual(exec_entry["data"].get("output_tokens"), 5)
+        self.assertEqual(exec_entry["data"].get("total_tokens"), 25)
+        self.assertEqual(exec_entry["data"].get("gen_ai.usage.total_tokens"), 25)
+        red = redact_trace_data(
+            {
+                "password": "x",
+                "ok": True,
+                "input_tokens": 20,
+                "total_tokens": "25",
+                "access_token": "sk-secret",
+                "refresh_token": 1234,
+            }
+        )
         self.assertEqual(red["password"], "[REDACTED]")
+        self.assertEqual(red["input_tokens"], 20)
+        # token-valued strings and non-usage token keys stay redacted
+        self.assertEqual(red["total_tokens"], "[REDACTED]")
+        self.assertEqual(red["access_token"], "[REDACTED]")
+        self.assertEqual(red["refresh_token"], "[REDACTED]")
         # file export helper
         import tempfile
         from pathlib import Path
@@ -1429,6 +1448,78 @@ class TestCriticalBugs(unittest.TestCase):
             loaded = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(loaded["schema"], "isaac.decision_trace.portable_v1_1")
         json.dumps(portable)
+
+    def test_portable_trace_tokens_reach_openrouter_row_as_numbers(self):
+        """Trace → Portable-Export → openrouter_traces-Zeile: Zahlen bleiben Zahlen."""
+        from pathlib import Path
+
+        from decision_trace import build_execution_llm_trace_data, redact_trace_data
+
+        trace = DecisionTrace()
+        trace.add(
+            TracePhase.EXECUTION,
+            "model_call",
+            build_execution_llm_trace_data(
+                provider="openrouter",
+                model="test/model:free",
+                latency_ms=42.0,
+                input_tokens=120,
+                output_tokens=30,
+                ok=True,
+                extra={
+                    "access_token": "sk-live-secret",
+                    "refresh_token": "rt-secret",
+                    "password": "pw-secret",
+                    "api_key": "sk-key-secret",
+                },
+            ),
+        )
+        portable = trace.to_portable_export(request_id="e2e-token-row")
+        data = next(e["data"] for e in portable["entries"] if e["phase"] == "execution")
+
+        # Export: usage counters survive as numbers, including gen_ai aliases.
+        self.assertEqual(data["input_tokens"], 120)
+        self.assertEqual(data["output_tokens"], 30)
+        self.assertEqual(data["total_tokens"], 150)
+        for key, expected in (
+            ("gen_ai.usage.input_tokens", 120),
+            ("gen_ai.usage.output_tokens", 30),
+            ("gen_ai.usage.total_tokens", 150),
+        ):
+            self.assertEqual(data[key], expected)
+            self.assertIsInstance(data[key], int)
+
+        # BigQuery contract: columns exist and receive the mapped numbers.
+        ddl = (Path(__file__).resolve().parent / "docs/schemas/openrouter_traces.sql").read_text(
+            encoding="utf-8"
+        )
+        for column in ("prompt_tokens", "completion_tokens", "total_tokens", "attributes"):
+            self.assertIn(f"`{column}`", ddl)
+        row = {
+            "prompt_tokens": data["input_tokens"],
+            "completion_tokens": data["output_tokens"],
+            "total_tokens": data["total_tokens"],
+            "attributes": data,
+        }
+        self.assertEqual(
+            (row["prompt_tokens"], row["completion_tokens"], row["total_tokens"]),
+            (120, 30, 150),
+        )
+        for column in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            self.assertIsInstance(row[column], int)
+        # A JSON round-trip (the export format) keeps them numeric.
+        reloaded = json.loads(json.dumps(row))
+        self.assertEqual(reloaded["total_tokens"], 150)
+        self.assertIsInstance(reloaded["prompt_tokens"], int)
+
+        # Secrets stay redacted, including nested values.
+        for secret_key in ("access_token", "refresh_token", "password", "api_key"):
+            self.assertEqual(reloaded["attributes"][secret_key], "[REDACTED]")
+        nested = redact_trace_data({"provider_meta": {"access_token": "sk-nested"}})
+        self.assertEqual(nested["provider_meta"]["access_token"], "[REDACTED]")
+        # A container whose own name is sensitive is redacted as a whole.
+        container = redact_trace_data({"credentials": {"access_token": "sk-nested"}})
+        self.assertEqual(container["credentials"], "[REDACTED]")
 
     def test_bug_34_explanatory_weather_prompt_stays_normal_chat(self):
         result = classify_interaction_result(
@@ -4264,6 +4355,256 @@ class TestPhase4Connect(unittest.TestCase):
             latest = get_memory().get_fact_record(f"goal_latest.{goal.id}")
             self.assertIsNotNone(latest)
             self.assertIn("goal:", str(latest.get("source") or ""))
+
+    def test_provider_plan_cannot_complete_check_by_score_or_keywords(self):
+        from goal_store import reset_goal_store_for_tests
+        from goal_inquiry import record_goal_learning_from_task, reset_inquiry_store_for_tests
+        from executor import Task, TaskType, TaskStatus
+        from logic import QualityScore
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = reset_goal_store_for_tests(Path(tmp) / 'goals.json')
+            reset_inquiry_store_for_tests(Path(tmp) / 'inquiry.json')
+            for criteria in ('', 'Erreichbarkeit'):
+                goal = store.add_owner_goal('Erreichbarkeit des lokalen Modellanbieters prüfen', success_criteria=criteria)
+                plan = store.add_subgoal(goal.id, 'Arbeitsplan')
+                task = Task(id=plan.id, typ=TaskType.CHAT, prompt='Plan', beschreibung='Plan',
+                            retrieved_context={'goal_id': goal.id, 'subgoal_id': plan.id})
+                task.status = TaskStatus.DONE
+                task.score = QualityScore(total=10)
+                task.antwort = 'Erreichbarkeit noch nicht geprüft.'
+                record_goal_learning_from_task(task)
+                self.assertEqual(plan.status, 'done')
+                self.assertEqual(goal.status, 'active')
+
+    def test_provider_probe_executes_approved_goal_and_records_receipt(self):
+        import http.server
+        import tempfile
+        import threading
+        import executor as executor_mod
+        from goal_store import GoalStore, reset_goal_store_for_tests
+
+        hits: list[str] = []
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        provider = SimpleNamespace(
+            base_url=f"http://127.0.0.1:{port}/api/chat", enabled=True
+        )
+        fake_config = SimpleNamespace(
+            get_provider=lambda name: provider if name == "ollama" else None
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            goals_path = Path(tmp) / "goals.json"
+            store = reset_goal_store_for_tests(goals_path)
+            goal = store.add_owner_goal(
+                "Erreichbarkeit des lokalen Modellanbieters prüfen"
+            )
+            sub = store.add_subgoal(
+                goal.id,
+                "Lokale Ollama-Modellliste abfragen",
+                origin="provider_probe",
+            )
+            task = Task(
+                id="provider-probe-1",
+                typ=TaskType.PROVIDER_PROBE,
+                prompt="GET /api/tags",
+                beschreibung=f"goal:{goal.id}|provider_probe",
+                strategy=Strategy(allow_tools=True),
+                retrieved_context={"goal_id": goal.id, "subgoal_id": sub.id},
+            )
+            executor = object.__new__(Executor)
+            with patch.object(executor_mod, "get_config", return_value=fake_config):
+                asyncio.run(executor._execute_provider_probe(task))
+
+            self.assertEqual(task.status, TaskStatus.DONE, task.fehler)
+            self.assertEqual(hits, ["/api/tags"])
+            self.assertEqual(
+                store.goals[goal.id].metadata["ollama_tags_probe"],
+                {
+                    "goal_id": goal.id,
+                    "subgoal_id": sub.id,
+                    "task_id": "provider-probe-1",
+                    "endpoint": f"http://127.0.0.1:{port}/api/tags",
+                    "http_status": 200,
+                },
+            )
+            self.assertTrue(any(
+                entry.event == "ollama_tags_probe"
+                for entry in task.decision_trace.entries
+            ))
+            # Der Receipt überlebt einen Neustart (Goal-Abschluss prüft ihn später).
+            reloaded = GoalStore(goals_path)
+            self.assertEqual(
+                reloaded.goals[goal.id].metadata["ollama_tags_probe"]["task_id"],
+                "provider-probe-1",
+            )
+
+    def test_provider_probe_refuses_unapproved_goal_without_network(self):
+        import http.server
+        import tempfile
+        import threading
+        import executor as executor_mod
+        from goal_store import reset_goal_store_for_tests
+
+        hits: list[str] = []
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        provider = SimpleNamespace(
+            base_url=f"http://127.0.0.1:{port}/api/chat", enabled=True
+        )
+        fake_config = SimpleNamespace(
+            get_provider=lambda name: provider if name == "ollama" else None
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = reset_goal_store_for_tests(Path(tmp) / "goals.json")
+            executor = object.__new__(Executor)
+            scenarios = [
+                ("owner not confirmed", {"owner_confirmed": False}, "provider_probe", True),
+                ("tools not allowed", {}, "provider_probe", False),
+                ("subgoal is not a probe", {}, "planner", True),
+            ]
+            for index, (name, goal_kwargs, origin, allow_tools) in enumerate(scenarios):
+                with self.subTest(case=name):
+                    goal = store.add_owner_goal(
+                        "Erreichbarkeit des lokalen Modellanbieters prüfen",
+                        **goal_kwargs,
+                    )
+                    sub = store.add_subgoal(goal.id, "Prüfschritt", origin=origin)
+                    task = Task(
+                        id=f"provider-probe-denied-{index}",
+                        typ=TaskType.PROVIDER_PROBE,
+                        prompt="GET /api/tags",
+                        beschreibung=f"goal:{goal.id}|provider_probe",
+                        strategy=Strategy(allow_tools=allow_tools),
+                        retrieved_context={"goal_id": goal.id, "subgoal_id": sub.id},
+                    )
+                    with patch.object(executor_mod, "get_config", return_value=fake_config):
+                        asyncio.run(executor._execute_provider_probe(task))
+                    self.assertEqual(task.status, TaskStatus.FAILED)
+                    self.assertEqual(task.fehler, "Prüfschritt nicht freigegeben")
+                    self.assertNotIn("ollama_tags_probe", store.goals[goal.id].metadata)
+
+            goal = store.add_owner_goal(
+                "Erreichbarkeit des lokalen Modellanbieters prüfen"
+            )
+            sub = store.add_subgoal(goal.id, "Prüfschritt", origin="provider_probe")
+            task = Task(
+                id="provider-probe-remote",
+                typ=TaskType.PROVIDER_PROBE,
+                prompt="GET /api/tags",
+                beschreibung=f"goal:{goal.id}|provider_probe",
+                strategy=Strategy(allow_tools=True),
+                retrieved_context={"goal_id": goal.id, "subgoal_id": sub.id},
+            )
+            remote = SimpleNamespace(
+                base_url="http://example.com/api/chat", enabled=True
+            )
+            with patch.object(
+                executor_mod,
+                "get_config",
+                return_value=SimpleNamespace(get_provider=lambda name: remote),
+            ):
+                asyncio.run(executor._execute_provider_probe(task))
+            self.assertEqual(task.status, TaskStatus.FAILED)
+            self.assertEqual(
+                task.fehler, "Kein freigegebener lokaler Ollama-Endpunkt"
+            )
+            self.assertNotIn("ollama_tags_probe", store.goals[goal.id].metadata)
+            self.assertEqual(hits, [])
+
+    def test_provider_probe_receipt_completes_subgoal_and_goal_only_when_it_matches(self):
+        import tempfile
+        from goal_store import reset_goal_store_for_tests
+        from goal_inquiry import record_goal_learning_from_task, reset_inquiry_store_for_tests
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = reset_goal_store_for_tests(Path(tmp) / "goals.json")
+            reset_inquiry_store_for_tests(Path(tmp) / "inquiry.json")
+            goal = store.add_owner_goal(
+                "Erreichbarkeit des lokalen Modellanbieters prüfen"
+            )
+            sub = store.add_subgoal(
+                goal.id,
+                "Lokale Ollama-Modellliste abfragen",
+                origin="provider_probe",
+            )
+
+            def probe_task(task_id: str) -> Task:
+                task = Task(
+                    id=task_id,
+                    typ=TaskType.PROVIDER_PROBE,
+                    prompt="GET /api/tags",
+                    beschreibung=f"goal:{goal.id}|provider_probe",
+                    retrieved_context={"goal_id": goal.id, "subgoal_id": sub.id},
+                )
+                task.status = TaskStatus.DONE
+                task.score = QualityScore(total=0)
+                task.antwort = "GET /api/tags: {'http_status': 200}"
+                return task
+
+            # Fremde Receipts (anderer Task, anderes Subgoal, anderes Ziel) schließen nichts ab.
+            foreign_receipts = [
+                ("task", {"goal_id": goal.id, "subgoal_id": sub.id, "task_id": "probe-fremd"}),
+                ("subgoal", {"goal_id": goal.id, "subgoal_id": "subgoal-fremd", "task_id": "probe-1"}),
+                ("goal", {"goal_id": "goal-fremd", "subgoal_id": sub.id, "task_id": "probe-1"}),
+            ]
+            for name, receipt in foreign_receipts:
+                with self.subTest(receipt=name):
+                    store.goals[goal.id].metadata["ollama_tags_probe"] = receipt
+                    store.save()
+                    result = record_goal_learning_from_task(probe_task("probe-1"))
+                    self.assertTrue(result["ok"])
+                    self.assertNotIn("subgoal_status", result)
+                    self.assertNotIn("goal_status", result)
+                    self.assertEqual(store.subgoals[sub.id].status, "active")
+                    self.assertEqual(store.goals[goal.id].status, "active")
+
+            # Passender Receipt: Subgoal und Ziel werden abgeschlossen.
+            store.goals[goal.id].metadata["ollama_tags_probe"] = {
+                "goal_id": goal.id,
+                "subgoal_id": sub.id,
+                "task_id": "probe-1",
+                "endpoint": "http://127.0.0.1:11434/api/tags",
+                "http_status": 200,
+            }
+            store.save()
+            result = record_goal_learning_from_task(probe_task("probe-1"))
+            self.assertTrue(result["ok"])
+            self.assertEqual(result.get("subgoal_status"), "done")
+            self.assertEqual(result.get("goal_status"), "done")
+            self.assertEqual(store.subgoals[sub.id].status, "done")
+            self.assertEqual(store.goals[goal.id].status, "done")
 
     def test_goal_success_criteria_and_recovery_cap(self):
         import tempfile
