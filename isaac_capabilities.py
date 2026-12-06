@@ -307,8 +307,41 @@ class PersistentRWXRegistry(RWXRegistry):
                 policy_count=len(policies), revision=0,
             )
         else:
+            self._migrate_legacy_policies_once()
             loaded, self._integrity = self._read()
             super().__init__(loaded)
+
+    def _migrate_legacy_policies_once(self) -> None:
+        """Take over explicit A1 grants from ``rwx_policies.json`` exactly once.
+
+        The registry moved its state file from ``rwx_policies.json`` to
+        ``capabilities.json``. Existing owner grants must not disappear silently
+        on that switch. The legacy sibling file is imported only while the new
+        state file does not exist yet; afterwards it is never consulted again,
+        so a revoked grant cannot reappear.
+        """
+        legacy = self._state_path.parent / POLICY_STATE_FILE
+        if self._state_path.exists() or not legacy.exists():
+            return
+        with StateLock(self._state_path):
+            # A concurrent start may have migrated while we waited for the lock.
+            if self._state_path.exists():
+                return
+            imported = load_policies_from_disk(legacy)
+            if not imported:
+                return
+            self._integrity = _registry_integrity(
+                valid=True, verified=True, status="empty", policy_count=0, revision=0
+            )
+            super().__init__(imported)
+            self._save_locked()
+        from audit import AuditLog
+
+        AuditLog.action(
+            "Capability",
+            "rwx_policies_migrated",
+            f"count={len(imported)} from={legacy} to={self._state_path}",
+        )
 
     def _file_fingerprint(self) -> tuple[int, int, int] | None:
         try:

@@ -12,6 +12,7 @@ from unittest.mock import patch
 from isaac_capabilities import (
     Capability,
     CapabilityRequest,
+    PersistentRWXRegistry,
     RWXPolicy,
     RWXRegistry,
     build_persistent_registry,
@@ -522,6 +523,86 @@ class TestRwxPolicyPersistence(unittest.TestCase):
 
         self.assertFalse(self.path.exists())
         self.assertEqual(registry.path, self.path)
+
+    def test_bug_legacy_rwx_grants_are_taken_over_once(self):
+        """Beim Wechsel auf capabilities.json dürfen erteilte Rechte nicht verschwinden."""
+        caps_path = self.path.with_name("capabilities.json")
+        self.path.write_text(
+            json.dumps({
+                "version": 1,
+                "policies": [
+                    {
+                        "resource": "tool:web_search",
+                        "execute": True,
+                        "source": "owner-policy",
+                        "version": 3,
+                    },
+                    # Nur JSON-true ist eine Erteilung, auch beim Import.
+                    {"resource": "tool:file_write", "write": "true"},
+                ],
+            }),
+            encoding="utf-8",
+        )
+
+        migrated = PersistentRWXRegistry(caps_path)
+
+        self.assertTrue(caps_path.exists())
+        granted = migrated.evaluate(
+            CapabilityRequest("tool:web_search", Capability.EXECUTE)
+        )
+        self.assertIs(granted.allowed, True)
+        self.assertEqual(granted.policy_source, "owner-policy")
+        self.assertEqual(granted.policy_version, 3)
+        self.assertIs(
+            migrated.evaluate(
+                CapabilityRequest("tool:file_write", Capability.WRITE)
+            ).allowed,
+            False,
+        )
+        integrity = migrated.integrity_report()
+        self.assertEqual(integrity["status"], "verified")
+        self.assertEqual(integrity["revision"], 1)
+        self.assertEqual(integrity["policy_count"], 2)
+
+    def test_bug_legacy_grants_do_not_return_after_revocation(self):
+        from governance_integrity import ALGORITHM, CANONICALIZATION, sha256_json
+
+        caps_path = self.path.with_name("capabilities.json")
+        self.path.write_text(
+            json.dumps({
+                "version": 1,
+                "policies": [{"resource": "tool:web_search", "execute": True}],
+            }),
+            encoding="utf-8",
+        )
+        PersistentRWXRegistry(caps_path)
+
+        # Owner-widerrufener Zustand: gültige v2-Datei ohne den alten Grant.
+        caps_path.write_text(
+            json.dumps({
+                "schema": "isaac.rwx_registry.v2",
+                "revision": 2,
+                "policies": [],
+                "integrity": {
+                    "algorithm": ALGORITHM,
+                    "canonicalization": CANONICALIZATION,
+                    "policies_hash": sha256_json([]),
+                    "policy_count": 0,
+                    "revision": 2,
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        reopened = PersistentRWXRegistry(caps_path)
+
+        self.assertTrue(self.path.exists())  # Legacy-Datei bleibt unangetastet.
+        self.assertIs(
+            reopened.evaluate(
+                CapabilityRequest("tool:web_search", Capability.EXECUTE)
+            ).allowed,
+            False,
+        )
 
 
 if __name__ == "__main__":
