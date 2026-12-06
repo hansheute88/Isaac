@@ -20,13 +20,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 from audit import AuditLog
+from config import DATA_DIR
 
 log = logging.getLogger("Isaac.Updater")
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_TARGET = BASE_DIR
 BACKUP_DIR = Path.home() / "Isaac" / "backups"
-STATE_PATH = BASE_DIR / "data" / "updater_state.json"
+# Zustand folgt derselben Autorität wie der übrige Bestand (`ISAAC_DATA_DIR`).
+STATE_PATH = DATA_DIR / "updater_state.json"
 DOWNLOAD_CANDIDATES = [
     Path("/storage/emulated/0/Download"),
     Path.home() / "storage" / "downloads",

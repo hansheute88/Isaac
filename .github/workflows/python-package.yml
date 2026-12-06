@@ -5,7 +5,7 @@ name: Python package
 
 on:
   push:
-    branches: ["main", "feat/**", "feature/**", "isaac-2.0/masterplan"]
+    branches: ["main", "feat/**", "feature/**", "fix/**", "isaac-2.0/masterplan"]
   pull_request:
     branches: ["main", "isaac-2.0/masterplan"]
 
@@ -41,7 +41,8 @@ jobs:
             isaac_core.py executor.py low_complexity.py memory.py \
             relay.py logic.py watchdog.py task_checkpoint.py \
             isaac_runtime_audit.py motivation.py file_access.py owner_action.py browser.py \
-            isaac_mcp.py tool_runtime.py goal_store.py task_tool_state.py
+            isaac_mcp.py tool_runtime.py goal_store.py task_tool_state.py \
+            goal_inquiry.py learning_engine.py
 
       - name: Sanity check
         run: python sanity_check.py
@@ -62,8 +63,32 @@ jobs:
             tests_jules_agent \
             tests_isaac_30day_evidence \
             tests_isaac_runtime_audit \
-            tests_key_health
+            tests_key_health \
+            tests_goal_completion \
+            tests_prove_the_kernel \
+            tests_infrastructure_expansion \
+            tests_memory_provenance_and_fallback
 
       - name: Run eval harness
         run: python -m evals.eval_runner
         continue-on-error: false
+
+  restore-preview-venv:
+    # Reproduziert den Preview-Restore-Pfad (.venv aus beiden Requirements-Dateien,
+    # danach sanity_check.py). Belegt, dass requirements-free.txt und
+    # requirements-validation.txt zusammen weiterhin ein lauffähiges venv ergeben,
+    # statt nur einzeln gepflegt zu werden.
+    name: Reproduce preview restore
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Reproduce preview restore
+        env:
+          ISAAC_DISABLE_VECTOR_MEMORY: "1"
+        run: sh scripts/check_preview_restore.sh

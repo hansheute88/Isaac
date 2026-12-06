@@ -1,4 +1,6 @@
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 import json
 import os
 
@@ -10,6 +12,56 @@ from pathlib import Path
 from unittest.mock import patch
 
 import config as config_module
+
+
+class TestRuntimeThemePreference(unittest.TestCase):
+    """Zyklus 5: serverseitige Theme-Präferenz — additiv, validiert, persistiert."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "runtime_settings.json"
+        self.old_runtime_path = config_module.RUNTIME_SETTINGS_PATH
+        config_module.RUNTIME_SETTINGS_PATH = self.path
+
+    def tearDown(self):
+        config_module.RUNTIME_SETTINGS_PATH = self.old_runtime_path
+        self.tmp.cleanup()
+
+    def _config_without_init(self):
+        cfg = config_module.IsaacConfig.__new__(config_module.IsaacConfig)
+        cfg.filesystem_full_access = False
+        cfg.filesystem_access_tier = "workspace"
+        cfg.browser_automation = False
+        cfg.browser_external_sites = False
+        cfg.auto_provision_providers = False
+        cfg.auto_provision_all_providers = False
+        cfg.computer_use_enabled = False
+        cfg.computer_use_live = False
+        cfg.free_only_providers = False
+        cfg.multi_tool_mode = False
+        cfg.style_mode = "professional"
+        return cfg
+
+    def test_ui_theme_roundtrip_is_persisted(self):
+        cfg = self._config_without_init()
+        self.assertEqual(cfg.runtime_settings()["ui_theme"], "studio-dark")
+        result = cfg.update_runtime_settings({"ui_theme": "studio-light"})
+        self.assertIn("ui_theme", result["changed"])
+        self.assertEqual(result["settings"]["ui_theme"], "studio-light")
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["settings"]["ui_theme"], "studio-light")
+
+    def test_unknown_theme_is_rejected(self):
+        cfg = self._config_without_init()
+        cfg.update_runtime_settings({"ui_theme": "neon-pink"})
+        self.assertEqual(cfg.runtime_settings()["ui_theme"], "studio-dark")
+
+    def test_theme_update_keeps_existing_settings_working(self):
+        cfg = self._config_without_init()
+        cfg.update_runtime_settings({"ui_theme": "tactile-amber", "browser_automation": True})
+        settings = cfg.runtime_settings()
+        self.assertEqual(settings["ui_theme"], "tactile-amber")
+        self.assertTrue(settings["browser_automation"])
 
 
 class TestProviderConfiguration(unittest.TestCase):
@@ -194,6 +246,132 @@ class TestProviderConfiguration(unittest.TestCase):
         self.assertIn("backup-ollama", reloaded.providers)
         self.assertEqual(reloaded.providers["backup-ollama"].provider_type, "ollama")
         self.assertEqual(reloaded.providers["backup-ollama"].model, "qwen2.5:1.5b")
+
+
+class TestRelayFailureUserMessage(unittest.TestCase):
+    """Ohne Provider-Key ehrlich antworten statt roher '[RELAY]'-Meldung im Chat."""
+
+    def _status(self, *, key: bool, last_error: str = "", cooldown: int = 0):
+        return [
+            {
+                "name": "groq",
+                "available": key,
+                "allowed": True,
+                "has_api_key": key,
+                "last_error": last_error,
+                "cooldown": cooldown,
+            },
+            {
+                "name": "gemini",
+                "available": False,
+                "allowed": True,
+                "has_api_key": False,
+                "last_error": "",
+                "cooldown": 0,
+            },
+        ]
+
+    def test_missing_key_answer_is_actionable_and_not_raw(self):
+        from relay import relay_failure_user_message
+
+        msg = relay_failure_user_message(
+            "[RELAY] Alle Provider fehlgeschlagen.", self._status(key=False)
+        )
+        self.assertNotIn("[RELAY", msg)
+        self.assertIn("Keine Modellantwort möglich", msg)
+        self.assertIn("GROQ_API_KEY", msg)
+        self.assertIn("06 Provider", msg)
+        self.assertIn("/healthz", msg)
+        self.assertIn("groq", msg)
+        self.assertLess(len(msg), 2000)
+
+    def test_failing_providers_surface_last_error(self):
+        from relay import relay_failure_user_message
+
+        msg = relay_failure_user_message(
+            "[RELAY-FEHLER:groq] Rate Limit",
+            self._status(key=True, last_error="429 Rate Limit", cooldown=42),
+        )
+        self.assertNotIn("[RELAY", msg)
+        self.assertIn("ausgefallen", msg)
+        self.assertIn("429 Rate Limit", msg)
+        self.assertIn("Cooldown 42s", msg)
+
+    def test_normal_answers_pass_through_unchanged(self):
+        from relay import relay_failure_user_message
+
+        text = "Hallo. Ich bin da."
+        self.assertEqual(relay_failure_user_message(text, self._status(key=False)), text)
+
+    def test_relay_failure_is_still_counted_as_failure(self):
+        """Kein falsches Grün: die menschliche Fassung bleibt für Smoke/Eval ein Fehlschlag."""
+        from evals.kernel_benchmark import _pipeline_error_marker
+        from relay import relay_failure_user_message
+
+        import remote_smoke
+
+        msg = relay_failure_user_message(
+            "[RELAY] Alle Provider fehlgeschlagen.", self._status(key=False)
+        )
+        self.assertTrue(_pipeline_error_marker(msg))
+        ok, reason = remote_smoke.classify_expectation("C", msg)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "all providers failed")
+
+    def test_kernel_owner_answer_is_humanized(self):
+        from types import SimpleNamespace
+
+        from isaac_core import IsaacKernel
+
+        kernel = IsaacKernel.__new__(IsaacKernel)
+        kernel.relay = SimpleNamespace(provider_status=lambda: self._status(key=False))
+        msg = kernel._owner_facing_answer("[RELAY] Alle Provider fehlgeschlagen.")
+        self.assertNotIn("[RELAY", msg)
+        self.assertIn("Keine Modellantwort möglich", msg)
+
+
+class TestEmptyProviderAnswer(unittest.TestCase):
+    """Live-Crash: leerer Provider-Content lief als None bis in den Executor."""
+
+    def test_empty_content_becomes_provider_error(self):
+        from relay import ProviderErr, _provider_text
+
+        for content in (None, "", "   ", 0):
+            with self.assertRaises(ProviderErr):
+                _provider_text("openrouter", content)
+        self.assertEqual(_provider_text("groq", " Antwort "), " Antwort ")
+
+    def test_dispatch_normalizes_empty_provider_answer(self):
+        import asyncio
+
+        import relay as relay_module
+
+        cfg = config_module.ProviderConfig(
+            provider_id="testcloud",
+            display_name="Testcloud",
+            provider_type="openai_compat",
+            api_key="test",
+            base_url="https://example.invalid/v1/chat/completions",
+            model="free-model",
+            rpm=1,
+            tpm=1,
+        )
+        bridge = relay_module.AsyncRelay()
+
+        async def empty(_cfg, _prompt, _system, model_override=None):
+            return None, 0
+
+        async def answer(_cfg, _prompt, _system, model_override=None):
+            return "Hallo", 0
+
+        bridge._openai_compat = empty
+        with self.assertRaises(relay_module.ProviderErr):
+            asyncio.run(bridge._dispatch(cfg, "hi", "system"))
+
+        bridge._openai_compat = answer
+        text, usage = asyncio.run(bridge._dispatch(cfg, "hi", "system"))
+        self.assertEqual(text, "Hallo")
+        self.assertGreaterEqual(usage, 1)
 
 
 if __name__ == "__main__":

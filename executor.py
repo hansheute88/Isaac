@@ -58,6 +58,7 @@ from isaac_capabilities import (
     CapabilityRequest,
     RWXPolicy,
     RWXRegistry,
+    build_persistent_registry,
     evaluate_with_audit,
 )
 from tool_policy import (
@@ -82,6 +83,11 @@ def _normalize_code(raw: str) -> str:
 
 def _fingerprint(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())[:800]
+
+
+def _env_flag(name: str, default: str = "0") -> bool:
+    raw = str(os.getenv(name, default) or default).strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _limit_subprocess_resources():
@@ -416,7 +422,7 @@ class Executor:
         self.logic      = get_logic()
         self.relay      = get_relay()
         self.gate       = get_gate()
-        self.rwx_registry = RWXRegistry()
+        self.rwx_registry = build_persistent_registry()
         self._watchdog  = None   # lazy
         self._dispatcher= None   # lazy
         self._search    = None   # lazy
@@ -558,7 +564,10 @@ class Executor:
             required_capabilities = list(required_capabilities or []),
         )
         self._tasks[task.id] = task
-        created_audit = AuditLog.task(task.id, "created", task.beschreibung[:100])
+        created_audit = AuditLog.task(
+            task.id, "created", task.beschreibung[:100],
+            run_id=task.id, producer="executor",
+        )
         if created_audit:
             task.causal_refs["task_created_audit_event_id"] = created_audit.get("event_id", "")
         return task
@@ -624,9 +633,17 @@ class Executor:
                 self.resume_task(task.id)
 
     # ── Pre-Flight-Validation ─────────────────────────────────────────────────
+    def _rwx_registry(self) -> RWXRegistry:
+        """Lazy accessor: partielle Executor-Instanzen (Tests) haben keine Registry."""
+        registry = getattr(self, "rwx_registry", None)
+        if registry is None:
+            registry = RWXRegistry()
+            self.rwx_registry = registry
+        return registry
+
     def set_capability_policy(self, policy: RWXPolicy) -> RWXPolicy:
         """Register an explicit Isaac 2.0 R/W/X policy without replacing legacy gates."""
-        return self.rwx_registry.set_policy(policy)
+        return self._rwx_registry().set_policy(policy)
 
     def _check_required_capabilities(self, task: Task) -> Optional[str]:
         """Enforce only capabilities explicitly declared by the task contract."""
@@ -653,7 +670,7 @@ class Executor:
                     reason=reason,
                     task_id=task.id,
                 )
-                decision = evaluate_with_audit(self.rwx_registry, request)
+                decision = evaluate_with_audit(self._rwx_registry(), request)
             except (TypeError, ValueError) as exc:
                 return f"Ungültige R/W/X-Anforderung: {exc}"
             capability_entry = task.decision_trace.add(
@@ -682,15 +699,77 @@ class Executor:
         if not identifier:
             return "R/W/X tool resource fehlt"
 
-        declared = []
+        declared: list[dict] = []
         for required in getattr(task, "required_capabilities", []) or []:
-            if not isinstance(required, dict):
-                continue
-            resource = str(required.get("resource") or "").strip()
-            if resource.startswith("tool:"):
-                declared.append(required)
+            entry: Optional[dict] = None
+            if isinstance(required, dict):
+                resource = str(required.get("resource") or "").strip()
+                if resource.startswith("tool:"):
+                    entry = required
+            else:
+                # Die String-Form "capability:resource" muss denselben
+                # execute-Check am Tool-Boundary auslösen wie die Dict-Form.
+                # Sonst gilt die Task als "nicht deklariert" und der Aufruf
+                # rutscht in den beratenden Pfad statt zu blockieren.
+                raw = str(required or "").strip()
+                if ":" in raw:
+                    capability, resource = raw.split(":", 1)
+                    resource = resource.strip()
+                    if resource.startswith("tool:"):
+                        entry = {
+                            "resource": resource,
+                            "capability": capability.strip(),
+                            "reason": "task-declared capability",
+                        }
+            if entry:
+                declared.append(entry)
 
         if not declared:
+            # Zwei opt-in Modi am Tool-Boundary (Masterplan Track B):
+            # - Default: beratende Evidenz. Die Entscheidung wird erzeugt und auditiert,
+            #   blockiert aber nie; die Tool-Eligibility bleibt allein bei tool_policy.
+            # - ISAAC_RWX_ENFORCE=1: Durchsetzung. Ohne explizite execute-Policy auf
+            #   tool:<identifier> blockiert Implicit-Deny die Ausführung. Das ersetzt
+            #   tool_policy nicht, sondern kommt zusätzlich davor.
+            # - ISAAC_RWX_ADVISORY=0: beratende Evaluation abschalten (unabhängig davon
+            #   greift ISAAC_RWX_ENFORCE=1 weiterhin).
+            enforce = _env_flag("ISAAC_RWX_ENFORCE")
+            if not enforce and not _env_flag("ISAAC_RWX_ADVISORY", "1"):
+                return None
+            mode = "enforced" if enforce else "advisory"
+            resource = f"tool:{identifier}"
+            decision = evaluate_with_audit(
+                self._rwx_registry(),
+                CapabilityRequest(
+                    resource=resource,
+                    capability=Capability.EXECUTE,
+                    principal="isaac-task",
+                    reason=(
+                        "enforced tool execution evaluation"
+                        if enforce else "advisory tool execution evaluation"
+                    ),
+                    task_id=task.id,
+                ),
+            )
+            capability_entry = task.decision_trace.add(
+                TracePhase.GOVERNANCE,
+                "tool_execution_capability",
+                {
+                    **decision.as_dict(),
+                    "tool_identifier": identifier,
+                    "mode": mode,
+                    "declared": False,
+                },
+            )
+            ref_prefix = "tool_capability" if enforce else "tool_capability_advisory"
+            task.causal_refs[f"{ref_prefix}_trace_event_id"] = capability_entry.event_id
+            if decision.audit_event_id:
+                task.causal_refs[f"{ref_prefix}_audit_event_id"] = decision.audit_event_id
+            if enforce and not decision.allowed:
+                return (
+                    f"R/W/X blockiert: execute auf {resource} "
+                    f"({decision.reason})"
+                )
             return None
 
         resource = f"tool:{identifier}"
@@ -700,7 +779,7 @@ class Executor:
         ]
         if not matching:
             decision = evaluate_with_audit(
-                self.rwx_registry,
+                self._rwx_registry(),
                 CapabilityRequest(
                     resource=resource,
                     capability=Capability.EXECUTE,
@@ -712,7 +791,7 @@ class Executor:
         else:
             item = matching[0]
             decision = evaluate_with_audit(
-                self.rwx_registry,
+                self._rwx_registry(),
                 CapabilityRequest(
                     resource=resource,
                     capability=Capability.EXECUTE,
@@ -728,6 +807,8 @@ class Executor:
             {
                 **decision.as_dict(),
                 "tool_identifier": identifier,
+                "mode": "enforced",
+                "declared": True,
             },
         )
         task.causal_refs["tool_capability_trace_event_id"] = trace_entry.event_id
@@ -1121,7 +1202,17 @@ class Executor:
             task.used_tools.append(tool_note)
             task.used_tools = task.used_tools[-12:]
             task.log(f"Tool genutzt: {name}")
-            audit_action = AuditLog.action("Executor", "tool_used", f"task={task.id} tool={name}", Level.ISAAC)
+            previous_action_id = task.causal_refs.get("last_action_audit_event_id", "")
+            audit_action = AuditLog.action(
+                "Executor",
+                "tool_used",
+                f"task={task.id} tool={name}",
+                Level.ISAAC,
+                task_id=task.id,
+                run_id=task.id,
+                caused_by_event_id=previous_action_id,
+                producer="executor",
+            )
             if audit_action:
                 task.causal_refs["last_action_audit_event_id"] = audit_action.get("event_id", "")
             context_blocks.append(self._tool_context_block(name, kind, via, result))
@@ -1222,6 +1313,9 @@ class Executor:
                 effective_prompt, system, preferred=current_prov, task_id=task.id
             )
             model_call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
+            # Relay rejects empty answers, but a provider hiccup must never
+            # crash `antwort.startswith` again (live: NoneType has no startswith).
+            antwort = antwort if isinstance(antwort, str) else ""
             task.provider_used = prov
             task.log(f"Latency: prep={provider_hint_ms}ms model={model_call_ms}ms provider={prov}")
 
@@ -1436,7 +1530,10 @@ class Executor:
             "done" if task.status == TaskStatus.DONE else "failed",
             f"score={task.score.total:.1f} iter={task.iteration+1}" if task.score else f"iter={task.iteration+1}",
             score=task.score.total if task.score else 0.0,
-            iteration=task.iteration
+            iteration=task.iteration,
+            run_id=task.id,
+            caused_by_event_id=task.causal_refs.get("last_action_audit_event_id", ""),
+            producer="executor",
         )
 
     # ── Search-Task ───────────────────────────────────────────────────────────
@@ -2369,10 +2466,11 @@ class Executor:
                         preferred=task.provider,
                         task_id=task.id,
                     ),
-                    timeout=8.0,
+                    timeout=self.relay.timeout_for(task.provider),
                 )
             except asyncio.TimeoutError:
                 antwort, prov = "[RELAY] Alle Provider fehlgeschlagen.", "none"
+            antwort = antwort if isinstance(antwort, str) else ""
             task.provider_used = prov
             task.antwort = antwort
             score = self.logic.evaluate(antwort, task.prompt, task.id)

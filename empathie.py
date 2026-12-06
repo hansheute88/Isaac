@@ -30,9 +30,14 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Optional
 
+from config import DATA_DIR
+
 log = logging.getLogger("Isaac.Empathie")
 
-MODELL_PATH = Path("data/empathie_modell.json")
+# Dieselbe Autorität wie für allen übrigen Zustand: `config.DATA_DIR` folgt
+# `ISAAC_DATA_DIR` (isolierte Läufe). Ein relatives "data" am cwd schriebe
+# sonst am aufgerufenen Verzeichnis vorbei in den echten Bestand.
+MODELL_PATH = DATA_DIR / "empathie_modell.json"
 
 
 # ── Node-Zustand ──────────────────────────────────────────────────────────────

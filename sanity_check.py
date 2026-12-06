@@ -13,7 +13,8 @@ modules = [
     "config","audit","memory","privilege","logic","relay","executor","watchdog",
     "decomposer","dispatcher","ki_dialog","ki_skills","search","sudo_gate",
     "tool_registry","tool_runtime","browser","background_loop","monitor_server",
-    "monitor_api","neural_core","learning_engine","isaac_core"
+    "monitor_api","neural_core","learning_engine","isaac_core",
+    "provider_catalog","skills","memory_usage"
 ]
 
 print("Isaac Sanity Check")

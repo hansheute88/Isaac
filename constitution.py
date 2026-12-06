@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from config import DATA_DIR
 from audit import AuditLog
+from governance_integrity import sha256_json
 
 log = logging.getLogger("Isaac.Constitution")
 CONSTITUTION_PATH = DATA_DIR / "constitution.json"
@@ -121,6 +122,15 @@ _DEFAULT_CONSTITUTION: Dict[str, Any] = {
 }
 
 
+def _content_hash(data: Dict[str, Any]) -> str:
+    """D3: Provenienz-Hash über den kanonischen Inhalt.
+
+    `updated` ist ein Speicherzeitstempel und kein Vertragsbestandteil; er
+    bleibt außen vor, damit gleicher Inhalt denselben Hash ergibt.
+    """
+    return sha256_json({key: value for key, value in data.items() if key != "updated"})
+
+
 class Constitution:
     def __init__(self, path: Path = CONSTITUTION_PATH):
         self.path = path
@@ -144,10 +154,19 @@ class Constitution:
         self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         self.data = data
         if audit:
-            AuditLog.action("Constitution", "save", f"v{data.get('version', '?')}")
+            AuditLog.action(
+                "Constitution",
+                "save",
+                f"v{data.get('version', '?')}",
+                data={"constitution_sha256": _content_hash(data)},
+            )
 
     def version(self) -> str:
         return str(self.data.get("version", "0"))
+
+    def content_hash(self) -> str:
+        """D3: exakter Verfassungsinhalt als SHA-256, unabhängig vom Versionsstring."""
+        return _content_hash(self.data)
 
     def principles(self) -> List[Dict[str, Any]]:
         return list(self.data.get("principles", []))
@@ -158,6 +177,7 @@ class Constitution:
             "principles": len(self.principles()),
             "updated": self.data.get("updated"),
             "immutable_count": sum(1 for p in self.principles() if p.get("immutable", True)),
+            "sha256": self.content_hash(),
         }
 
     def as_context(self, max_items: int = 8) -> str:

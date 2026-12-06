@@ -10,7 +10,7 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 from audit import AuditLog
-from config import is_owner_equivalent_mode
+from config import DATA_DIR, is_owner_equivalent_mode
 from ui_automation import UINode, _fold_label, find_nodes
 
 _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -28,7 +28,9 @@ _SHOW_PASSWORD_LABELS = (
     "auge",
 )
 
-_BROWSER_CREDS_PATH = Path(__file__).parent / "data" / "browser_creds.json"
+# Dieselbe Autorität wie für allen übrigen Zustand: `config.DATA_DIR` folgt
+# `ISAAC_DATA_DIR` (isolierte Läufe schreiben nicht in den echten Bestand).
+_BROWSER_CREDS_PATH = DATA_DIR / "browser_creds.json"
 
 
 @dataclass(frozen=True)

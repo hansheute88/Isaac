@@ -144,6 +144,11 @@ def free_hosting_status() -> dict:
         "has_openrouter_key": bool((os.getenv("OPENROUTER_API_KEY") or "").strip()),
         # Visible on /healthz so agents can compare deploy vs git without API
         "git_commit": git_commit,
-        "git_branch": (os.getenv("RENDER_GIT_BRANCH") or os.getenv("GIT_BRANCH") or "").strip()
+        "git_branch": (
+            os.getenv("RENDER_GIT_BRANCH")
+            or os.getenv("ISAAC_GIT_BRANCH")
+            or os.getenv("GIT_BRANCH")
+            or ""
+        ).strip()
         or None,
     }

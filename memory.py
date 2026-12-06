@@ -82,6 +82,123 @@ class EpistemicClass(Enum):
     UNCERTAINTY_EVENT = "UNCERTAINTY_EVENT"
 
 
+_TS_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+)
+
+
+def _parse_ts(value: Any) -> Optional[datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1]
+    if "." in text:
+        text = text.split(".", 1)[0]
+    for fmt in _TS_FORMATS:
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _decode_provenance(raw: Any) -> dict[str, Any]:
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {"note": text}
+    return data if isinstance(data, dict) else {"note": text}
+
+
+def _provenance_json(
+    *,
+    source: str = "",
+    provenance: Any = None,
+    agent: str = "",
+    tool: str = "",
+    session: str = "",
+) -> str:
+    """Normalize provenance into one JSON object (source/agent/tool/session)."""
+    data: dict[str, Any] = {}
+    if isinstance(provenance, dict):
+        data.update(
+            {str(k): str(v) for k, v in provenance.items() if v not in (None, "")}
+        )
+    elif isinstance(provenance, str) and provenance.strip():
+        data.update(_decode_provenance(provenance))
+    if (source or "").strip():
+        data.setdefault("source", source.strip())
+    if (agent or "").strip():
+        data["agent"] = agent.strip()
+    if (tool or "").strip():
+        data["tool"] = tool.strip()
+    if (session or "").strip():
+        data["session"] = session.strip()
+    return json.dumps(data, ensure_ascii=False, sort_keys=True) if data else ""
+
+
+def _provenance_dict(fact: dict[str, Any]) -> dict[str, Any]:
+    data = _decode_provenance(fact.get("provenance"))
+    if not data:
+        source = str(fact.get("source") or "").strip()
+        data = {"source": source, "origin": "legacy"} if source else {"origin": "legacy"}
+    return data
+
+
+def _validity_view(fact: dict[str, Any]) -> dict[str, Any]:
+    valid_from = str(fact.get("valid_from") or fact.get("ts") or "").strip()
+    valid_until = str(fact.get("valid_until") or "").strip()
+    start = _parse_ts(valid_from)
+    end = _parse_ts(valid_until)
+    now = datetime.now()
+    return {
+        "valid_from": valid_from,
+        "valid_until": valid_until,
+        "expired": bool(end and end < now),
+        "age_seconds": int((now - start).total_seconds()) if start else None,
+    }
+
+
+def _conflict_view(con, key: str) -> dict[str, Any]:
+    """Open contradictions for a key: both claims plus their timestamps."""
+    if not key:
+        return {"open": False, "count": 0}
+    rows = con.execute(
+        "SELECT * FROM fact_conflicts WHERE key=? AND status='open' "
+        "ORDER BY id DESC LIMIT 5",
+        (key,),
+    ).fetchall()
+    if not rows:
+        return {"open": False, "count": 0}
+    latest = dict(rows[0])
+
+    def _side(value_key: str, ts_key: str, source_key: str, prov_key: str) -> dict[str, Any]:
+        return {
+            "value": latest.get(value_key, "") or "",
+            "ts": latest.get(ts_key, "") or "",
+            "source": latest.get(source_key, "") or "",
+            "provenance": _decode_provenance(latest.get(prov_key)),
+        }
+
+    return {
+        "open": True,
+        "count": len(rows),
+        "older": _side("old_value", "old_ts", "old_source", "old_provenance"),
+        "newer": _side("new_value", "new_ts", "new_source", "new_provenance"),
+        "detected_at": latest.get("ts", "") or "",
+    }
+
+
 @dataclass
 class EpistemicMemoryEntry:
     memory_id: str
@@ -132,6 +249,8 @@ class RetrievalContext:
     active_goals: list[dict] = field(default_factory=list)
     # DIVA runtime modulator snapshot
     modulator_state: dict[str, float] = field(default_factory=dict)
+    # Declarative skill hints (metadata only; skills never grant permission)
+    skill_context: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -149,6 +268,7 @@ class RetrievalContext:
             "relevant_procedures": self.relevant_procedures,
             "active_goals": self.active_goals,
             "modulator_state": self.modulator_state,
+            "skill_context": self.skill_context,
         }
 
 
@@ -174,8 +294,29 @@ CREATE TABLE IF NOT EXISTS facts (
     value       TEXT    NOT NULL,
     source      TEXT    DEFAULT '',
     confidence  REAL    DEFAULT 1.0,
-    updated     TEXT    NOT NULL
+    updated     TEXT    NOT NULL,
+    provenance  TEXT    DEFAULT '',   -- JSON: source/agent/tool/session/origin
+    valid_from  TEXT    DEFAULT '',   -- Beginn der Gültigkeit (Default: ts)
+    valid_until TEXT    DEFAULT ''    -- leer = unbefristet
 );
+
+-- Append-only Widersprüche zu Fakten (alter + neuer Wert bleiben erhalten)
+CREATE TABLE IF NOT EXISTS fact_conflicts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts              TEXT    NOT NULL,
+    key             TEXT    NOT NULL,
+    old_value       TEXT    DEFAULT '',
+    old_ts          TEXT    DEFAULT '',
+    old_source      TEXT    DEFAULT '',
+    old_provenance  TEXT    DEFAULT '',
+    new_value       TEXT    DEFAULT '',
+    new_ts          TEXT    DEFAULT '',
+    new_source      TEXT    DEFAULT '',
+    new_provenance  TEXT    DEFAULT '',
+    status          TEXT    DEFAULT 'open'
+);
+CREATE INDEX IF NOT EXISTS idx_fact_conflicts_key
+    ON fact_conflicts (key, status);
 
 -- Steffen-Direktiven
 CREATE TABLE IF NOT EXISTS directives (
@@ -330,9 +471,50 @@ def _conn():
         con.close()
 
 
+_FACT_COLUMNS: dict[str, str] = {
+    "provenance": "TEXT DEFAULT ''",
+    "valid_from": "TEXT DEFAULT ''",
+    "valid_until": "TEXT DEFAULT ''",
+}
+
+
+def _migrate_facts(con) -> None:
+    """Additive Migration: Provenienz/Zeitgültigkeit auch für Altbestände.
+
+    Bestehende Zeilen bekommen `valid_from = ts` und eine minimale Provenienz
+    aus ihrer `source` (origin=legacy), damit der Lese-Pfad nie ohne Herkunft
+    und Zeitbezug arbeitet — unabhängig davon, ob ein Vektor-Backend läuft.
+    """
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(facts)")}
+    for name, decl in _FACT_COLUMNS.items():
+        if name not in columns:
+            con.execute(f"ALTER TABLE facts ADD COLUMN {name} {decl}")
+    rows = con.execute(
+        "SELECT id, ts, source, provenance, valid_from FROM facts"
+    ).fetchall()
+    for row in rows:
+        row_id = row["id"]
+        valid_from = (row["valid_from"] or "").strip()
+        provenance = (row["provenance"] or "").strip()
+        if provenance and valid_from:
+            # Nothing to backfill — keep init_db cheap on large databases.
+            continue
+        valid_from = valid_from or (row["ts"] or "")
+        if not provenance:
+            legacy = {"source": (row["source"] or "").strip(), "origin": "legacy"}
+            provenance = json.dumps(
+                {k: v for k, v in legacy.items() if v}, ensure_ascii=False
+            )
+        con.execute(
+            "UPDATE facts SET provenance=?, valid_from=? WHERE id=?",
+            (provenance, valid_from, row_id),
+        )
+
+
 def init_db():
     with _conn() as con:
         con.executescript(SCHEMA)
+        _migrate_facts(con)
     log.info(f"DB initialisiert: {DB_PATH}")
 
 
@@ -413,10 +595,90 @@ class Memory:
     def _is_owner_source(source: str) -> bool:
         return (source or "").strip().lower() in OWNER_SOURCES
 
+    @staticmethod
+    def _decorate_fact(con, fact: dict) -> dict:
+        """Attach provenance, validity and open conflicts to a raw fact row."""
+        provenance = _provenance_dict(fact)
+        validity = _validity_view(fact)
+        fact["provenance"] = provenance
+        fact["validity"] = validity
+        fact["stale"] = bool(validity["expired"])
+        fact["conflict"] = _conflict_view(con, str(fact.get("key") or ""))
+        return fact
+
     def get_fact_record(self, key: str) -> Optional[dict]:
+        """Read API with provenance, validity and conflict state.
+
+        Always available — no vector backend involved.
+        """
         with _conn() as con:
             row = con.execute("SELECT * FROM facts WHERE key=?", (key,)).fetchone()
-        return dict(row) if row else None
+            if not row:
+                return None
+            return self._decorate_fact(con, dict(row))
+
+    def list_fact_conflicts(
+        self, key: str = "", status: str = "open", limit: int = 20
+    ) -> list[dict]:
+        """Append-only contradiction log (old and new claim side by side)."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if (key or "").strip():
+            clauses.append("key=?")
+            params.append(key.strip())
+        if (status or "").strip():
+            clauses.append("status=?")
+            params.append(status.strip())
+        sql = "SELECT * FROM fact_conflicts"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, int(limit)))
+        with _conn() as con:
+            rows = con.execute(sql, params).fetchall()
+        conflicts = []
+        for row in rows:
+            entry = dict(row)
+            entry["old_provenance"] = _decode_provenance(entry.get("old_provenance"))
+            entry["new_provenance"] = _decode_provenance(entry.get("new_provenance"))
+            conflicts.append(entry)
+        return conflicts
+
+    @audited_surface("state_store_writes")
+    def resolve_fact_conflict(
+        self, key: str, *, keep: str = "new", resolved_by: str = "owner"
+    ) -> bool:
+        """Close open contradictions, optionally restoring the older claim."""
+        choice = (keep or "new").strip().lower()
+        if choice not in {"old", "new"}:
+            raise ValueError("keep muss 'old' oder 'new' sein")
+        with _conn() as con:
+            rows = con.execute(
+                "SELECT * FROM fact_conflicts WHERE key=? AND status='open' "
+                "ORDER BY id DESC",
+                (key,),
+            ).fetchall()
+            if not rows:
+                return False
+            if choice == "old":
+                latest = dict(rows[0])
+                con.execute(
+                    "UPDATE facts SET value=?, source=?, updated=?, provenance=? "
+                    "WHERE key=?",
+                    (
+                        latest.get("old_value", ""),
+                        latest.get("old_source", ""),
+                        time.strftime("%Y-%m-%d %H:%M:%S"),
+                        latest.get("old_provenance", ""),
+                        key,
+                    ),
+                )
+            status = f"resolved_{(resolved_by or 'owner').strip().lower()}"
+            con.execute(
+                "UPDATE fact_conflicts SET status=? WHERE key=? AND status='open'",
+                (status, key),
+            )
+        return True
 
     @audited_surface("state_store_writes")
     def update_fact_confidence(self, key: str, confidence: float) -> bool:
@@ -430,28 +692,49 @@ class Memory:
 
     @audited_surface("state_store_writes")
     def set_fact(self, key: str, value: str, source: str = "",
-                 confidence: float = 1.0) -> bool:
-        """Schreibt oder aktualisiert eine Tatsache."""
+                 confidence: float = 1.0, *,
+                 provenance: Any = None,
+                 agent: str = "", tool: str = "", session: str = "",
+                 valid_from: str = "", valid_until: str = "") -> bool:
+        """Schreibt oder aktualisiert eine Tatsache.
+
+        Jeder Eintrag trägt Provenienz (source/agent/tool/session) und eine
+        Zeitgültigkeit (`valid_from` Default = jetzt, `valid_until` optional).
+        Weicht ein neuer Wert von einem bestehenden ab, wird der Widerspruch
+        append-only in `fact_conflicts` festgehalten — alter und neuer Wert
+        bleiben mit ihren Zeitstempeln lesbar, statt stillschweigend
+        verschmolzen zu werden. Owner-Bestätigung löst offene Konflikte auf.
+        """
         from learning_policy import bounded_update
 
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         owner_confirmed = self._is_owner_source(source)
         if owner_confirmed:
             confidence = 1.0
+        provenance_json = _provenance_json(
+            source=source,
+            provenance=provenance,
+            agent=agent,
+            tool=tool,
+            session=session,
+        )
+        start = (valid_from or "").strip() or ts
+        end = (valid_until or "").strip()
 
         with _conn() as con:
             existing = con.execute(
-                "SELECT id, value, confidence, source FROM facts WHERE key=?", (key,)
+                "SELECT id, ts, value, confidence, source, provenance, valid_until "
+                "FROM facts WHERE key=?",
+                (key,),
             ).fetchone()
             if existing:
                 old_value = (existing["value"] or "").strip()
                 old_conf = float(existing["confidence"] or 1.0)
                 new_conf = float(confidence)
-                if (
-                    old_value
-                    and old_value != value.strip()
-                    and not owner_confirmed
-                ):
+                contradiction = bool(
+                    old_value and old_value != value.strip() and not owner_confirmed
+                )
+                if contradiction:
                     delta = bounded_update(
                         "preference",
                         -1.0,
@@ -459,6 +742,24 @@ class Memory:
                         repetition=1.0,
                     )
                     new_conf = max(MIN_RETRIEVAL_CONFIDENCE, min(new_conf, old_conf + delta))
+                    con.execute(
+                        "INSERT INTO fact_conflicts (ts, key, old_value, old_ts, "
+                        "old_source, old_provenance, new_value, new_ts, "
+                        "new_source, new_provenance, status) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?, 'open')",
+                        (
+                            ts,
+                            key,
+                            old_value,
+                            existing["ts"] or "",
+                            existing["source"] or "",
+                            existing["provenance"] or "",
+                            value.strip(),
+                            ts,
+                            source,
+                            provenance_json,
+                        ),
+                    )
                     try:
                         self.log_development_event(
                             event_type="fact_contradiction",
@@ -474,28 +775,60 @@ class Memory:
                         )
                     except Exception as e:
                         log.debug(f"Contradiction-Log: {e}")
+                elif owner_confirmed:
+                    con.execute(
+                        "UPDATE fact_conflicts SET status='resolved_owner' "
+                        "WHERE key=? AND status='open'",
+                        (key,),
+                    )
                 con.execute(
-                    "UPDATE facts SET value=?, source=?, "
-                    "confidence=?, updated=? WHERE key=?",
-                    (value, source, new_conf, ts, key)
+                    "UPDATE facts SET value=?, source=?, confidence=?, updated=?, "
+                    "provenance=?, valid_from=?, valid_until=? WHERE key=?",
+                    (
+                        value,
+                        source,
+                        new_conf,
+                        ts,
+                        provenance_json,
+                        start,
+                        end,
+                        key,
+                    ),
                 )
             else:
                 if self._is_preference_key(key) and not owner_confirmed:
                     confidence = min(float(confidence), 0.65)
                 con.execute(
-                    "INSERT INTO facts (ts, key, value, source, "
-                    "confidence, updated) VALUES (?,?,?,?,?,?)",
-                    (ts, key, value, source, confidence, ts)
+                    "INSERT INTO facts (ts, key, value, source, confidence, updated, "
+                    "provenance, valid_from, valid_until) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        ts,
+                        key,
+                        value,
+                        source,
+                        confidence,
+                        ts,
+                        provenance_json,
+                        start,
+                        end,
+                    ),
                 )
         AuditLog.memory_write("Memory", "fact", key)
         return True
 
-    def get_fact(self, key: str) -> Optional[str]:
-        with _conn() as con:
-            row = con.execute(
-                "SELECT value FROM facts WHERE key=?", (key,)
-            ).fetchone()
-        return row["value"] if row else None
+    def get_fact(self, key: str, *, include_stale: bool = True) -> Optional[str]:
+        """Value-only helper (compat).
+
+        `include_stale=False` hides expired entries; rich callers should use
+        `get_fact_record()` and read `provenance`/`validity`/`conflict`.
+        """
+        record = self.get_fact_record(key)
+        if not record:
+            return None
+        if not include_stale and record.get("stale"):
+            return None
+        return record.get("value")
 
     def list_decay_candidate_facts(self, limit: int = 100) -> list[dict]:
         with _conn() as con:
@@ -538,15 +871,19 @@ class Memory:
             return []
         fts_query = " OR ".join(terms[:8])
         # Temporal bias (Graphiti-inspired, no graph DB):
-        # goal_latest.* before goal_progress.*; then confidence.
-        order_sql = (
-            "ORDER BY "
+        # goal_latest.* before goal_progress.*; C3a: bm25 inside the class,
+        # then confidence.
+        goal_rank_sql = (
             "CASE "
             "WHEN f.key LIKE 'goal_latest.%' THEN 0 "
             "WHEN f.key LIKE 'goal_progress.%' THEN 2 "
-            "ELSE 1 END, "
-            "f.confidence DESC"
+            "ELSE 1 END"
         )
+        # C3a: bm25() bricht nur Gleichstände innerhalb einer Goal-Klasse;
+        # die Goal-Priorität bleibt erstes und autoritatives Kriterium.
+        # FTS5-bm25 ist negativ: ASC = bester Treffer zuerst.
+        order_sql = f"ORDER BY {goal_rank_sql}, bm25(facts_fts) ASC, f.confidence DESC"
+        order_sql_like = f"ORDER BY {goal_rank_sql}, f.confidence DESC"
         with _conn() as con:
             try:
                 rows = con.execute(
@@ -561,14 +898,18 @@ class Memory:
                 rows = con.execute(
                     f"""SELECT f.* FROM facts f
                        WHERE f.key LIKE ? OR f.value LIKE ?
-                       {order_sql} LIMIT ?""",
+                       {order_sql_like} LIMIT ?""",
                     (like, like, max(limit * 2, limit)),
                 ).fetchall()
-        facts = [
-            dict(r) for r in rows
-            if float(r["confidence"] or 0.0) >= MIN_RETRIEVAL_CONFIDENCE
-        ]
-        return (epistemic_bias_results + self.prioritize_temporal_facts(facts, limit=limit))[:limit]
+            facts: list[dict] = []
+            for row in rows:
+                if float(row["confidence"] or 0.0) < MIN_RETRIEVAL_CONFIDENCE:
+                    continue
+                facts.append(self._decorate_fact(con, dict(row)))
+        ranked = self.prioritize_temporal_facts(facts, limit=max(1, len(facts)))
+        # Abgelaufene Einträge bleiben sichtbar, sinken aber ans Ende.
+        ranked.sort(key=lambda f: bool(f.get("stale")))
+        return (epistemic_bias_results + ranked)[:limit]
 
     @staticmethod
     def prioritize_temporal_facts(
@@ -578,8 +919,9 @@ class Memory:
     ) -> list[dict]:
         """Prefer goal_latest over goal_progress for the same goal_id.
 
-        Keeps non-goal facts in confidence order. Pure reordering/dedupe —
-        no Graphiti/Zep dependency.
+        C3a: the incoming order is the retrieval rank (bm25 from search_facts);
+        it is preserved inside each group instead of being re-sorted by
+        confidence. Pure reordering/dedupe — no Graphiti/Zep dependency.
         """
         if not facts:
             return []
@@ -605,21 +947,12 @@ class Memory:
             else:
                 other.append(fact)
 
-        ranked: list[dict] = []
-        for fact in sorted(
-            latest_by_goal.values(),
-            key=lambda f: float(f.get("confidence") or 0),
-            reverse=True,
-        ):
-            ranked.append(fact)
-        other.sort(key=lambda f: float(f.get("confidence") or 0), reverse=True)
+        ranked: list[dict] = list(latest_by_goal.values())
         ranked.extend(other)
         # Historical progress only when no current latest for that goal
         for gid, plist in progress_by_goal.items():
-            if gid in latest_by_goal:
-                continue
-            plist.sort(key=lambda f: float(f.get("confidence") or 0), reverse=True)
-            ranked.extend(plist)
+            if gid not in latest_by_goal:
+                ranked.extend(plist)
         return ranked[: max(1, int(limit))]
 
     def supersede_stale_goal_progress(
@@ -1073,12 +1406,14 @@ class Memory:
             if (
                 self._is_preference_key(key)
                 and normalized["confidence"] >= effective_min_conf
+                and not normalized["stale"]
             ):
                 preferences.append({
                     "source": "fact",
                     "key": normalized["key"],
                     "value": normalized["value"],
                     "confidence": normalized["confidence"],
+                    "provenance": normalized["provenance"],
                 })
 
         if external_hits:
@@ -1152,7 +1487,15 @@ class Memory:
 
         active_goals = self._active_goals_for_retrieval(limit=5)
 
-        return RetrievalContext(
+        skill_context = ""
+        try:
+            from skills import build_skill_context
+
+            skill_context = build_skill_context(user_input, intent=intent, limit=2)
+        except Exception:
+            skill_context = ""
+
+        context = RetrievalContext(
             query=query,
             active_directives=active_directives,
             relevant_facts=relevant_facts[:6],
@@ -1167,7 +1510,20 @@ class Memory:
             relevant_procedures=relevant_procedures[:3],
             active_goals=active_goals,
             modulator_state=mod_state,
+            skill_context=skill_context,
         )
+        try:
+            from memory_usage import record_retrieval
+
+            record_retrieval(
+                context,
+                user_input=user_input,
+                intent=intent,
+                interaction_class=interaction_class,
+            )
+        except Exception:
+            pass
+        return context
 
     def _active_goals_for_retrieval(self, *, limit: int = 5) -> list[dict]:
         """Short active Owner-Goal surface for retrieval (fail-soft).
@@ -1258,7 +1614,40 @@ class Memory:
         if data.get("relevant_facts"):
             sections.append("[relevant_facts]")
             for fact in data["relevant_facts"]:
-                sections.append(f"  - {fact.get('key', '')}: {fact.get('value', '')}")
+                line = f"  - {fact.get('key', '')}: {fact.get('value', '')}"
+                provenance = fact.get("provenance") or {}
+                origin = (
+                    provenance.get("source")
+                    or provenance.get("origin")
+                    or fact.get("source")
+                    or ""
+                )
+                if origin:
+                    line += f" (quelle={origin}"
+                    if provenance.get("tool"):
+                        line += f", tool={provenance['tool']}"
+                    if provenance.get("session"):
+                        line += f", session={provenance['session']}"
+                    if provenance.get("agent"):
+                        line += f", agent={provenance['agent']}"
+                    line += ")"
+                if fact.get("valid_from"):
+                    line += f" [seit {fact['valid_from']}]"
+                if fact.get("valid_until"):
+                    line += f" [gültig bis {fact['valid_until']}]"
+                if fact.get("stale"):
+                    line += " [ABGELAUFEN]"
+                conflict = fact.get("conflict") or {}
+                if conflict.get("open"):
+                    older = conflict.get("older") or {}
+                    newer = conflict.get("newer") or {}
+                    line += (
+                        " [KONFLIKT: älter="
+                        f"'{str(older.get('value', ''))[:60]}' @ {older.get('ts', '')}"
+                        " ≠ neuer="
+                        f"'{str(newer.get('value', ''))[:60]}' @ {newer.get('ts', '')}]"
+                    )
+                sections.append(line)
         if data.get("semantic_context"):
             # May already contain an [external_memory] block from adapters
             if "[external_memory]" in (data["semantic_context"] or ""):
@@ -1305,6 +1694,9 @@ class Memory:
             sections.append("[open_questions]")
             for q in data["open_questions"]:
                 sections.append(f"  - {q}")
+        if data.get("skill_context"):
+            # Compact skill hints; bodies are read on demand (skills.py).
+            sections.append(str(data["skill_context"]))
         if data.get("relevant_procedures"):
             sections.append("[relevant_procedures]")
             for proc in data["relevant_procedures"]:

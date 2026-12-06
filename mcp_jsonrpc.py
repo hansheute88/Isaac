@@ -33,12 +33,14 @@ APPLICATION_ERROR = -32000
 
 class MCPJsonRpcHandler:
     def __init__(self, registry: MCPRegistry, *, service=None, caller: str = "MCP",
-                 caller_level: int = Level.TASK, trusted_internal: bool = False):
+                 caller_level: int = Level.TASK, trusted_internal: bool = False,
+                 owner_path: bool = False):
         self.registry = registry
         self.service = service
         self.caller = caller
         self.caller_level = int(caller_level)
         self.trusted_internal = bool(trusted_internal)
+        self.owner_path = bool(owner_path)
         self._initialized = False
         self._client_info: dict[str, Any] = {}
 
@@ -133,7 +135,8 @@ class MCPJsonRpcHandler:
             raise MCPRpcError(INVALID_PARAMS, "tools/call requires name")
         arguments = dict(params.get("arguments") or {})
         result = (self.service.invoke(name, arguments, caller=self.caller, caller_level=self.caller_level,
-                                      trusted_internal=self.trusted_internal)
+                                      trusted_internal=self.trusted_internal,
+                                      owner_path=self.owner_path)
                   if self.service is not None else self.registry.invoke_tool(name, arguments))
         return _tool_result_to_mcp(result)
 
@@ -141,7 +144,11 @@ class MCPJsonRpcHandler:
         uri = (params.get("uri") or "").strip()
         if not uri:
             raise MCPRpcError(INVALID_PARAMS, "resources/read requires uri")
-        result = self.registry.read_resource(uri, **dict(params.get("params") or {}))
+        resource_params = dict(params.get("params") or {})
+        resource_params.pop("pause_exempt", None)
+        result = self.registry.read_resource(
+            uri, pause_exempt=self.owner_path, **resource_params
+        )
         if not result.get("ok"):
             raise MCPRpcError(APPLICATION_ERROR, result.get("error","resource read failed"), {"uri":uri})
         schema = next((r for r in self.registry.resources() if r.get("uri") == uri), {})
@@ -180,9 +187,11 @@ def _tool_result_to_mcp(result: dict[str, Any]) -> dict[str, Any]:
 
 def get_jsonrpc_handler(registry: MCPRegistry | None = None, *, service=None,
                         caller: str = "MCP", caller_level: int = Level.TASK,
-                        trusted_internal: bool = False) -> MCPJsonRpcHandler:
+                        trusted_internal: bool = False,
+                        owner_path: bool = False) -> MCPJsonRpcHandler:
     if registry is None:
         from mcp_registry import get_mcp_registry
         registry=get_mcp_registry()
     return MCPJsonRpcHandler(registry, service=service, caller=caller,
-                             caller_level=caller_level, trusted_internal=trusted_internal)
+                             caller_level=caller_level, trusted_internal=trusted_internal,
+                             owner_path=owner_path)
