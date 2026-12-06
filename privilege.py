@@ -51,6 +51,25 @@ RECHTE: dict[str, int] = {
 }
 
 
+def _constitution_provenance() -> dict:
+    """D3: Binde die exakte Verfassung an jede Privilege-Entscheidung.
+
+    Fail-soft: fehlt die Verfassung oder schlägt das Laden fehl, bleibt die
+    Autorisierung unverändert; nur die Provenienzfelder entfallen.
+    """
+    try:
+        from constitution import get_constitution
+
+        constitution = get_constitution()
+        return {
+            "constitution_version": constitution.version(),
+            "constitution_sha256": constitution.content_hash(),
+        }
+    except Exception as exc:  # Provenienz darf Autorisierung nie brechen
+        log.debug("Constitution-Provenienz nicht verfügbar: %s", exc)
+        return {}
+
+
 # ── Privilege-Context ──────────────────────────────────────────────────────────
 @dataclass
 class PrivCtx:
@@ -96,20 +115,24 @@ class PrivilegeGate:
         self._audit_fn = fn
 
     # ── Autorisierung ─────────────────────────────────────────────────────────
-    def authorize(self, aktion: str, ctx: PrivCtx) -> tuple[bool, str]:
+    def authorize(self, aktion: str, ctx: PrivCtx,
+                  *, pause_exempt: bool = False) -> tuple[bool, str]:
         """
         Gibt (erlaubt, grund) zurück.
         Wird von @require_privilege aufgerufen.
-        
+
         Im Admin-Modus: Alle Aktionen sind sofort erlaubt (logging bleibt aktiv).
+        pause_exempt ist ausschließlich für den expliziten lokalen Owner-Pfad
+        gedacht; die Level-, Trace-, Direktiven- und Constitution-Prüfungen
+        bleiben unverändert.
         """
         # Admin-Modus: Alle Aktionen direkt erlaubt (aber trotzdem gelogged)
         if get_config().privilege_mode == "admin":
             self._log_decision(aktion, ctx, True, "ADMIN_MODE (vorautorisiert)")
             return True, "ADMIN_MODE"
         
-        # Paused-Check (nur Steffen darf noch agieren)
-        if self._paused and ctx.level < Level.STEFFEN:
+        # Paused-Check (nur Steffen oder der explizite Owner-Pfad darf agieren)
+        if self._paused and ctx.level < Level.STEFFEN and not pause_exempt:
             grund = "Isaac ist pausiert. Nur Steffen-Level erlaubt."
             self._log_decision(aktion, ctx, False, grund)
             return False, grund
@@ -297,7 +320,7 @@ class PrivilegeGate:
 
     def _log_decision(self, aktion: str, ctx: PrivCtx, erlaubt: bool, grund: str):
         if self._audit_fn:
-            self._audit_fn({
+            payload = {
                 "typ":     "privilege",
                 "aktion":  aktion,
                 "caller":  ctx.caller,
@@ -305,7 +328,8 @@ class PrivilegeGate:
                 "erlaubt": erlaubt,
                 "grund":   grund,
                 "trace":   ctx.r_trace[:100],
-            })
+            }
+            self._audit_fn({**payload, **_constitution_provenance()})
 
     @staticmethod
     def _level_name(level: int) -> str:

@@ -26,6 +26,7 @@ MCP_TOOL_PRIVILEGES: Dict[str, str] = {
     "isaac.action_request": "chat_response",
     "isaac.autonomy_evaluate": "read_memory",
     "isaac.notification_send": "chat_response",
+    "isaac.skills": "read_memory",
 }
 
 MCP_RESOURCE_PRIVILEGES: Dict[str, str] = {
@@ -36,6 +37,9 @@ MCP_RESOURCE_PRIVILEGES: Dict[str, str] = {
     "resource://audit/tail": "read_audit",
     "isaac://tasks/recent": "read_memory",
     "isaac://tools/registry": "read_memory",
+    "resource://skills": "read_memory",
+    "isaac://providers": "read_memory",
+    "isaac://memory/usage": "read_memory",
 }
 
 MCP_CONSTITUTION_GATED_TOOLS = frozenset({
@@ -125,6 +129,7 @@ class MCPRegistry:
         caller: str = "MCP",
         caller_level: int = Level.ISAAC,
         allow_owner_override: bool = True,
+        pause_exempt: bool = False,
     ) -> Dict[str, Any]:
         tool = self._tools.get(name)
         if not tool:
@@ -136,7 +141,12 @@ class MCPRegistry:
             caller_level=caller_level,
             allow_owner_override=allow_owner_override,
         )
-        denied = _authorize_mcp_tool(name, caller=caller, caller_level=caller_level)
+        denied = _authorize_mcp_tool(
+            name,
+            caller=caller,
+            caller_level=caller_level,
+            pause_exempt=pause_exempt,
+        )
         if denied:
             return denied
         if name in MCP_CONSTITUTION_GATED_TOOLS:
@@ -154,11 +164,11 @@ class MCPRegistry:
         except Exception as e:
             return ensure_result_contract({"ok": False, "error": str(e), "metadata": {"tool": name}}, source=f"mcp_registry:{name}")
 
-    def read_resource(self, uri: str, **kwargs) -> Dict[str, Any]:
+    def read_resource(self, uri: str, *, pause_exempt: bool = False, **kwargs) -> Dict[str, Any]:
         res = self._resources.get(uri)
         if not res:
             return {"ok": False, "error": f"Unknown MCP resource: {uri}"}
-        denied = _authorize_mcp_resource(uri)
+        denied = _authorize_mcp_resource(uri, pause_exempt=pause_exempt)
         if denied:
             return denied
         handler = res.get("_handler")
@@ -193,6 +203,7 @@ def _authorize_mcp_tool(
     *,
     caller: str = "MCP",
     caller_level: int = Level.ISAAC,
+    pause_exempt: bool = False,
 ) -> Optional[Dict[str, Any]]:
     from privilege import get_gate, PrivCtx
 
@@ -202,7 +213,7 @@ def _authorize_mcp_tool(
         level=int(caller_level),
         r_trace=f"MCP tool invoke: {name}",
     )
-    ok, reason = get_gate().authorize(action, ctx)
+    ok, reason = get_gate().authorize(action, ctx, pause_exempt=pause_exempt)
     if ok:
         return None
     return ensure_result_contract(
@@ -215,11 +226,19 @@ def _authorize_mcp_tool(
     )
 
 
-def _authorize_mcp_resource(uri: str) -> Optional[Dict[str, Any]]:
+def _authorize_mcp_resource(
+    uri: str,
+    *,
+    pause_exempt: bool = False,
+) -> Optional[Dict[str, Any]]:
     from privilege import get_gate, isaac_ctx
 
     action = MCP_RESOURCE_PRIVILEGES.get(uri, "read_memory")
-    ok, reason = get_gate().authorize(action, isaac_ctx("MCP", f"MCP resource read: {uri}"))
+    ok, reason = get_gate().authorize(
+        action,
+        isaac_ctx("MCP", f"MCP resource read: {uri}"),
+        pause_exempt=pause_exempt,
+    )
     if ok:
         return None
     return {"ok": False, "uri": uri, "error": reason, "required_privilege": action}
@@ -482,6 +501,49 @@ def _read_procedures(limit: int = 20, **kwargs) -> Dict[str, Any]:
     }
 
 
+def _skills_resource(name: str = "", **kwargs) -> Dict[str, Any]:
+    """Skill metadata (progressive disclosure) or one full skill body."""
+    from skills import get_skill_registry
+
+    registry = get_skill_registry()
+    errors = registry.validation_errors()
+    if name:
+        skill = registry.get(name)
+        if not skill:
+            return {"ok": False, "error": f"Unknown skill: {name}", "errors": errors}
+        return {"skills": [skill.full()], "count": 1, "errors": errors}
+    rows = registry.list_skills()
+    return {"skills": rows, "count": len(rows), "errors": errors}
+
+
+def _providers_resource(**kwargs) -> Dict[str, Any]:
+    """Configured providers merged with the read-only capability catalog."""
+    from config import get_config
+    from provider_catalog import catalog_snapshot
+
+    cfg = get_config()
+    rows = [
+        {
+            "provider_id": pid,
+            "provider_type": provider.provider_type,
+            "model": provider.model,
+            "enabled": bool(provider.enabled),
+            "available": bool(provider.available),
+        }
+        for pid, provider in sorted(cfg.providers.items())
+    ]
+    return catalog_snapshot(rows)
+
+
+def _memory_usage_resource(days: int = 7, **kwargs) -> Dict[str, Any]:
+    """Privacy-preserving retrieval accounting (counts only, hashed queries)."""
+    from memory_usage import snapshot
+
+    data = snapshot(days=max(1, min(int(days), 90)))
+    data.pop("file", None)  # do not expose host paths to MCP callers
+    return data
+
+
 def _read_memory_blocks(limit: int = 20, **kwargs) -> Dict[str, Any]:
     from memory import get_memory
 
@@ -742,6 +804,18 @@ def _register_defaults(reg: MCPRegistry):
     )
 
     reg.register_tool(
+        "isaac.skills",
+        {
+            "description": "Listet Isaacs deklarative Skills (Metadaten) oder liest einen Skill per name vollstaendig.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+            },
+            "required_privilege": MCP_TOOL_PRIVILEGES["isaac.skills"],
+        },
+        handler=_skills_resource,
+    )
+    reg.register_tool(
         "isaac.run_browser_action",
         {
             "description": "Führt eine explizite Browser-Aktion aus.",
@@ -789,6 +863,21 @@ def _register_defaults(reg: MCPRegistry):
         "isaac://tools/registry",
         {"description": "Lokale Tool-Registry als Resource."},
         handler=lambda **kwargs: __import__("tool_registry").get_tool_registry().list_tools(),
+    )
+    reg.register_resource(
+        "resource://skills",
+        {"description": "Deklarative Skills (Metadaten; optional ein Skill per name).", "mimeType": "application/json"},
+        handler=_skills_resource,
+    )
+    reg.register_resource(
+        "isaac://providers",
+        {"description": "Provider-Konfiguration plus Capability-Katalog.", "mimeType": "application/json"},
+        handler=_providers_resource,
+    )
+    reg.register_resource(
+        "isaac://memory/usage",
+        {"description": "Gedächtnisnutzung: Retrievals, leere Treffer, Blockverteilung (ohne Inhalte).", "mimeType": "application/json"},
+        handler=_memory_usage_resource,
     )
     reg.register_prompt(
         "tool.refine_input",

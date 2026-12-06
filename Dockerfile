@@ -13,8 +13,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements-free.txt .
-RUN pip install --no-cache-dir -r requirements-free.txt
+COPY requirements-free.txt requirements-validation.txt ./
+RUN pip install --no-cache-dir -r requirements-free.txt -r requirements-validation.txt
 
 # App source (avoid shipping local .venv / secrets)
 COPY *.py ./

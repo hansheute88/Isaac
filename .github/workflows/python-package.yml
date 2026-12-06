@@ -9,7 +9,7 @@ concurrency:
 
 on:
   push:
-    branches: ["main", "feat/**", "feature/**", "isaac-2.0/masterplan"]
+    branches: ["main", "feat/**", "feature/**", "fix/**", "isaac-2.0/masterplan"]
   pull_request:
     branches: ["main", "isaac-2.0/masterplan"]
 
