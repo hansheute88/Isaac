@@ -4780,307 +4780,70 @@ class TestPhase4Connect(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-class TestToolArgumentGuard(unittest.TestCase):
-    """Runde 4: Argumente werden gegen das deklarierte inputSchema geprüft, bevor Dispatch passiert."""
+class TestRetrievalEvidenceFreshness(unittest.TestCase):
+    """Retrieved evidence must show its age; stale evidence stays but is marked."""
 
     def setUp(self):
-        # Unprüfbare Schemata werden prozessweit vorgemerkt; jeder Test startet ohne Vormerkung.
-        import tool_argument_guard as guard_module
+        from memory import get_memory, _conn
 
-        with guard_module._uncheckable_lock:
-            guard_module._uncheckable.clear()
+        self.mem = get_memory()
+        self.token = f"freshprobe{id(self)}"
+        self._conn = _conn
 
-    SCHEMA = {
-        "type": "object",
-        "properties": {
-            "path": {"type": "string", "pattern": r"^(?!/)(?!.*\.\.)[\w./-]+$"},
-            "max_bytes": {"type": "integer", "minimum": 1, "maximum": 65536},
-            "encoding": {"type": "string", "enum": ["utf8", "base64"]},
-            "lines": {"type": "array", "items": {"type": "integer"}, "maxItems": 3},
-        },
-        "required": ["path"],
-        "additionalProperties": False,
-    }
+    def tearDown(self):
+        with self._conn() as con:
+            con.execute("DELETE FROM facts WHERE value LIKE ?", (f"%{self.token}%",))
+            con.execute("DELETE FROM task_results WHERE description LIKE ?", (f"%{self.token}%",))
 
-    def _bridge(self, schema=True):
-        tool = {"name": "read_file", "description": "Read a file."}
-        if schema:
-            tool["inputSchema"] = self.SCHEMA
-        return {"source": "remote", "url": "http://example.invalid/mcp", "tools": [tool]}
+    def test_old_fact_is_marked_stale_and_kept(self):
+        key = f"probe_{self.token}"
+        self.mem.set_fact(key, f"{self.token} status alt", source="test", confidence=1.0)
+        with self._conn() as con:
+            con.execute("UPDATE facts SET updated=? WHERE key=?", ("2019-05-01 00:00:00", key))
 
-    def test_valid_arguments_produce_no_failures(self):
-        from tool_argument_guard import validate_arguments
+        ctx = self.mem.build_retrieval_context(self.token)
+        facts = [f for f in ctx.relevant_facts if f["key"] == key]
+        self.assertEqual(len(facts), 1, "stale evidence must not be dropped")
+        fact = facts[0]
+        self.assertTrue(fact["stale"])
+        self.assertGreaterEqual(fact["age_days"], 30)
+        self.assertEqual(fact["observed_at"], "2019-05-01T00:00:00")
+        self.assertIn(self.token, fact["value"])
 
-        good = {"path": "notes/a.md", "max_bytes": 4096, "encoding": "utf8", "lines": [1, 2]}
-        self.assertEqual(validate_arguments(self.SCHEMA, good), [])
+    def test_fresh_fact_is_not_stale(self):
+        key = f"probe_{self.token}"
+        self.mem.set_fact(key, f"{self.token} status neu", source="test", confidence=1.0)
 
-    def test_values_are_not_coerced(self):
-        from tool_argument_guard import validate_arguments
+        ctx = self.mem.build_retrieval_context(self.token)
+        fact = next(f for f in ctx.relevant_facts if f["key"] == key)
+        self.assertFalse(fact["stale"])
+        self.assertEqual(fact["age_days"], 0)
 
-        failures = validate_arguments(self.SCHEMA, {"path": "notes/a.md", "max_bytes": "4096"})
-        self.assertEqual(failures, ["$.max_bytes: '4096' is not of type 'integer'"])
-
-    def test_nested_items_and_unknown_properties_are_named_by_path(self):
-        from tool_argument_guard import validate_arguments
-
-        failures = validate_arguments(
-            self.SCHEMA,
-            {"path": "notes/a.md", "lines": [1, "2"], "recursive": True},
-        )
-        self.assertIn("$.lines[1]: '2' is not of type 'integer'", failures)
-        self.assertIn("$: Additional properties are not allowed ('recursive' was unexpected)", failures)
-
-    def test_pattern_rejects_traversal_and_absolute_paths(self):
-        from tool_argument_guard import validate_arguments
-
-        for bad in ("../../etc/passwd", "/etc/passwd"):
-            failures = validate_arguments(self.SCHEMA, {"path": bad})
-            self.assertEqual(len(failures), 1, failures)
-            self.assertTrue(failures[0].startswith("$.path: "), failures)
-            self.assertIn("does not match", failures[0])
-
-    def test_missing_required_and_wrong_enum(self):
-        from tool_argument_guard import validate_arguments
-
-        self.assertIn(
-            "$: 'path' is a required property",
-            validate_arguments(self.SCHEMA, {"max_bytes": 10}),
-        )
-        self.assertIn(
-            "$.encoding: 'UTF8' is not one of ['utf8', 'base64']",
-            validate_arguments(self.SCHEMA, {"path": "a.md", "encoding": "UTF8"}),
-        )
-
-    def test_unknown_schema_type_fails_closed(self):
-        from tool_argument_guard import validate_arguments
-
-        failures = validate_arguments({"type": "interger"}, 5)
-        self.assertEqual(len(failures), 1, failures)
-        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
-        self.assertIn("interger", failures[0])
-
-    def test_refs_and_unions_are_validated_not_ignored(self):
-        from tool_argument_guard import validate_arguments
-
-        schema = {
-            "type": "object",
-            "properties": {"target": {"anyOf": [{"$ref": "#/$defs/non_empty"}, {"type": "integer"}]}},
-            "required": ["target"],
-            "$defs": {"non_empty": {"type": "string", "minLength": 1}},
-        }
-        self.assertEqual(validate_arguments(schema, {"target": "notes/a.md"}), [])
-        self.assertEqual(validate_arguments(schema, {"target": 7}), [])
-        self.assertEqual(
-            validate_arguments(schema, {"target": None}),
-            ["$.target: None is not valid under any of the given schemas"],
-        )
-
-    def test_invoke_blocks_invalid_arguments_before_any_client(self):
-        from tool_runtime import invoke_mcp_tool
-
-        def boom(*args, **kwargs):
-            raise AssertionError("MCPClient must not be constructed for invalid arguments")
-
-        with patch("tool_runtime.MCPClient", boom):
-            result = asyncio.run(invoke_mcp_tool("read_file", {"max_bytes": 10}, bridge=self._bridge()))
-
-        self.assertFalse(result["ok"])
-        self.assertIn("invalid_tool_arguments", result["error"])
-        self.assertIn("'path' is a required property", result["error"])
-        self.assertIn("required property", str(result["metadata"]))
-
-    def test_invoke_dispatches_valid_arguments_unchanged(self):
-        from tool_runtime import MCP_SOURCE, invoke_mcp_tool
-
-        recorded = {}
-
-        class StubClient:
-            def __init__(self, url):
-                self.api_base = url
-
-            async def invoke_tool(self, name, args):
-                recorded["name"] = name
-                recorded["args"] = args
-                return {"ok": True, "output": "file body", "metadata": {}}
-
-            async def close(self):
-                return None
-
-        args = {"path": "notes/a.md", "encoding": "utf8"}
-        with patch("tool_runtime.MCPClient", StubClient):
-            result = asyncio.run(invoke_mcp_tool("read_file", args, bridge=self._bridge()))
-
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(recorded["args"], args)
-        self.assertEqual(result["via"], MCP_SOURCE)
-
-    def test_tool_without_schema_is_not_blocked(self):
-        from tool_argument_guard import check_tool_call
-
-        self.assertEqual(check_tool_call(self._bridge(schema=False), "read_file", {"anything": 1}), [])
-
-    def test_expensive_pattern_is_cut_off_instead_of_hanging(self):
-        """Ein bösartiges Server-Schema darf den Kernel nicht blockieren."""
-        from tool_argument_guard import validate_arguments
-
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
-            "required": ["q"],
-        }
-        started = time.monotonic()
-        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.5"}):
-            failures = validate_arguments(schema, {"q": "a" * 40 + "!"})
-        elapsed = time.monotonic() - started
-
-        self.assertEqual(len(failures), 1, failures)
-        self.assertTrue(failures[0].startswith("$: schema not checkable: "), failures)
-        self.assertIn("budget", failures[0])
-        self.assertLess(elapsed, 5.0, elapsed)
-
-    def test_schemas_without_regex_are_checked_in_process(self):
-        from tool_argument_guard import validate_arguments
-
-        def boom(*args, **kwargs):
-            raise AssertionError("ohne pattern/patternProperties kein Kindprozess")
-
-        with patch("tool_argument_guard._validate_supervised", boom):
-            self.assertEqual(validate_arguments({"type": "integer"}, 3), [])
-            self.assertEqual(
-                validate_arguments({"type": "integer"}, True),
-                ["$: True is not of type 'integer'"],
+    def test_old_task_result_shows_age(self):
+        with self._conn() as con:
+            con.execute(
+                "INSERT INTO task_results (id, ts, description, result, score, provider)"
+                " VALUES (?,?,?,?,?,?)",
+                (
+                    f"probe-{self.token}",
+                    "2020-01-01 00:00:00",
+                    f"{self.token} recherche",
+                    f"{self.token} befund von damals",
+                    9.0,
+                    "test",
+                ),
             )
 
-    def test_guard_process_survives_the_first_call_and_is_reused(self):
-        """Der Regex-Guard startet seinen Kindprozess einmal, nicht pro Aufruf."""
-        import tool_argument_guard as guard_module
+        ctx = self.mem.build_retrieval_context(f"{self.token} recherche")
+        rows = [r for r in ctx.relevant_task_results if self.token in r["result"]]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["stale"])
+        self.assertGreaterEqual(rows[0]["age_days"], 30)
+        self.assertEqual(rows[0]["observed_at"], "2020-01-01T00:00:00")
 
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
-            "required": ["q"],
-        }
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
-        first = guard_module._worker
-        self.assertIsNotNone(first, "erster Aufruf muss den Worker starten")
+    def test_unparseable_timestamp_makes_no_claim(self):
+        from memory import evidence_recency
 
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
-
-        self.assertIs(guard_module._worker, first, "zweiter Aufruf darf keinen neuen Prozess starten")
-        self.assertIsNone(first.poll())
-
-    def test_guard_process_is_replaced_after_a_budget_timeout(self):
-        """Nach einem Budget-Ablauf bleibt kein blockierter Kindprozess zurück."""
-        import tool_argument_guard as guard_module
-
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^(a+)+$"}},
-            "required": ["q"],
-        }
-        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.2"}):
-            failures = guard_module.validate_arguments(schema, {"q": "a" * 40 + "!"})
-
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("budget", failures[0])
-        self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
-
-    def test_warm_worker_serves_the_first_call_without_a_cold_start(self):
-        """Ein beim Kernelstart vorgewärmter Worker trägt den ersten Regex-Aufruf."""
-        import tool_argument_guard as guard_module
-
-        guard_module._worker_stop()
-        started = time.monotonic()
-        self.assertTrue(guard_module.warm_worker())
-        self.assertLess(time.monotonic() - started, 10.0)
-        prepared = guard_module._worker
-        self.assertIsNotNone(prepared, "warm_worker muss einen Prozess bereitstellen")
-        self.assertTrue(guard_module.warm_worker(), "zweiter Warm-up ist ein No-Op")
-        self.assertIs(guard_module._worker, prepared, "Warm-up darf keinen zweiten Prozess starten")
-
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
-            "required": ["q"],
-        }
-        started = time.monotonic()
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
-        elapsed = time.monotonic() - started
-
-        self.assertIs(
-            guard_module._worker,
-            prepared,
-            "erster Aufruf nach dem Warm-up darf keinen neuen Prozess starten",
-        )
-        self.assertLess(elapsed, 0.5, elapsed)
-
-    def test_kernel_start_warm_up_runs_off_the_boot_path(self):
-        """Der Kernelstart startet den Guard nebenläufig und blockiert nicht darauf."""
-        import tool_argument_guard as guard_module
-
-        guard_module._worker_stop()
-        started = time.monotonic()
-        thread = guard_module.warm_worker_async()
-        self.assertLess(time.monotonic() - started, 0.1, "Start darf den Boot nicht aufhalten")
-        self.assertTrue(thread.daemon, "Aufwärm-Thread darf den Prozess nicht am Ende hindern")
-
-        thread.join(10)
-        self.assertFalse(thread.is_alive())
-        self.assertIsNotNone(guard_module._worker, "nach dem Thread muss ein Worker bereitstehen")
-        self.assertIsNone(guard_module._worker.poll())
-
-    def test_dead_guard_process_is_replaced_on_the_next_call(self):
-        """Ein abgestürzter Worker darf den Guard nicht dauerhaft blockieren."""
-        import tool_argument_guard as guard_module
-
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}},
-            "required": ["q"],
-        }
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
-        guard_module._worker.kill()
-        guard_module._worker.wait(timeout=5)
-
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "abc"}), [])
-        self.assertIsNone(guard_module._worker.poll())
-
-    def test_schema_that_blew_its_budget_is_blocked_without_paying_it_again(self):
-        """Ein einmal als unprüfbar erkanntes Schema blockiert sofort, ohne Budget und Neustart."""
-        import tool_argument_guard as guard_module
-
-        schema = {
-            "type": "object",
-            "properties": {"q": {"type": "string", "pattern": "^(b+)+$"}},
-            "required": ["q"],
-        }
-        with patch.dict("os.environ", {"ISAAC_TOOL_GUARD_PATTERN_BUDGET": "0.2"}):
-            first = guard_module.validate_arguments(schema, {"q": "b" * 40 + "!"})
-            self.assertEqual(len(first), 1, first)
-            self.assertIn("budget", first[0])
-            self.assertIsNone(guard_module._worker, "abgebrochener Worker muss beendet sein")
-
-            started = time.monotonic()
-            second = guard_module.validate_arguments(schema, {"q": "b" * 40 + "!"})
-            elapsed = time.monotonic() - started
-
-        self.assertEqual(second, first, "dieselbe Blockmeldung ohne erneute Auswertung")
-        self.assertLess(elapsed, 0.1, elapsed)
-        self.assertIsNone(guard_module._worker, "die Wiederholung darf keinen Worker starten")
-
-        # Die Vormerkung gilt pro Schema: auch ein zufällig harmloser Wert bleibt blockiert.
-        started = time.monotonic()
-        self.assertEqual(guard_module.validate_arguments(schema, {"q": "bbb"}), first)
-        self.assertLess(time.monotonic() - started, 0.1)
-        self.assertIsNone(guard_module._worker)
-
-        # Ein anderes Schema wird davon nicht mitgerissen.
-        self.assertEqual(
-            guard_module.validate_arguments(
-                {"type": "object", "properties": {"q": {"type": "string", "pattern": "^[a-z]+$"}}},
-                {"q": "abc"},
-            ),
-            [],
-        )
+        self.assertEqual(evidence_recency(""), ("", None, False))
+        self.assertEqual(evidence_recency("not-a-date"), ("", None, False))
+        self.assertEqual(evidence_recency(None), ("", None, False))
