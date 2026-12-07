@@ -1,94 +1,33 @@
 {
-  "generated_at": "2026-12-07T08:50:58.030127+00:00",
-  "count": 9,
+  "generated_at": "2026-12-07T22:28:05.932400+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.06851v1",
-      "title": "Asynchronous Agentic Poisoning",
-      "url": "http://arxiv.org/abs/2612.06851v1",
-      "published": "2026-12-04",
-      "summary": "LLM agents are increasingly studied as systems that can self-evolve during deployment. A representative mechanism for realizing self-evolution is memory evolution, where agents maintain evolving memories derived from previous tasks and condition future inference on their memory. Although memory evolution is intended to",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.07439v1",
-      "title": "urgap - unified resource governance and data provenance",
-      "url": "http://arxiv.org/abs/2612.07439v1",
-      "published": "2026-12-04",
-      "summary": "Data intensive research now depends on repeated processing of large file collections, yet current practice often duplicates effort and obscures lineage. We describe urgap, a cloud-native framework for file-based data engineering that makes identity and provenance intrinsic to every artifact. To achieve this, urgap reli",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.06948v1",
-      "title": "SoK: Security Benchmarking for Autonomous AI Agents",
-      "url": "http://arxiv.org/abs/2612.06948v1",
-      "published": "2026-12-04",
-      "summary": "Large Language Model (LLM)-based agents are rapidly evolving from stateless text generators into tool-integrated, stateful, and multi-agent systems operating over live digital infrastructure. While prior work catalogs agentic threat models and vulnerabilities, security benchmarking remains fragmented across inconsisten",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.06553v1",
-      "title": "Ranking Beyond Retrieval: Bounded Personalization, LLM Reranking and Exact-Name Resolution for Enterprise MCP Tool Discovery",
-      "url": "http://arxiv.org/abs/2612.06553v1",
-      "published": "2026-12-03",
-      "summary": "Enterprise gateways for the Model Context Protocol (MCP) expose thousands of tools behind one endpoint, so LLM agents must find tools by search. Our earlier work, SCOUT, showed that hybrid sparse and dense retrieval cuts tool-schema tokens by about 99%, but the right tool is often in the candidate list without being fi",
-      "meta": {}
-    },
-    {
       "source": "lobsters",
-      "id": "w8bjt1",
-      "title": "A Wave of Data Leaks in Japan Comes From a Single Marketing Tool",
-      "url": "https://lobste.rs/s/w8bjt1/wave_data_leaks_japan_comes_from_single",
+      "id": "l0g9fr",
+      "title": "Test of 19 LLMs for compliance with AGENTS.md to stop AI-slop",
+      "url": "https://lobste.rs/s/l0g9fr/test_19_llms_for_compliance_with_agents_md",
       "published": "2026-12-07",
       "summary": "",
       "meta": {
-        "score": 1,
-        "comments": 0,
+        "score": -1,
+        "comments": 4,
         "tags": [
-          "security"
+          "ai"
         ],
-        "article_url": "https://unseen-japan.com/karte-data-leak-japan-banks/"
+        "article_url": "https://blog.goose.love/posts/agents-md-benchmarks/"
       }
     },
     {
-      "source": "arxiv",
-      "id": "2612.07780v1",
-      "title": "When AI Agents Fall Short: Evaluating Computer-Use Agents for Nonvisual Interaction",
-      "url": "http://arxiv.org/abs/2612.07780v1",
-      "published": "2026-12-04",
-      "summary": "Existing evaluations of computer-use agents (CUAs) largely rely on predefined benchmark tasks and end-to-end success metrics, offering limited insight into everyday use. They seldom consider accessibility, leaving it unclear how effectively CUAs support blind screen-reader users navigating visually complex applications",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.06954v1",
-      "title": "Signals of Need: Evaluating LLM Agent Recognition and Adaptation to Vulnerability-Related Signals",
-      "url": "http://arxiv.org/abs/2612.06954v1",
-      "published": "2026-12-04",
-      "summary": "General-purpose large language model (LLM) agents may encounter accessibility needs, communication barriers, safety risks, hardship, or other vulnerability-related circumstances while helping users complete ordinary tasks. Existing agent evaluations focus mainly on task completion and tool use. We introduce Signals of ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.06607v1",
-      "title": "Laal: An Architecture for Causally-Grounded Generative Agent Simulation",
-      "url": "http://arxiv.org/abs/2612.06607v1",
-      "published": "2026-12-03",
-      "summary": "We introduce Laal, an architecture that couples validated system dynamics (SD) models with large language model (LLM) generative agents through a bidirectional interface. Laal is the implementation of an LLM-SD hybrid architecture in which SD model state constrains what agents perceive and which actions are feasible, w",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.06559v1",
-      "title": "Nacra: Toward Large-Scale, Open-Source Infrastructure for Agent Evaluation and RL Environments",
-      "url": "http://arxiv.org/abs/2612.06559v1",
-      "published": "2026-12-03",
-      "summary": "Open-source infrastructure for model serving (vLLM, SGLang) and distributed reinforcement learning (verl, OpenRLHF, AReaL, slime) has matured rapidly, yet the layer that executes interactive agent environments at scale - scheduling trials across heterogeneous compute and sandboxes, separating infrastructure faults from",
-      "meta": {}
+      "source": "openalex",
+      "id": "https://openalex.org/W7246835809",
+      "title": "Semantic product catalogues, LLM-based product selection and decision hygiene: the case of industrial fans",
+      "url": "https://doi.org/10.17605/osf.io/murw4",
+      "published": "2026-12-06",
+      "summary": "This registration covers the systematic literature review that supports a research article on semantic product catalogues queried by AI agents, applied to industrial centrifugal fans (Patrick Sebastian, Université de Bordeaux, I2M laboratory). Context and purpose. Engineers increasingly ask large language models (LLMs)",
+      "meta": {
+        "cited_by": 0
+      }
     }
   ],
   "source_errors": []
