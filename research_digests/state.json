@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-06T18:05:00.731682+00:00",
+  "updated_at": "2026-12-07T00:30:37.258100+00:00",
   "last_run": {
     "new_items": 1,
     "sources": {
@@ -26,6 +26,7 @@
     "digest-2026-12-03-round4.md",
     "digest-2026-12-04.md",
     "digest-2026-12-05.md",
-    "digest-2026-12-06.md"
+    "digest-2026-12-06.md",
+    "digest-2026-12-07.md"
   ]
 }

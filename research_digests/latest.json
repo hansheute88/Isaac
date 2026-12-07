@@ -1,16 +1,21 @@
 {
-  "generated_at": "2026-12-06T18:05:00.731310+00:00",
+  "generated_at": "2026-12-07T00:30:37.257926+00:00",
   "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7244654484",
-      "title": "Cross-Principal Capability Laundering in LLM Agents",
-      "url": "https://doi.org/10.1007/978-981-92-8964-6_40",
+      "source": "lobsters",
+      "id": "l0hqnc",
+      "title": "Create your own TLA+ tools",
+      "url": "https://lobste.rs/s/l0hqnc/create_your_own_tla_tools",
       "published": "2026-12-06",
       "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 2,
+        "comments": 0,
+        "tags": [
+          "formalmethods"
+        ],
+        "article_url": "https://ahelwer.ca/post/2026-12-06-tla-tutorial/"
       }
     }
   ],
