@@ -1,33 +1,114 @@
 {
-  "generated_at": "2026-12-07T22:28:05.932400+00:00",
-  "count": 2,
+  "generated_at": "2026-12-08T07:50:33.779382+00:00",
+  "count": 12,
   "items": [
     {
-      "source": "lobsters",
-      "id": "l0g9fr",
-      "title": "Test of 19 LLMs for compliance with AGENTS.md to stop AI-slop",
-      "url": "https://lobste.rs/s/l0g9fr/test_19_llms_for_compliance_with_agents_md",
+      "source": "arxiv",
+      "id": "2612.10884v1",
+      "title": "DejaVuBench: Do Agents Learn from Experience over Ultra-Long Horizons?",
+      "url": "http://arxiv.org/abs/2612.10884v1",
       "published": "2026-12-07",
-      "summary": "",
-      "meta": {
-        "score": -1,
-        "comments": 4,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://blog.goose.love/posts/agents-md-benchmarks/"
-      }
+      "summary": "We present a large-scale study of agentic memory on $\\textbf{DejaVuBench}$, our new benchmark of six ultra-long-horizon task suites spanning data science, financial and API workflows, operational ticketing, algorithmic optimization, and software engineering. We evaluate two forms of experience transfer: $\\textbf{contin",
+      "meta": {}
     },
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7246835809",
-      "title": "Semantic product catalogues, LLM-based product selection and decision hygiene: the case of industrial fans",
-      "url": "https://doi.org/10.17605/osf.io/murw4",
+      "source": "arxiv",
+      "id": "2612.08993v1",
+      "title": "When Not to Exploit: LLM Poker Agents with Hierarchical Opponent Memory and Confidence Gates",
+      "url": "http://arxiv.org/abs/2612.08993v1",
+      "published": "2026-12-05",
+      "summary": "In poker, profit against non-balanced opponents comes from modeling the specific opponent instead of playing well in isolation. Large language models (LLMs) are natural candidates for such adaptation, but their opponent-modeling ability has not been measured systematically. We build a four-rung ladder of LLM poker agen",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.08451v1",
+      "title": "EffiMem: Efficient Multimodal Agent Memory through Joint Fidelity and Cache Optimization",
+      "url": "http://arxiv.org/abs/2612.08451v1",
+      "published": "2026-12-05",
+      "summary": "Multimodal agents rely on historical visual observations to support long-horizon decisions, yet retaining such evidence incurs growing context, key-value (KV) cache, and execution costs. Effective memory management must preserve decision-relevant information at appropriate fidelity while accounting for the cost of upda",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.08363v1",
+      "title": "Threshold-able Hybrid Search on Metadata and Text with Applications to Agentic Memory Stores in Security",
+      "url": "http://arxiv.org/abs/2612.08363v1",
+      "published": "2026-12-04",
+      "summary": "Agentic memory has become a useful tool in many agentic applications. We argue for the particular importance of agentic memory where not recalling a memory if there is no relevant memory available, especially in the cyber security setting. We propose such a system designed with defensive cyber applications in mind, tha",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.11415v1",
+      "title": "Chat-First Data Analytics",
+      "url": "http://arxiv.org/abs/2612.11415v1",
+      "published": "2026-12-07",
+      "summary": "Using natural language to drive data analysis is an old idea, but large language models (LLMs) have made it suddenly ubiquitous. A widely observed and concerning workflow has users upload a dataset to ChatGPT and ask for an analysis; the model generates and executes code on a remote virtual machine, producing results t",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.11377v1",
+      "title": "A Sovereign LLM Agent for Natural-Language Queries over a Wearable Analytics Platform",
+      "url": "http://arxiv.org/abs/2612.11377v1",
+      "published": "2026-12-07",
+      "summary": "Consumer wearables produce continuous physiological time series, yet clinicians rarely consult them, since exploring the data requires dashboards or query languages outside the systems used at the point of care. We present an integration layer that makes wearable data queryable in natural language from within the clini",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.10184v1",
+      "title": "GraphToolBench: Benchmarking LLMs for Sequential Graph Comprehension and Conflict Identification in Tool Learning",
+      "url": "http://arxiv.org/abs/2612.10184v1",
+      "published": "2026-12-07",
+      "summary": "Large language models (LLMs) have advanced rapidly but still exhibit outdated knowledge, unreliable reasoning, and limited real-world interaction. Tool learning addresses these gaps by enabling models to call external tools across four stages: task planning, tool selection, tool calling, and response generation. Curren",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.09322v1",
+      "title": "Hardening Single Sign-On for a Multi-Tenant, Multi-Product Financial Platform: Proof-Bound Grants, Tenant-Scoped Handoff, and Step-Up Access for AI Agents",
+      "url": "http://arxiv.org/abs/2612.09322v1",
       "published": "2026-12-06",
-      "summary": "This registration covers the systematic literature review that supports a research article on semantic product catalogues queried by AI agents, applied to industrial centrifugal fans (Patrick Sebastian, Université de Bordeaux, I2M laboratory). Context and purpose. Engineers increasingly ask large language models (LLMs)",
-      "meta": {
-        "cited_by": 0
-      }
+      "summary": "Business-to-business financial platforms often place many products behind one single sign-on (SSO) service, where a user can belong to several customer organizations with different roles. AI agents that call these products through the Model Context Protocol (MCP) raise the stakes: an agent should act only on access tha",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.11019v1",
+      "title": "CATS: Evaluating Agentic LLMs Without Rollouts via Capability-Aware Trajectory Scoring",
+      "url": "http://arxiv.org/abs/2612.11019v1",
+      "published": "2026-12-07",
+      "summary": "Standard LLM agent evaluation relies on costly live rollouts that primarily capture coarse-grained agentic capabilities and are impractical for unadapted base models. Recent work replaces rollouts with static trajectory scoring via next-token prediction, yet still struggles with fine-grained capability diagnosis and ev",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.10501v1",
+      "title": "e2RUA: Evaluating and Evolving Vision-Language Robot-Use Agents",
+      "url": "http://arxiv.org/abs/2612.10501v1",
+      "published": "2026-12-07",
+      "summary": "Vision-language models (VLMs) increasingly serve as the decision-making core of robot agents, yet current evaluations often assess visual question answering in isolation or summarize perception, reasoning, and control through end-to-end task success. We introduce e2RUA, a benchmark and agentic evaluation framework for ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.10269v1",
+      "title": "Relay-Router: A Model Routing System for Real-World Agents",
+      "url": "http://arxiv.org/abs/2612.10269v1",
+      "published": "2026-12-07",
+      "summary": "Model routing aims to deliver frontier agent quality at lower inference cost, yet routers calibrated on list prices and static single-turn benchmarks falter in real-world workflows. In practice, task bottlenecks often surface only after environment interaction, making upfront dispatch unreliable; meanwhile, frequent mi",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.08883v1",
+      "title": "From Refined Skills to Better Agents: Rewarding Skill Adherence",
+      "url": "http://arxiv.org/abs/2612.08883v1",
+      "published": "2026-12-05",
+      "summary": "Skills provide agents with guidance on how to solve complex language and visual tasks. Yet supplying skills does not ensure that agents follow them, and task success alone cannot reveal how closely they follow these skills. We introduce Skill Adherence, a rubric-based measure of how closely agents follow the supplied s",
+      "meta": {}
     }
   ],
   "source_errors": []
