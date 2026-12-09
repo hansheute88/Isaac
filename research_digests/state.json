@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "updated_at": "2026-12-09T04:40:57.457466+00:00",
+  "updated_at": "2026-12-09T18:40:56.012600+00:00",
   "last_run": {
-    "new_items": 6,
+    "new_items": 2,
     "sources": {
       "arxiv": 15,
       "github": 24,

@@ -1,69 +1,27 @@
 {
-  "generated_at": "2026-12-09T04:40:57.457095+00:00",
-  "count": 6,
+  "generated_at": "2026-12-09T18:40:56.012207+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.12621v1",
-      "title": "MADE: Pre-Generation Auditing of Directional Exposure in Agent Memory",
-      "url": "http://arxiv.org/abs/2612.12621v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7212023514",
+      "title": "Substrate-Portable Execution for Production LLM Workflows",
+      "url": "https://doi.org/10.1145/3801920.3861029",
       "published": "2026-12-08",
-      "summary": "Memory-augmented large language model agents place retrieved histories directly into the generation context. Existing retrieval and memory-security methods assess relevance or record eligibility, but leave the target-relative directional exposure of the exact selected memory pack uncharacterized. We introduce MADE (Mem",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.12386v1",
-      "title": "MOCNav: Direction-Aware Evidence Competition over Multi-view Object-Centric Memory for Object-Goal Navigation",
-      "url": "http://arxiv.org/abs/2612.12386v1",
-      "published": "2026-12-08",
-      "summary": "Object-goal navigation (ObjectNav) requires an agent to locate a target object in an unknown environment and stop nearby. Existing methods often accumulate detection evidence for a candidate object across multiple frames to obtain an object-level confidence score. However, when the same distractor is repeatedly misclas",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.12108v1",
-      "title": "A Write-Path Reconciliation Leak in Shared Agent Memory",
-      "url": "http://arxiv.org/abs/2612.12108v1",
-      "published": "2026-12-07",
-      "summary": "Modern agent frameworks let the model maintain its own memory: on each write, an extractor LLM reconciles the new message against retrieved memories. We show that this write path is an access-control boundary that read-side isolation does not cover. We configure Mem0 2.2.1 as one shared pool with per-user read gating (",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.11982v1",
-      "title": "FlashMEM: Bridging Agent Memory and Efficient LLM Inference",
-      "url": "http://arxiv.org/abs/2612.11982v1",
-      "published": "2026-12-07",
-      "summary": "LLM agents increasingly face long-horizon tasks requiring sustained reasoning over extended interaction histories. What agents need to remember depends on what they will be asked, yet memory must be constructed well in advance. To accommodate diverse future queries, existing systems tend to preserve increasingly rich m",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.12523v1",
-      "title": "Tool-Prune: Calibrated Schema Pruning, Sub-Millisecond Offline Quantized Retrieval, and Confidence-Gated Tool Routing for AI Agents",
-      "url": "http://arxiv.org/abs/2612.12523v1",
-      "published": "2026-12-08",
-      "summary": "Attaching large Model Context Protocol (MCP) or SDK tool catalogs (60-443+ schemas) directly to LLM agents inflates prompt length by up to 124k tokens per request, collapses tool selection accuracy on compact local models, and can break provider prefix caching when mutated per turn. We present Tool-Prune (v0.4.0), an o",
-      "meta": {}
-    },
-    {
-      "source": "lobsters",
-      "id": "fibogi",
-      "title": "Un cri de cœur chiffré: why restricting LLM usage for cryptography research is bad",
-      "url": "https://lobste.rs/s/fibogi/un_cri_de_coeur_chiffre_why_restricting",
-      "published": "2026-12-08",
-      "summary": "",
+      "summary": "Production LLM agents often run the same logic—including tool-calling loops, retrieval chains, and compositional workflows—in several operational modes. However, execution semantics are usually coupled to one runtime. We encountered this portability problem in Rufus, a conversational AI assistant that integrates a larg",
       "meta": {
-        "score": 2,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "cryptography",
-          "law",
-          "rant"
-        ],
-        "article_url": "https://web.eecs.umich.edu/~paulgrub/essay.html"
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7248817623",
+      "title": "Code-Assisted Intelligent Agent System Relying on ReAct+QLoRA",
+      "url": "https://doi.org/10.54254/2755-2721/2026.39951",
+      "published": "2026-12-08",
+      "summary": "Large language models (LLMs) have robust code generation and tool calling functions, yet full fine-tuning and inference of them demand significant computing resources that consumer-grade hardware can hardly afford. Under such resource constraints, this paper proposes a code-assistant agent system that combines the ReAc",
+      "meta": {
+        "cited_by": 0
       }
     }
   ],
