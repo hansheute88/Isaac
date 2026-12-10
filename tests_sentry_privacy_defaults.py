@@ -1,4 +1,5 @@
 """Regression tests for opt-in Sentry telemetry privacy defaults."""
+
 import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
 
 import os
@@ -7,8 +8,6 @@ import types
 import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
-
-import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
 
 import isaac_sentry
 

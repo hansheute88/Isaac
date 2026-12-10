@@ -10,6 +10,8 @@ Kein Traceback, kein stiller Weiterlauf. Der Wheel-Pfad wird über
 LOCAL_LLM_PYTHON mit einem Interpreter ohne llama_cpp ausgelöst.
 """
 from __future__ import annotations
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
 
 import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
 
@@ -20,8 +22,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-
-import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SCRIPT = ROOT / "scripts" / "start_local_llm.sh"
