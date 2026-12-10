@@ -72,6 +72,11 @@ jobs:
             tests_prove_the_kernel \
             tests_sentry_privacy_defaults
 
+      - name: Verify research publication in scratch repositories
+        run: |
+          bash -n scripts/publish_research_watch.sh scripts/verify_research_watch.sh
+          bash scripts/verify_research_watch.sh
+
       # Same harness on every interpreter only repeats ~40s of work.
       # Unit tests stay on 3.9, 3.10 and 3.11.
       - name: Run eval harness
