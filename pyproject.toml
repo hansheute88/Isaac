@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = ["Flask>=3.0.0", "aiohttp>=3.9.0", "websockets>=12.0", "python-dotenv>=1.0.0"]
 
 [project.scripts]
+isaac = "isaac_cli:main"
 isaac-flask = "app:main"
 
 [tool.vercel]
@@ -20,6 +21,7 @@ py-modules = [
     "app",
     "config",
     "audit",
+    "isaac_cli",
     "isaac_capabilities",
     "isaac_guardrails",
     "governance_integrity",
