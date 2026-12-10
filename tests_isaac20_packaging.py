@@ -6,6 +6,8 @@ the checkout with only the installed site-packages on ``PYTHONPATH``.
 """
 from __future__ import annotations
 
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
+
 import json
 import os
 import shutil
