@@ -17,6 +17,16 @@ Kategorien nach `docs/SYSTEM_TAXONOMY.md` (A–E).
 > agent-approval-gate, AgentLens, Trillian/Rekor/SCITT). Auch U2 und U4 sind besetzt.
 > Gültig bleibt dieses Dokument für Befunde, Code-Prüfungen und Vorschläge V1–V7;
 > **nicht** gültig ist die Rangfolge in §6 („U1 zuerst"). Maßgeblich ist Runde 2.
+>
+> **⚠️ Ergänzend überholt durch Runde 3** ([`deep-analysis-2026-12-01-round3.md`](deep-analysis-2026-12-01-round3.md)).
+> Runde 2 ließ eine These offen: „Hash-Kette über die *eigene* Aufzeichnung **plus
+> Replay-Zertifikat**". Runde 3 hat auch diese **letzte These widerlegt** — PoE
+> (arXiv 2607.05397, Execution Attestation Certificate), NovaFabric (arXiv 2609.12582,
+> Run Capsule mit Replay und Evidence Bundle) und AgentReplay (MIT, bit-exaktes Replay),
+> dazu CertPro und Reconciler für den Begriff „Zertifikat". Damit sind **alle** in §4
+> genannten Kandidaten U1–U5 als Neuheit gefallen. Was bleibt, ist die
+> Deployment-Eigenschaft „lokal, single-owner, stdlib-only" — kein Burggraben.
+> Bilanz der drei Runden: 231 Einträge, keine gefundene Feature-Lücke.
 
 ---
 
@@ -330,6 +340,12 @@ Deklaration = Report-Lücke. Kategorie **B/A**.
 > **Nachtrag (Runde 2):** Die Reihenfolge 1–2 ist überholt. U1 ist Prior Art (Runde 2 §1),
 > U3 ist Voraussetzung geblieben, aber keine Neuheit. Maßgeblich ist die Reihenfolge
 > **P2 → P1 → P3** aus [`docs/INTEGRATION_PROPOSALS_2026-11-30.md`](../docs/INTEGRATION_PROPOSALS_2026-11-30.md) §„Reihenfolge und Abhängigkeiten".
+>
+> **Nachtrag (Runde 3):** Auch die letzte Begründung dieses Abschnitts („einzigartig durch
+> evidenzbasierte Selbstmessung unter einer Verfassung") trägt nicht mehr. Runde 3 hat die
+> Kette über die eigene Aufzeichnung **plus Replay-Zertifikat** widerlegt (PoE, NovaFabric,
+> AgentReplay; siehe [`Runde 3 §1`](deep-analysis-2026-12-01-round3.md)). Die Empfehlung
+> bleibt als **Korrektheits- und Audit-Gewinn** richtig, nicht als Einzigartigkeit.
 
 1. **U1 zuerst.** Billig, deterministisch, Kategorie C, keine Do-NOT-Verletzung, und es
    beantwortet eine Frage, die Isaacs eigenes Repo offen lässt: *welche meiner Regeln wirken?*
@@ -378,6 +394,12 @@ ohne Modellaufruf kein echtes Urteil entsteht. Das wäre ein eigener, freigabepf
 ## 9. Offene Owner-Entscheidungen
 
 > **Nachtrag (Runde 2):** Fragen 1 und 2 sind in Runde 2 neu gestellt (P2-Freigabe zuerst).
+>
+> **Nachtrag (Runde 3):** Von den vier Fragen bleibt **eine** offen: die P2-Freigabe
+> (`decision_trace.py` + `audit.py`). Runde 3 hat die letzte Positionierungs-These
+> (Hash-Kette + Replay-Zertifikat) widerlegt — siehe
+> [`Runde 3 §6`](deep-analysis-2026-12-01-round3.md). Fragen 1, 2 und 3 sind damit
+> Entscheidungen über Korrektheit, nicht über Neuheit.
 
 1. **U1 jetzt starten?** (Kategorie C, klein, keine Verfassungsfrage)
 2. **U2/U3 freigeben?** Beide berühren Non-Touch-Regionen (Memory-Typing, Audit-Schema).

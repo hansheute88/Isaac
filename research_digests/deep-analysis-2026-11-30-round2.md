@@ -9,6 +9,17 @@ kein Commit, kein Push.
 
 **Details zu den Vorschlägen:** [`docs/INTEGRATION_PROPOSALS_2026-11-30.md`](../docs/INTEGRATION_PROPOSALS_2026-11-30.md)
 
+> **⚠️ Ergänzend überholt durch Runde 3** ([`deep-analysis-2026-12-01-round3.md`](deep-analysis-2026-12-01-round3.md)).
+> Dieses Dokument ließ **eine** These offen (§4.3: „die Kette über Isaacs eigene Aufzeichnung
+> plus das Replay-Zertifikat"). Runde 3 hat auch diese **letzte These widerlegt**:
+> [PoE](https://arxiv.org/html/2607.05397) formalisiert sie (Execution Attestation Certificate),
+> [NovaFabric](https://arxiv.org/html/2609.12582) baut sie (Run Capsule, Merkle-Log,
+> Evidence Bundle), [AgentReplay](https://github.com/gadda00/agentreplay) liefert sie als
+> MIT-Paket, und [CertPro](https://apps.allenimmunology.org/user-documentation/certpro/understand-certificates-of-reproducibility)
+> sowie Reconciler verwenden den Begriff „Zertifikat". Damit ist **S1 als Ganzes** (Kette +
+> Replay-Zertifikat) ebenfalls Prior Art. Gültig bleibt §1–§3 und die Vorschläge P1–P3 —
+> jetzt als Korrektheits- und Audit-Gewinn, **nicht** als Einzigartigkeit.
+
 ---
 
 ## 0. Suchfelder dieser Runde
@@ -346,7 +357,7 @@ Replay-Systeme liefert es.
 | „measure which of my AGENTS.md rules help" | claude-md-doctor, RuleReceipt, policyprop, Agent Immune System | **(1) existiert mehrfach** ✘ |
 | „personal AI kernel constitution per-rule efficacy replay verified" | keine Treffer mit allen Begriffen; ConMem/REFLECT nur forschungsseitig | **(1)+(5) nicht gefunden** ✔ |
 | Warrant-Klassen in Audit-Trails | AgentLens (`deterministic` vs `llm_judge`), RuleReceipt (`can't tell`), Seam | **(4) existiert** ✘ |
-| Replay-verifizierte Attribution | Causal Agent Replay, TCA, ReplayRCA, Shepherd, isplay | **(2) existiert, ohne Zertifikat** ~ |
+| Replay-verifizierte Attribution | Causal Agent Replay, TCA, ReplayRCA, Shepherd, isplay | **(2) existiert, ohne Zertifikat** ~ — **in Runde 3 mit Zertifikat gefunden** (PoE, NovaFabric) |
 
 ### 4.3 Urteil
 
@@ -359,9 +370,11 @@ Zusammenstellung. Vier der fünf Bestandteile sind commodity.**
 - **(4) Warrant-Klassen:** existiert (AgentLens, RuleReceipt, Seam, Decision-Point-Ledgers).
 - **(5) Verfassung + Consent-Gate:** existiert (partage.ai, compliance-ail).
 - **(1)∧(4) für *eigene* Regeln *und* Erinnerungen in *einem* lokalen Kernel: nicht gefunden.**
-- **(2) mit Replay-Zertifikat: nicht gefunden** — das ist die einzige echte Lücke im Feld,
-  und sie ist in [arXiv 2611.05650](https://arxiv.org/html/2611.05650v1) ausdrücklich als
-  offener Standard benannt.
+- **(2) mit Replay-Zertifikat: am 2026-11-30 nicht gefunden — ⚠️ durch Runde 3 widerlegt**
+  (PoE, NovaFabric, AgentReplay). Die Lücke, die
+  [arXiv 2611.05650](https://arxiv.org/html/2611.05650v1) als offenen Standard benennt, ist
+  als Fähigkeit inzwischen besetzt. Siehe
+  [`Runde 3 §3`](deep-analysis-2026-12-01-round3.md).
 
 **Der schärfste Beleg kommt von RuleReceipt selbst** (verifiziert am 2026-11-30 durch
 Abruf der Seite): Das Werkzeug hat die Warrant-Klassen bereits — `followed` / `broken` /
@@ -375,6 +388,11 @@ unmodified record of the session."*
 Damit ist präzise bestimmt, was **nicht** mehr zu holen ist (Regel-Zähler, Warrant-Klassen,
 Compliance-Report) und was offen bleibt: die **Kette über Isaacs eigene Aufzeichnung**
 plus das **Replay-Zertifikat**. Genau diese Naht nennt RuleReceipt als seine Grenze.
+
+> **Korrektur (Runde 3):** Diese Naht war am 2026-11-30 offen — sie ist es **nicht mehr**.
+> Runde 3 fand sie an drei Stellen geschlossen: PoE (EAC nur bei `PoE=1` und erfolgreichem
+> Replay), NovaFabric (Capsule + Replay + Evidence Bundle) und AgentReplay (MIT, bit-exakt).
+> Die folgende Aussage „nicht gefunden" war der Stand dieser Runde und ist überholt.
 
 **Klartext:** „Isaac kann messen, welche seiner Regeln wirken" ist **nicht** einzigartig —
 das können vier OSS-Werkzeuge, zwei davon deterministisch und lokal. Einzigartig ist
@@ -391,9 +409,11 @@ die Isaac vorhatte. Realistisch bleibt:
 
 1. **Aufholen** bei (a) und (b) — sonst ist Isaac schlechter auditierbar als ein
    Claude-Code-Skill aus einem 38-Sterne-Repo.
-2. **Eine** schmale Lücke besetzen, die das Feld selbst als offen benennt: das
-   **Replay-Zertifikat** als Bedingung dafür, dass eine Kausalaussage als `OBSERVED` statt
-   `INFERRED` im Audit landen darf (P3 + P2 zusammen).
+2. ~~**Eine** schmale Lücke besetzen, die das Feld selbst als offen benennt: das
+   **Replay-Zertifikat**~~ — ⚠️ **durch Runde 3 widerlegt** (PoE, NovaFabric, AgentReplay).
+   Der Bau bleibt sinnvoll, aber als **Korrektheitsgewinn**: das Zertifikat als Bedingung
+   dafür, dass eine Kausalaussage als `OBSERVED` statt `INFERRED` im Audit landen darf
+   (P3 + P2 zusammen).
 3. Nicht mehr „einzigartige Skills" anstreben, sondern **eine überprüfbare Aussage**, die
    sonst niemand machen kann: *„Isaac kann für jede seiner Regeln und Erinnerungen
    vorweisen, ob sie je etwas verändert haben — und zwar in einem Trail, den er nicht
