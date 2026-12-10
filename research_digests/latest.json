@@ -1,29 +1,46 @@
 {
-  "generated_at": "2026-12-09T18:40:56.012207+00:00",
-  "count": 2,
+  "generated_at": "2026-12-10T08:04:52.891908+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7212023514",
-      "title": "Substrate-Portable Execution for Production LLM Workflows",
-      "url": "https://doi.org/10.1145/3801920.3861029",
-      "published": "2026-12-08",
-      "summary": "Production LLM agents often run the same logic—including tool-calling loops, retrieval chains, and compositional workflows—in several operational modes. However, execution semantics are usually coupled to one runtime. We encountered this portability problem in Rufus, a conversational AI assistant that integrates a larg",
+      "source": "lobsters",
+      "id": "e3739j",
+      "title": "Why Nobody Made C Memory Safe, Until Now",
+      "url": "https://lobste.rs/s/e3739j/why_nobody_made_c_memory_safe_until_now",
+      "published": "2026-12-10",
+      "summary": "",
       "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7248817623",
-      "title": "Code-Assisted Intelligent Agent System Relying on ReAct+QLoRA",
-      "url": "https://doi.org/10.54254/2755-2721/2026.39951",
-      "published": "2026-12-08",
-      "summary": "Large language models (LLMs) have robust code generation and tool calling functions, yet full fine-tuning and inference of them demand significant computing resources that consumer-grade hardware can hardly afford. Under such resource constraints, this paper proposes a code-assistant agent system that combines the ReAc",
-      "meta": {
-        "cited_by": 0
+        "score": 2,
+        "comments": 0,
+        "tags": [
+          "c",
+          "plt",
+          "video"
+        ],
+        "article_url": "https://www.youtube.com/watch?v=_SGloEchcog"
       }
     }
   ],
-  "source_errors": []
+  "source_errors": [
+    {
+      "source": "arxiv",
+      "topic": "agent memory",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "model context protocol",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "LLM tool calling",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "agent evaluation",
+      "error": "TimeoutError: The read operation timed out"
+    }
+  ]
 }

@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2026-12-09T18:40:56.012600+00:00",
+  "updated_at": "2026-12-10T08:04:52.892300+00:00",
   "last_run": {
-    "new_items": 2,
+    "new_items": 1,
     "sources": {
-      "arxiv": 15,
+      "arxiv": 1,
       "github": 24,
       "hackernews": 3,
-      "lobsters": 2,
+      "lobsters": 1,
       "openalex": 3
     },
     "topics": [
@@ -18,7 +18,7 @@
       "local LLM inference",
       "AI agent safety"
     ],
-    "source_errors": 0
+    "source_errors": 4
   },
   "digests": [
     "digest-2026-11-30.md",
@@ -29,6 +29,7 @@
     "digest-2026-12-06.md",
     "digest-2026-12-07.md",
     "digest-2026-12-08.md",
-    "digest-2026-12-09.md"
+    "digest-2026-12-09.md",
+    "digest-2026-12-10.md"
   ]
 }
