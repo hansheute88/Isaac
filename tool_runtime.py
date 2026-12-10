@@ -14,6 +14,7 @@ from secrets_store import get_secrets_store
 from browser_chat import BrowserChatProvider
 from mcp_client import MCPClient
 from mcp_tool_guard import evaluate_remote_tools
+from tool_argument_guard import check_tool_call
 from mcp_registry import get_mcp_registry
 from task_tool_state import get_task_tool_state_store
 from tool_policy import ToolDecisionReason, ToolPolicy, ToolSelectionDecision
