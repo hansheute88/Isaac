@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional, Callable, Any
 
-from config    import get_config, WORKSPACE, Level
+from config    import DATA_DIR, get_config, WORKSPACE, Level
 from privilege import get_gate, isaac_ctx, task_ctx
 from audit     import AuditLog
 from logic     import get_logic, QualityScore, FollowUpDecision
@@ -56,9 +56,9 @@ from result_contract import ensure_result_contract
 from isaac_capabilities import (
     Capability,
     CapabilityRequest,
+    PersistentRWXRegistry,
     RWXPolicy,
     RWXRegistry,
-    build_persistent_registry,
     evaluate_with_audit,
 )
 from tool_policy import (
@@ -136,6 +136,7 @@ class TaskStatus(Enum):
 
 class TaskType(Enum):
     CHAT       = "chat"
+    PROVIDER_PROBE = "provider_probe"
     SEARCH     = "search"
     RESEARCH   = "research"
     ANALYSIS   = "analysis"
@@ -422,7 +423,9 @@ class Executor:
         self.logic      = get_logic()
         self.relay      = get_relay()
         self.gate       = get_gate()
-        self.rwx_registry = build_persistent_registry()
+        # Persisted R/W/X policies are authoritative at the execution boundary.
+        # Missing/unreadable state starts with implicit deny (see Registry._read).
+        self.rwx_registry = PersistentRWXRegistry(DATA_DIR / "capabilities.json")
         self._watchdog  = None   # lazy
         self._dispatcher= None   # lazy
         self._search    = None   # lazy
@@ -537,7 +540,8 @@ class Executor:
                     allow_provider_switch: Optional[bool] = None,
                     tool_policy: Optional[ToolPolicy] = None,
                     retrieved_context: Optional[dict] = None,
-                    required_capabilities: Optional[list] = None) -> Task:
+                    required_capabilities: Optional[list] = None,
+                    task_id: Optional[str] = None) -> Task:
         if strategy is None:
             strategy = Strategy(
                 allow_tools=True if allow_tools is None else allow_tools,
@@ -547,7 +551,7 @@ class Executor:
         elif any(flag is not None for flag in (allow_tools, allow_followup, allow_provider_switch)):
             log.warning("create_task: allow_* flags ignoriert, da Strategy explizit gesetzt ist")
         task = Task(
-            id            = self.next_task_id(),
+            id            = task_id or self.next_task_id(),
             typ           = typ,
             prompt        = prompt,
             beschreibung  = beschreibung or prompt[:80],
@@ -876,7 +880,9 @@ class Executor:
                 self._checkpoint(task, CheckpointState.PLANNING)
 
         try:
-            if task.typ == TaskType.FILE:
+            if task.typ == TaskType.PROVIDER_PROBE:
+                await self._execute_provider_probe(task)
+            elif task.typ == TaskType.FILE:
                 await self._execute_file(task)
             elif task.typ == TaskType.CODE:
                 await self._execute_code(task)
@@ -902,6 +908,46 @@ class Executor:
                 task.fehler = str(e)[:200]
         finally:
             self._finalize_execute(task, t0)
+
+    async def _execute_provider_probe(self, task: Task) -> None:
+        import http.client
+        from urllib.parse import urlsplit
+        from goal_store import get_goal_store
+
+        store = get_goal_store()
+        ctx = task.retrieved_context or {}
+        goal = store.goals.get(ctx.get("goal_id"))
+        sub = store.subgoals.get(ctx.get("subgoal_id"))
+        if not (task.strategy and task.strategy.allow_tools and goal and goal.owner_confirmed
+                and goal.status == "active" and goal.requires_provider_probe and sub
+                and sub.parent_goal_id == goal.id and sub.status == "active" and sub.origin == "provider_probe"):
+            task.status, task.fehler = TaskStatus.FAILED, "Prüfschritt nicht freigegeben"
+            return
+        cfg = get_config().get_provider("ollama")
+        url = urlsplit(cfg.base_url if cfg and cfg.enabled else "")
+        if not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
+                and url.path == "/api/chat" and not (url.username or url.password or url.query or url.fragment)):
+            task.status, task.fehler = TaskStatus.FAILED, "Kein freigegebener lokaler Ollama-Endpunkt"
+            return
+        port = url.port or 80
+        def measure():
+            conn = http.client.HTTPConnection(url.hostname, port, timeout=5)
+            try:
+                conn.request("GET", "/api/tags")
+                return {"http_status": conn.getresponse().status}
+            except (ConnectionRefusedError, TimeoutError, ConnectionResetError) as exc:
+                return {"connection_error": type(exc).__name__, "errno": exc.errno}
+            finally:
+                conn.close()
+
+        outcome = await asyncio.to_thread(measure)
+        receipt = {"goal_id": goal.id, "subgoal_id": sub.id, "task_id": task.id,
+                   "endpoint": f"http://{url.netloc}/api/tags", **outcome}
+        goal.metadata["ollama_tags_probe"] = receipt
+        store.save()
+        task.decision_trace.add(TracePhase.EXECUTION, "ollama_tags_probe", receipt)
+        task.antwort = f"GET {receipt['endpoint']}: {outcome}"
+        task.status = TaskStatus.DONE
 
     def _finalize_execute(self, task: Task, t0: float) -> None:
         if task.status == TaskStatus.CANCELLED:

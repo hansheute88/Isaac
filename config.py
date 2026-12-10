@@ -29,9 +29,18 @@ except Exception:
 
 BASE_DIR = Path(__file__).parent
 
+# Explicit state isolation for offline CLI runs and tests. Default behavior is
+# unchanged; the override must be set before importing config-dependent modules.
+_state_override = os.getenv("ISAAC_STATE_DIR", "").strip()
+
 # Vercel's deployment filesystem is read-only. Keep local behavior unchanged
 # while routing ephemeral serverless state to the writable /tmp tree.
-if os.getenv("VERCEL"):
+if _state_override:
+    RUNTIME_DIR = Path(_state_override).expanduser().resolve()
+    DATA_DIR = RUNTIME_DIR / "data"
+    LOG_DIR = RUNTIME_DIR / "logs"
+    WORKSPACE = RUNTIME_DIR / "workspace"
+elif os.getenv("VERCEL"):
     RUNTIME_DIR = Path(os.getenv("TMPDIR", "/tmp")) / "isaac"
     DATA_DIR = RUNTIME_DIR / "data"
     LOG_DIR = RUNTIME_DIR / "logs"

@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
+
 from goal_inquiry import record_goal_learning_from_task
 from goal_store import GoalStore, OwnerGoal
 

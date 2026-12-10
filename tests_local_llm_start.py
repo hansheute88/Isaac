@@ -17,7 +17,11 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
+
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SCRIPT = ROOT / "scripts" / "start_local_llm.sh"
@@ -55,9 +59,20 @@ class LocalLLMStartScriptErrors(unittest.TestCase):
         self.assertNotIn("Traceback", out)
 
     def test_model_missing_is_clear_error(self):
-        result = self._run(
-            {"LOCAL_LLM_MODEL_FILE": "/nonexistent/isaac-model.gguf"}
-        )
+        # llama_cpp als leeres Modul vortäuschen: der Modell-Pfad muss auch auf
+        # einem Rechner ohne die reale Installation geprüft werden.
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "llama_cpp.py").write_text("", encoding="utf-8")
+            python_path = os.pathsep.join(
+                p for p in (tmp, os.environ.get("PYTHONPATH", "")) if p
+            )
+            result = self._run(
+                {
+                    "LOCAL_LLM_PYTHON": sys.executable,
+                    "LOCAL_LLM_MODEL_FILE": "/nonexistent/isaac-model.gguf",
+                    "PYTHONPATH": python_path,
+                }
+            )
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, out)
         self.assertIn("FEHLER", out)
