@@ -6,6 +6,8 @@ The resulting audit events are then queried through the CLI trace path.
 """
 from __future__ import annotations
 
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
+
 import json
 import os
 import subprocess
