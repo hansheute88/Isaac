@@ -21,8 +21,6 @@ import sys
 import tempfile
 import unittest
 
-import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR in ein Temp-Verzeichnis
-
 ROOT = pathlib.Path(__file__).resolve().parent
 SCRIPT = ROOT / "scripts" / "start_local_llm.sh"
 
