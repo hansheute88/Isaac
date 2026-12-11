@@ -1,46 +1,45 @@
 {
-  "generated_at": "2026-12-10T08:04:52.891908+00:00",
-  "count": 1,
+  "generated_at": "2026-12-11T01:49:24.487633+00:00",
+  "count": 4,
   "items": [
     {
-      "source": "lobsters",
-      "id": "e3739j",
-      "title": "Why Nobody Made C Memory Safe, Until Now",
-      "url": "https://lobste.rs/s/e3739j/why_nobody_made_c_memory_safe_until_now",
-      "published": "2026-12-10",
-      "summary": "",
+      "source": "arxiv",
+      "id": "2612.14993v1",
+      "title": "OPSDM: On-policy self-distillation for personalized agent memory via dual-perspective supervision",
+      "url": "http://arxiv.org/abs/2612.14993v1",
+      "published": "2026-12-09",
+      "summary": "Personalized agents are designed to support users over extended horizons by maintaining coherent memories of user preferences and behaviors that align with users' evolving goals. Existing learning-based approaches predominantly cast memory management as a long-horizon reinforcement learning (RL) problem driven by spars",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.14093v1",
+      "title": "Living, Governed Agent Memory in PostgreSQL (post-graph-rag) - Continuous-Time Decaying Signals, Concept Overlays, and Self-Auditing Ontologies",
+      "url": "http://arxiv.org/abs/2612.14093v1",
+      "published": "2026-12-08",
+      "summary": "Long-lived agent memory fails after indexing, not only during retrieval: sources go stale or get retracted, shared entities bridge conflicting eras, flat entity graphs lose thematic structure, and schemas drift unchecked. Destructive overwrites erase historical recall, while SQL DELETE breaks least-privilege audit data",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.14029v1",
+      "title": "DecodingTrust-Lab: A Unified Red-Teaming Platform for Scientific LLM Agents",
+      "url": "http://arxiv.org/abs/2612.14029v1",
+      "published": "2026-12-08",
+      "summary": "As Large Language Model (LLM) agents become capable of carrying out complex scientific tasks with tools, they also raise the potential risk of misuse, such as falsifying research records or helping proliferate controlled substances. Existing evaluations of scientific agents are inadequate in either incomplete risk taxo",
+      "meta": {}
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7249993112",
+      "title": "Dependency-Aware and Lock-Free Token-Budget Circuit Breaking for Distributed Microservices and Enterprise LLM Gateways",
+      "url": "https://doi.org/10.5281/zenodo.25021219",
+      "published": "2026-12-09",
+      "summary": "Modern enterprise cloud platforms increasingly orchestrate synchronous REST microservices alongside external Large Language Model (LLM) inference gateways, vector retrieval stores, and autonomous tool-calling APIs. Conventional circuit breakers and service-mesh outlier detectors evaluate endpoint health using local HTT",
       "meta": {
-        "score": 2,
-        "comments": 0,
-        "tags": [
-          "c",
-          "plt",
-          "video"
-        ],
-        "article_url": "https://www.youtube.com/watch?v=_SGloEchcog"
+        "cited_by": 0
       }
     }
   ],
-  "source_errors": [
-    {
-      "source": "arxiv",
-      "topic": "agent memory",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "model context protocol",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "LLM tool calling",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "agent evaluation",
-      "error": "TimeoutError: The read operation timed out"
-    }
-  ]
+  "source_errors": []
 }
