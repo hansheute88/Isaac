@@ -1,59 +1,136 @@
 {
-  "generated_at": "2026-12-11T17:37:27.760808+00:00",
-  "count": 3,
+  "generated_at": "2026-12-12T09:09:38.818179+00:00",
+  "count": 8,
   "items": [
     {
+      "source": "lobsters",
+      "id": "a209xq",
+      "title": "Virtual Memory in Practice",
+      "url": "https://lobste.rs/s/a209xq/virtual_memory_practice",
+      "published": "2026-12-12",
+      "summary": "",
+      "meta": {
+        "score": 1,
+        "comments": 0,
+        "tags": [
+          "performance",
+          "programming"
+        ],
+        "article_url": "https://www.gingerbill.org/article/2026/12/11/memory-allocation-strategies-008/"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "fvxrwl",
+      "title": "Why Agentic Coding Feels More Draining Than Manual Coding",
+      "url": "https://lobste.rs/s/fvxrwl/why_agentic_coding_feels_more_draining",
+      "published": "2026-12-11",
+      "summary": "",
+      "meta": {
+        "score": 1,
+        "comments": 0,
+        "tags": [
+          "ai",
+          "building-ai-tooling"
+        ],
+        "article_url": "https://research.google/pubs/why-agentic-coding-feels-more-draining-than-manual-coding/"
+      }
+    },
+    {
       "source": "arxiv",
-      "id": "2612.16892v1",
-      "title": "MemCtrl: Do users have control over their agent's memory?",
-      "url": "http://arxiv.org/abs/2612.16892v1",
+      "id": "2612.16868v1",
+      "title": "Characterizing Malicious MCP Server Packages: Observable Signals and Security Scanner",
+      "url": "http://arxiv.org/abs/2612.16868v1",
       "published": "2026-12-10",
-      "summary": "As everyday tasks are increasingly delegated to AI agents, large amounts of personal information are disclosed and stored in memory to personalize future assistance. This raises a fundamental question: do users actually have control over their agent's memory? Prior work largely focuses on improving memory retention and",
+      "summary": "Model Context Protocol (MCP) servers connect large language model applications to external tools and data, creating security-relevant surfaces across both executable code and model-visible metadata. In this paper, we present an empirical characterization of benign and malicious Python-based MCP server packages and eval",
       "meta": {}
     },
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7214804757",
-      "title": "Robust Hierarchical Structures for Agentic Document Analysis",
-      "url": "https://doi.org/10.1145/3856367",
+      "source": "arxiv",
+      "id": "2612.16800v1",
+      "title": "SOFIA: An AI agent for dynamical particle simulations, from scientific objective to validated complex materials",
+      "url": "http://arxiv.org/abs/2612.16800v1",
       "published": "2026-12-10",
-      "summary": "Large Language Models (LLMs) enable us to better understand text documents, including PDFs and Word documents. However, LLMs, as well as more modern LLM agents, i.e., those with tool-calling abilities, typically treat such documents as plain text, ignoring the fact that they are often organized hierarchically into sect",
+      "summary": "Particle-based simulations connect microscopic interactions to the macroscopic behavior of soft materials; however, setting up a physically meaningful simulation and deciding when its results can be trusted still rely heavily on human expertise. Here, we develop SOFIA (SOFt-matter Intelligent Agent), an agentic framewo",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.16751v1",
+      "title": "The Knowledge-Context Protocol for Chemistry",
+      "url": "http://arxiv.org/abs/2612.16751v1",
+      "published": "2026-12-10",
+      "summary": "Large language models are increasingly applied to diverse scientific tasks, but their performance degrades on knowledge outside their training data, and they rarely provide verifiable proof for their assertions. While retrieval-augmented generation supplies missing knowledge, it often returns disconnected text and offe",
+      "meta": {}
+    },
+    {
+      "source": "lobsters",
+      "id": "apni1v",
+      "title": "Evolution Strategies at Scale: LLM Fine-Tuning Beyond Reinforcement Learning",
+      "url": "https://lobste.rs/s/apni1v/evolution_strategies_at_scale_llm_fine",
+      "published": "2026-12-11",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 3,
+        "comments": 0,
+        "tags": [
+          "ai"
+        ],
+        "article_url": "https://arxiv.org/abs/2509.24372"
       }
     },
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7250248750",
-      "title": "One program instead of a loop: a pre-registered comparison of code-writing and tool-calling LLM agents over MCP",
-      "url": "https://doi.org/10.5281/zenodo.25030802",
-      "published": "2026-12-10",
-      "summary": "Code, paper and per-request records for a pre-registered comparison of an LLM agent that writes one Python program over MCP tools with the standard tool-calling loop (Claude Sonnet 5.5, WorkBench, two tests of 581 paired requests). The mcp-costbench package runs the comparison on any MCP benchmark; `mcp-costbench repro",
+      "source": "lobsters",
+      "id": "32vftn",
+      "title": "OpenEvolve experiment: a textbook algorithm outperformed LLM-generated solutions [video]",
+      "url": "https://lobste.rs/s/32vftn/openevolve_experiment_textbook",
+      "published": "2026-12-11",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": -2,
+        "comments": 0,
+        "tags": [
+          "ai",
+          "video"
+        ],
+        "article_url": "https://www.youtube.com/watch?v=awDqhZmY58A"
       }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.16742v1",
+      "title": "When the Gain Is in the Ruler: Criteria, Sampling, and Models: Quantifying Measurement Sensitivity in Post-Training and Agent Evaluation",
+      "url": "http://arxiv.org/abs/2612.16742v1",
+      "published": "2026-12-10",
+      "summary": "In industrial post-training, evaluation scores directly govern operational decisions: whether to collect data, revise a recipe, or deploy a checkpoint. We analyze four recurring measurement failure modes in a production multi-document audit agent and its post-training stack, where initial conclusions reversed once the ",
+      "meta": {}
     }
   ],
   "source_errors": [
     {
-      "source": "arxiv",
+      "source": "openalex",
+      "topic": "agent memory",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
       "topic": "model context protocol",
-      "error": "TimeoutError: The read operation timed out"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
-      "source": "arxiv",
+      "source": "openalex",
       "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
-      "source": "arxiv",
+      "source": "openalex",
       "topic": "agent evaluation",
-      "error": "TimeoutError: The read operation timed out"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
-      "source": "arxiv",
+      "source": "openalex",
       "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     }
   ]
 }
