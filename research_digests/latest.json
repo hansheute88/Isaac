@@ -1,25 +1,14 @@
 {
-  "generated_at": "2026-12-13T01:25:23.100674+00:00",
-  "count": 2,
+  "generated_at": "2026-12-13T14:46:34.518871+00:00",
+  "count": 1,
   "items": [
     {
       "source": "openalex",
-      "id": "https://openalex.org/W7238773785",
-      "title": "AI Security and Trust: Securing Generative and Agentic AI Systems",
-      "url": "https://doi.org/10.5281/zenodo.24455480",
-      "published": "2026-12-15",
-      "summary": "Artificial Intelligence has emerged as one of the most transformative technologies of the modern digital era, influencing industries, research, education, healthcare, finance, manufacturing, communication, and critical infrastructure. The rapid advancement of Machine Learning, Deep Learning, Generative Artificial Intel",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7250329017",
-      "title": "Where Browser-Agent Defenses Hold and Break: An Empirical Study of DOM vs. Network-Sink Mediation",
-      "url": "https://doi.org/10.5281/zenodo.25092103",
-      "published": "2026-12-11",
-      "summary": "Browser-using AI agents act inside authenticated user sessions, where indirect prompt injection can turn ordinary clicks or key presses into destructive actions. Auditing five published open-source browser-agent tools with live MCP probes confirms that current drivers delegate action-layer policy to the calling client,",
+      "id": "https://openalex.org/W7250746054",
+      "title": "How Should Autonomous AI Agents Communicate, Negotiate, Make Decisions and Execute Tasks Without Human Intervention? A Prospective Complementary Architecture for Independent Evaluation, Protected Communication, and Execution Authority Across Google A2A, ADK, Gemini, and Google Cloud",
+      "url": "https://doi.org/10.5281/zenodo.25110886",
+      "published": "2026-12-12",
+      "summary": "As autonomous multi-agent systems coordinate across organizational boundaries and invoke external tools, a core architectural boundary emerges: a judgment or computation is not authority to act. This 62-page independent technical reading aid and industry evaluation examines how location-independent evaluator architectu",
       "meta": {
         "cited_by": 0
       }
