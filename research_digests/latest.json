@@ -1,136 +1,29 @@
 {
-  "generated_at": "2026-12-12T09:09:38.818179+00:00",
-  "count": 8,
+  "generated_at": "2026-12-13T01:25:23.100674+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "lobsters",
-      "id": "a209xq",
-      "title": "Virtual Memory in Practice",
-      "url": "https://lobste.rs/s/a209xq/virtual_memory_practice",
-      "published": "2026-12-12",
-      "summary": "",
+      "source": "openalex",
+      "id": "https://openalex.org/W7238773785",
+      "title": "AI Security and Trust: Securing Generative and Agentic AI Systems",
+      "url": "https://doi.org/10.5281/zenodo.24455480",
+      "published": "2026-12-15",
+      "summary": "Artificial Intelligence has emerged as one of the most transformative technologies of the modern digital era, influencing industries, research, education, healthcare, finance, manufacturing, communication, and critical infrastructure. The rapid advancement of Machine Learning, Deep Learning, Generative Artificial Intel",
       "meta": {
-        "score": 1,
-        "comments": 0,
-        "tags": [
-          "performance",
-          "programming"
-        ],
-        "article_url": "https://www.gingerbill.org/article/2026/12/11/memory-allocation-strategies-008/"
+        "cited_by": 0
       }
     },
     {
-      "source": "lobsters",
-      "id": "fvxrwl",
-      "title": "Why Agentic Coding Feels More Draining Than Manual Coding",
-      "url": "https://lobste.rs/s/fvxrwl/why_agentic_coding_feels_more_draining",
+      "source": "openalex",
+      "id": "https://openalex.org/W7250329017",
+      "title": "Where Browser-Agent Defenses Hold and Break: An Empirical Study of DOM vs. Network-Sink Mediation",
+      "url": "https://doi.org/10.5281/zenodo.25092103",
       "published": "2026-12-11",
-      "summary": "",
+      "summary": "Browser-using AI agents act inside authenticated user sessions, where indirect prompt injection can turn ordinary clicks or key presses into destructive actions. Auditing five published open-source browser-agent tools with live MCP probes confirms that current drivers delegate action-layer policy to the calling client,",
       "meta": {
-        "score": 1,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "building-ai-tooling"
-        ],
-        "article_url": "https://research.google/pubs/why-agentic-coding-feels-more-draining-than-manual-coding/"
+        "cited_by": 0
       }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.16868v1",
-      "title": "Characterizing Malicious MCP Server Packages: Observable Signals and Security Scanner",
-      "url": "http://arxiv.org/abs/2612.16868v1",
-      "published": "2026-12-10",
-      "summary": "Model Context Protocol (MCP) servers connect large language model applications to external tools and data, creating security-relevant surfaces across both executable code and model-visible metadata. In this paper, we present an empirical characterization of benign and malicious Python-based MCP server packages and eval",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.16800v1",
-      "title": "SOFIA: An AI agent for dynamical particle simulations, from scientific objective to validated complex materials",
-      "url": "http://arxiv.org/abs/2612.16800v1",
-      "published": "2026-12-10",
-      "summary": "Particle-based simulations connect microscopic interactions to the macroscopic behavior of soft materials; however, setting up a physically meaningful simulation and deciding when its results can be trusted still rely heavily on human expertise. Here, we develop SOFIA (SOFt-matter Intelligent Agent), an agentic framewo",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.16751v1",
-      "title": "The Knowledge-Context Protocol for Chemistry",
-      "url": "http://arxiv.org/abs/2612.16751v1",
-      "published": "2026-12-10",
-      "summary": "Large language models are increasingly applied to diverse scientific tasks, but their performance degrades on knowledge outside their training data, and they rarely provide verifiable proof for their assertions. While retrieval-augmented generation supplies missing knowledge, it often returns disconnected text and offe",
-      "meta": {}
-    },
-    {
-      "source": "lobsters",
-      "id": "apni1v",
-      "title": "Evolution Strategies at Scale: LLM Fine-Tuning Beyond Reinforcement Learning",
-      "url": "https://lobste.rs/s/apni1v/evolution_strategies_at_scale_llm_fine",
-      "published": "2026-12-11",
-      "summary": "",
-      "meta": {
-        "score": 3,
-        "comments": 0,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://arxiv.org/abs/2509.24372"
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "32vftn",
-      "title": "OpenEvolve experiment: a textbook algorithm outperformed LLM-generated solutions [video]",
-      "url": "https://lobste.rs/s/32vftn/openevolve_experiment_textbook",
-      "published": "2026-12-11",
-      "summary": "",
-      "meta": {
-        "score": -2,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "video"
-        ],
-        "article_url": "https://www.youtube.com/watch?v=awDqhZmY58A"
-      }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.16742v1",
-      "title": "When the Gain Is in the Ruler: Criteria, Sampling, and Models: Quantifying Measurement Sensitivity in Post-Training and Agent Evaluation",
-      "url": "http://arxiv.org/abs/2612.16742v1",
-      "published": "2026-12-10",
-      "summary": "In industrial post-training, evaluation scores directly govern operational decisions: whether to collect data, revise a recipe, or deploy a checkpoint. We analyze four recurring measurement failure modes in a production multi-document audit agent and its post-training stack, where initial conclusions reversed once the ",
-      "meta": {}
     }
   ],
-  "source_errors": [
-    {
-      "source": "openalex",
-      "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "agent evaluation",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    }
-  ]
+  "source_errors": []
 }
