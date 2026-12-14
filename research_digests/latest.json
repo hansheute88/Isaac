@@ -1,33 +1,28 @@
 {
-  "generated_at": "2026-12-14T05:27:09.454214+00:00",
-  "count": 3,
+  "generated_at": "2026-12-14T23:10:34.688412+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.18217v1",
-      "title": "ADMIT: Support-Gated Memory-Write Admission for Document QA Agents",
-      "url": "http://arxiv.org/abs/2612.18217v1",
-      "published": "2026-12-11",
-      "summary": "Document QA agents may reuse unverified intermediate answers in later retrieval and synthesis before checking the final answer. We formalize evidence-based storage decisions as Evidence-Constrained Memory Admission (ECMA) and propose ADMIT to separate answer delivery from automatic reuse. ADMIT checks whether each prop",
-      "meta": {}
+      "source": "openalex",
+      "id": "https://openalex.org/W7250893335",
+      "title": "AI Cybersecurity: Defending Against AI Agent Hijacking and Cyberattacks at the Execution Boundary — OWASP ASI01 and ASI02",
+      "url": "https://doi.org/10.5281/zenodo.25146269",
+      "published": "2026-12-13",
+      "summary": "A single e-mail, web page, calendar invite, shared document or tool description written by an attacker can turn an enterprise AI agent against the organisation it serves. The agent then uses its own legitimate permissions and credentials to leak confidential data, issue refunds, change records, run shell commands or ch",
+      "meta": {
+        "cited_by": 0
+      }
     },
     {
-      "source": "arxiv",
-      "id": "2612.18117v1",
-      "title": "Beyond Recall: A Fine-Grained Multimodal Benchmark for Agent Memory across Images, Videos, and Documents",
-      "url": "http://arxiv.org/abs/2612.18117v1",
-      "published": "2026-12-11",
-      "summary": "Existing agent-memory benchmarks test factual recall from text, while multimodal benchmarks place visual evidence in a single turn or short context. They rarely distribute multimodal evidence across sessions occurring at different times, and their broad task categories make it difficult to evaluate specific memory abil",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.18401v1",
-      "title": "How Much Delegation State Must Language Model Agents Carry Across CLI and MCP Calls?",
-      "url": "http://arxiv.org/abs/2612.18401v1",
-      "published": "2026-12-11",
-      "summary": "Tasks for large language model agents now range from single tool calls to workflows that combine local tools with remote services. A command-line interface (CLI) lets an agent work with local files, run shell commands, and use Git. The Model Context Protocol (MCP) can connect the same agent to email, calendars, and clo",
-      "meta": {}
+      "source": "openalex",
+      "id": "https://openalex.org/W7250915263",
+      "title": "NetExplAIner: judged results of the revision campaign (LLM question answering over network traces)",
+      "url": "https://doi.org/10.5281/zenodo.25154051",
+      "published": "2026-12-13",
+      "summary": "Judged result files (one results.jsonl per evaluated cell) of the revision campaign of the NetExplAIner paper: a controlled empirical study of query decomposition, chain-of-thought, ReAct, tool augmentation and reasoning models for question answering over network traces. Each line is one (trace, question) item with the",
+      "meta": {
+        "cited_by": 0
+      }
     }
   ],
   "source_errors": []
