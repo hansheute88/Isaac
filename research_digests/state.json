@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2026-12-13T14:46:34.519046+00:00",
+  "updated_at": "2026-12-14T05:27:09.454537+00:00",
   "last_run": {
-    "new_items": 1,
+    "new_items": 3,
     "sources": {
       "arxiv": 15,
       "github": 24,
       "hackernews": 3,
-      "lobsters": 1,
+      "lobsters": 0,
       "openalex": 3
     },
     "topics": [
@@ -33,6 +33,7 @@
     "digest-2026-12-10.md",
     "digest-2026-12-11.md",
     "digest-2026-12-12.md",
-    "digest-2026-12-13.md"
+    "digest-2026-12-13.md",
+    "digest-2026-12-14.md"
   ]
 }
