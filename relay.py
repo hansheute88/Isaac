@@ -304,7 +304,8 @@ class AsyncRelay:
                   use_cache: bool = True,
                   tokens: int = 0,
                   task_id: str = "",
-                  model_override: Optional[str] = None) -> str:
+                  model_override: Optional[str] = None,
+                  *, normal_chat: bool = False) -> str:
         ask_t0 = time.perf_counter()
         prov_name = provider or self.cfg.relay.primary_provider
         if not self.cfg.is_provider_allowed(prov_name):
@@ -323,6 +324,8 @@ class AsyncRelay:
 
         if use_cache:
             cache_provider = f"{prov_name}:{model_override}" if model_override else prov_name
+            if normal_chat and prov_name == "openrouter":
+                cache_provider += ":normal-chat"
             cached = self.cache.get(full_prompt, system, cache_provider)
             if cached:
                 return cached
@@ -375,6 +378,7 @@ class AsyncRelay:
                     use_cache=use_cache,
                     model_override=model_override,
                     model_name=model_name,
+                    normal_chat=normal_chat,
                     limiter=limiter,
                     approx_tokens=approx_tokens,
                     task_id=task_id,
@@ -392,6 +396,7 @@ class AsyncRelay:
             use_cache=use_cache,
             model_override=model_override,
             model_name=model_name,
+            normal_chat=normal_chat,
             limiter=limiter,
             approx_tokens=approx_tokens,
             task_id=task_id,
@@ -411,6 +416,7 @@ class AsyncRelay:
         use_cache: bool,
         model_override: Optional[str],
         model_name: str,
+        normal_chat: bool,
         limiter: Optional[RateLimiter],
         approx_tokens: int,
         task_id: str,
@@ -419,13 +425,16 @@ class AsyncRelay:
         token_split,
     ) -> str:
         cache_provider = f"{prov_name}:{model_override}" if model_override else prov_name
+        if normal_chat and prov_name == "openrouter":
+            cache_provider += ":normal-chat"
         for versuch in range(1, self.cfg.relay.max_retries + 1):
             # full_prompt shrinks in place after a context-window error.
 
             try:
                 t0 = time.monotonic()
                 result, actual_tokens = await self._dispatch(
-                    prov_cfg, full_prompt, system, model_override=model_override
+                    prov_cfg, full_prompt, system, model_override=model_override,
+                    **({"normal_chat": True} if normal_chat and prov_name == "openrouter" else {}),
                 )
                 dauer = round(time.monotonic() - t0, 2)
                 total_ms = round((time.perf_counter() - ask_t0) * 1000, 2)
@@ -574,7 +583,8 @@ class AsyncRelay:
     async def ask_with_fallback(self, prompt: str, system: str = "",
                                 preferred: Optional[str] = None,
                                 task_id: str = "",
-                                model_override: Optional[str] = None) -> tuple[str, str]:
+                                model_override: Optional[str] = None,
+                                *, normal_chat: bool = False) -> tuple[str, str]:
         reihe: list[str] = []
         # Ignore non-provider hints like "auto"
         pref = (preferred or "").strip().lower()
@@ -631,7 +641,10 @@ class AsyncRelay:
             )
 
         for pname in usable:
-            result = await self.ask(prompt, system, provider=pname, task_id=task_id, model_override=model_override)
+            result = await self.ask(
+                prompt, system, provider=pname, task_id=task_id, model_override=model_override,
+                **({"normal_chat": True} if normal_chat and pname == "openrouter" else {}),
+            )
             # ask() may return "[RELAY-FEHLER:...]" OR "[RELAY] Alle N Versuche..."
             # Both must continue fallback — otherwise cloud free-tier never reaches groq/gemini.
             if not isinstance(result, str) or not result.strip():
@@ -644,7 +657,7 @@ class AsyncRelay:
 
         return "[RELAY] Alle Provider fehlgeschlagen.", "none"
 
-    async def _dispatch(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None) -> tuple[str, int]:
+    async def _dispatch(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None, *, normal_chat: bool = False) -> tuple[str, int]:
         provider_id = (cfg.provider_id or cfg.name or "").lower()
         provider_type = (cfg.provider_type or "").lower()
         by_id = {
@@ -669,7 +682,10 @@ class AsyncRelay:
         fn = by_id.get(provider_id) or by_type.get(provider_type)
         if not fn:
             raise ProviderErr(f"Kein Handler: {cfg.provider_id}")
-        content, usage = await fn(cfg, prompt, system, model_override=model_override)
+        content, usage = await fn(
+            cfg, prompt, system, model_override=model_override,
+            **({"normal_chat": True} if normal_chat and provider_id == "openrouter" else {}),
+        )
         # Empty answers must become ProviderErr (fallback) — never None (crash).
         content = _provider_text(cfg.provider_id or cfg.name or provider_id, content)
         if not isinstance(usage, int) or usage <= 0:
@@ -743,7 +759,7 @@ class AsyncRelay:
         except asyncio.TimeoutError:
             raise ProviderErr(f"{cfg.provider_id}: Timeout")
 
-    async def _openrouter(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None) -> tuple[str, int]:
+    async def _openrouter(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None, *, normal_chat: bool = False) -> tuple[str, int]:
         if not cfg.api_key:
             raise ProviderErr("OpenRouter: API-Key fehlt")
         session = await self._get_session()
@@ -753,6 +769,8 @@ class AsyncRelay:
             "max_tokens": 1200,
             "temperature": 0.3,
         }
+        if normal_chat and payload["model"] == "meta/muse-ember-1.1:free":
+            payload["reasoning"] = {"effort": "low"}
         headers = {
             "Authorization": f"Bearer {cfg.api_key}",
             "Content-Type": "application/json",
@@ -783,7 +801,21 @@ class AsyncRelay:
                 content = data["choices"][0]["message"]["content"]
             except Exception:
                 raise ProviderErr("OpenRouter: ungültige Antwortstruktur")
-            usage = ((data.get("usage") or {}).get("total_tokens") or RateLimiter.estimate_tokens(content))
+            usage_info = data.get("usage") or {}
+            if not isinstance(content, str) or not content.strip():
+                finish = data["choices"][0].get("finish_reason")
+                safe_finish = finish if isinstance(finish, str) and finish in {
+                    "stop", "length", "tool_calls", "content_filter", "error"
+                } else "unknown"
+                details = usage_info.get("completion_tokens_details") or {}
+                completion = usage_info.get("completion_tokens")
+                reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
+                log.warning(
+                    "OpenRouter empty completion | finish_reason=%s completion_tokens=%s reasoning_tokens=%s",
+                    safe_finish, completion if type(completion) is int else None,
+                    reasoning if type(reasoning) is int else None,
+                )
+            usage = usage_info.get("total_tokens") or RateLimiter.estimate_tokens(content)
             return content, usage
 
     async def _anthropic(self, cfg: ProviderConfig, prompt: str, system: str, model_override: Optional[str] = None) -> tuple[str, int]:
