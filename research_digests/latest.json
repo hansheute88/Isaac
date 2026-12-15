@@ -1,28 +1,155 @@
 {
-  "generated_at": "2026-12-14T23:10:34.688412+00:00",
-  "count": 2,
+  "generated_at": "2026-12-15T16:56:07.940031+00:00",
+  "count": 14,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7250893335",
-      "title": "AI Cybersecurity: Defending Against AI Agent Hijacking and Cyberattacks at the Execution Boundary — OWASP ASI01 and ASI02",
-      "url": "https://doi.org/10.5281/zenodo.25146269",
+      "source": "arxiv",
+      "id": "2612.21580v1",
+      "title": "Build on Recall: Query-reusable Just-in-Time Construction for On-Device Agent Memory",
+      "url": "http://arxiv.org/abs/2612.21580v1",
+      "published": "2026-12-14",
+      "summary": "Agent memory is a key component of modern agentic systems. Existing agent memory typically involves three parts: memory construction, retrieval, and answer generation. Among them, memory construction often relies on multiple LLM calls to organize memory histories, introducing substantial time and token overhead. While ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.21501v1",
+      "title": "Ontology-Guided Memory for Consequence-Aware Visual Task Planning",
+      "url": "http://arxiv.org/abs/2612.21501v1",
+      "published": "2026-12-14",
+      "summary": "Agentic systems are increasingly used across diverse applications. Among them, memory-augmented agents can retrieve relevant past experience to guide subsequent decisions, yet recalling knowledge and experience does not ensure reliable reasoning about action consequences. We study this challenge in visually grounded, c",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.21492v1",
+      "title": "Uproot: Black-Box Discovery of Re-Derivation Routes for Fact Forgetting in LLM Agent Memory",
+      "url": "http://arxiv.org/abs/2612.21492v1",
+      "published": "2026-12-14",
+      "summary": "Long-term memory is now standard for LLM agents, but current systems cannot reliably erase requested facts. Deleting records that explicitly state a target fact fails because memory stores redundant, inferentially connected information: removed values can still be deduced from leftover related memories. We frame forget",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.21429v1",
+      "title": "LangState: Evaluating What Multilingual Agent Memory Keeps After a Correction",
+      "url": "http://arxiv.org/abs/2612.21429v1",
+      "published": "2026-12-14",
+      "summary": "An AI assistant can report a corrected fact while omitting another fact that still applies. It can also give the right answer after a correction takes effect even if it applied the change too early. LangState provides two sets of multilingual test cases to detect these failures. In 48 held-out episodes with English, Hi",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.22756v1",
+      "title": "ActiveTool Discovery and Retrieval for LLM Agents: From Relevance toExecution",
+      "url": "http://arxiv.org/abs/2612.22756v1",
+      "published": "2026-12-14",
+      "summary": "LLM agents discover tools in large catalogs such as Model Context Protocol (MCP) servers and Agent Skills, where the capabilities needed for execution may be semantically distant from the task description. We study active tool discovery as an acquisition-control problem, separating which capability to seek (target sele",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.22224v1",
+      "title": "Zero-Shot Fault Diagnosis of an Aircraft Fuel System via Model Context Protocol-Based Knowledge Graph Querying and LLMs",
+      "url": "http://arxiv.org/abs/2612.22224v1",
+      "published": "2026-12-14",
+      "summary": "This paper proposes a hybrid architecture for diagnosing cyber-physical systems that decouples structured symptom extraction from large language model (LLM) based reasoning. A timed automaton and deviation analysis produce severity-scored findings anchored in a knowledge graph combining AutomationML plant topology, Sen",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.21382v1",
+      "title": "Preprint Open AIRun: A Production Framework for Failure-Driven MCP Tool Evolution",
+      "url": "http://arxiv.org/abs/2612.21382v1",
+      "published": "2026-12-14",
+      "summary": "AIRun is a production data-access server exposing observability capabilities for eBay's messaging infrastructure through the Model Context Protocol (MCP), used by an existing LLM-based incident investigation agent operated by on-call engineers. We report six months of production experience building and operating AIRun.",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.20497v1",
+      "title": "Nav-RUA: A Robot-Use Agent for Generalized Navigation Tasks",
+      "url": "http://arxiv.org/abs/2612.20497v1",
       "published": "2026-12-13",
-      "summary": "A single e-mail, web page, calendar invite, shared document or tool description written by an attacker can turn an enterprise AI agent against the organisation it serves. The agent then uses its own legitimate permissions and credentials to leak confidential data, issue refunds, change records, run shell commands or ch",
+      "summary": "A practical indoor service robot must handle diverse, sequential requests -- mapping an unfamiliar home, recalling a previously observed object, searching for a new target from scratch, or following natural-language route instructions -- without retraining per task or discarding spatial knowledge between sessions. We p",
+      "meta": {}
+    },
+    {
+      "source": "lobsters",
+      "id": "o0mw1w",
+      "title": "I Spent the Weekend Cloning IRC to the Gemini Protocol",
+      "url": "https://lobste.rs/s/o0mw1w/i_spent_weekend_cloning_irc_gemini",
+      "published": "2026-12-14",
+      "summary": "",
+      "meta": {
+        "score": 15,
+        "comments": 0,
+        "tags": [
+          "retrocomputing"
+        ],
+        "article_url": "https://wgx.gemlogger.com/spent-weekend-cloning-irc-to-gemini-protocol"
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7251808459",
+      "title": "From Silent False-PASS to Deterministic Refusal: An Atomic Structural MCP Kernel and Safety-First Benchmark for LLM-Orchestrated Structural Engineering",
+      "url": "https://doi.org/10.6084/m9.figshare.35320138",
+      "published": "2026-12-14",
+      "summary": "Large language models (LLMs) increasingly write finite-element analysis (FEA) scripts and building-code calculations, yet standard accuracy metrics (Pass@k) conceal the most dangerous failure mode in civil and structural engineering: silently approving an unsafe or under-specified structure (Silent False-PASS). We intr",
       "meta": {
         "cited_by": 0
       }
     },
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7250915263",
-      "title": "NetExplAIner: judged results of the revision campaign (LLM question answering over network traces)",
-      "url": "https://doi.org/10.5281/zenodo.25154051",
-      "published": "2026-12-13",
-      "summary": "Judged result files (one results.jsonl per evaluated cell) of the revision campaign of the NetExplAIner paper: a controlled empirical study of query decomposition, chain-of-thought, ReAct, tool augmentation and reasoning models for question answering over network traces. Each line is one (trace, question) item with the",
+      "source": "lobsters",
+      "id": "s7cwyq",
+      "title": "Vibe-coding limits a creator’s potential (2025)",
+      "url": "https://lobste.rs/s/s7cwyq/vibe_coding_limits_creator_s_potential",
+      "published": "2026-12-15",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": -3,
+        "comments": 0,
+        "tags": [
+          "building-ai-tooling"
+        ],
+        "article_url": "https://www.connieliu.work/vibe-coding"
       }
+    },
+    {
+      "source": "lobsters",
+      "id": "3dxee8",
+      "title": "Go Contributions in the LLM Era",
+      "url": "https://lobste.rs/s/3dxee8/go_contributions_llm_era",
+      "published": "2026-12-14",
+      "summary": "",
+      "meta": {
+        "score": 78,
+        "comments": 22,
+        "tags": [
+          "go"
+        ],
+        "article_url": "https://go.dev/blog/llm-era"
+      }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.21080v1",
+      "title": "Onus: Guilty Until Proven Better - Self-Improving Tool-Using Agents Without Verifiers",
+      "url": "http://arxiv.org/abs/2612.21080v1",
+      "published": "2026-12-13",
+      "summary": "Tool-using LLM agents now do open-ended expert work that no trusted verifier can score, and teams using frontier models through an API cannot change the weights; they can change only the agent's package: its prompts, skills, tool grants, approval gates and code. Most self-improving agents keep a package change that sco",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.20962v1",
+      "title": "QVăn-30B: A Unified Bidirectional Vietnamese Speech, Historical Woodblock Vision, and Chu Nôm Cultural Heritage Model",
+      "url": "http://arxiv.org/abs/2612.20962v1",
+      "published": "2026-12-13",
+      "summary": "Preserving Vietnam's millennium-old Chu Nom (Han-Nom) documentary heritage requires simultaneous mastery of rare CJK Extension A-F ideographs, degraded vertical woodblock scans, bidirectional Chu Nom <-> Quoc ngu philology, and tonal Vietnamese speech. We introduce QVan-30B (vantbhp/QVan-30B, ~29B parameters), a single",
+      "meta": {}
     }
   ],
   "source_errors": []
