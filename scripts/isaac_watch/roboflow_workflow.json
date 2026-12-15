@@ -1,0 +1,48 @@
+{
+  "version": "1.0",
+  "inputs": [
+    {
+      "type": "WorkflowImage",
+      "name": "image"
+    }
+  ],
+  "steps": [
+    {
+      "type": "roboflow_core/roboflow_object_detection_model@v3",
+      "name": "detect",
+      "images": "$inputs.image",
+      "model_id": "rfdetr-nano",
+      "confidence_mode": "custom",
+      "custom_confidence": 0.5,
+      "disable_active_learning": true
+    },
+    {
+      "type": "roboflow_core/bounding_box_visualization@v1",
+      "name": "draw_boxes",
+      "image": "$inputs.image",
+      "predictions": "$steps.detect.predictions",
+      "color_palette": "ROBOFLOW"
+    },
+    {
+      "type": "roboflow_core/label_visualization@v2",
+      "name": "draw_labels",
+      "image": "$steps.draw_boxes.image",
+      "predictions": "$steps.detect.predictions",
+      "text": "Class and Confidence",
+      "color_palette": "ROBOFLOW",
+      "copy_image": false
+    }
+  ],
+  "outputs": [
+    {
+      "type": "JsonField",
+      "name": "predictions",
+      "selector": "$steps.detect.predictions"
+    },
+    {
+      "type": "JsonField",
+      "name": "output_image",
+      "selector": "$steps.draw_labels.image"
+    }
+  ]
+}

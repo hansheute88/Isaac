@@ -1356,7 +1356,8 @@ class Executor:
 
             call_t0 = time.perf_counter()
             antwort, prov = await self.relay.ask_with_fallback(
-                effective_prompt, system, preferred=current_prov, task_id=task.id
+                effective_prompt, system, preferred=current_prov, task_id=task.id,
+                **({"normal_chat": True} if task.typ == TaskType.CHAT and task.interaction_class == "NORMAL_CHAT" else {}),
             )
             model_call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
             # Relay rejects empty answers, but a provider hiccup must never

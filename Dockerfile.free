@@ -11,6 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ACTIVE_PROVIDER=groq \
     PORT=7860
 
+RUN apt-get update && apt-get install -y --no-install-recommends chromium tesseract-ocr tesseract-ocr-eng util-linux && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY requirements-free.txt requirements-validation.txt ./
@@ -30,4 +32,4 @@ EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import os,urllib.request; p=os.environ.get('PORT','7860'); urllib.request.urlopen(f'http://127.0.0.1:{p}/healthz', timeout=3)"
 
-CMD ["python", "isaac_core.py"]
+CMD ["sh", "/app/scripts/isaac_watch/start.sh"]
