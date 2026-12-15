@@ -11,11 +11,13 @@ from urllib.request import build_opener, ProxyHandler
 from watch import inspect
 
 
-def sample(port):
-    origin = f"http://127.0.0.1:{port}"
+def check_health(origin):
     with build_opener(ProxyHandler({})).open(origin + "/healthz", timeout=4) as response:
         if response.status != 200:
             raise OSError("health")
+
+
+def sample(origin):
     with tempfile.TemporaryDirectory() as work:
         image = Path(work) / "dashboard.png"
         process = subprocess.Popen([
@@ -40,10 +42,18 @@ def sample(port):
 
 
 if __name__ == "__main__":
+    port = int(os.getenv("PORT", "7860"))
+    origin = f"http://127.0.0.1:{port}"
+    ready = False
     while True:
         try:
-            result = sample(int(os.getenv("PORT", "7860")))
+            check_health(origin)
+            ready = True
+            result = sample(origin)
         except Exception as error:
+            if not ready and isinstance(error, OSError):
+                time.sleep(2)
+                continue
             result = {"priority": "error", "reason": type(error).__name__}
         print(json.dumps({"watchdog": result, "time": int(time.time())}), flush=True)
         time.sleep(300)

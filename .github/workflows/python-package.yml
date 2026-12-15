@@ -72,6 +72,9 @@ jobs:
             tests_prove_the_kernel \
             tests_sentry_privacy_defaults
 
+      - name: Run visual watchdog tests
+        run: python -m unittest discover -s scripts/isaac_watch -p 'test_*.py'
+
       - name: Verify research publication in scratch repositories
         run: |
           bash -n scripts/publish_research_watch.sh scripts/verify_research_watch.sh
