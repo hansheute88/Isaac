@@ -1,93 +1,60 @@
 {
-  "generated_at": "2026-12-16T07:52:31.937239+00:00",
-  "count": 8,
+  "generated_at": "2026-12-16T18:39:08.646026+00:00",
+  "count": 4,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.25069v1",
-      "title": "AnchorOpt: Structured Runtime Optimization in Agent Harnesses",
-      "url": "http://arxiv.org/abs/2612.25069v1",
-      "published": "2026-12-15",
-      "summary": "Agent harnesses govern consequential runtime decisions around language models, including tool invocation, persistent-state modification, and error recovery. Optimizing these decisions jointly is challenging: intervention placement determines what can be observed and executed, signals and policies must be designed toget",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25039v1",
-      "title": "Lossless Is Not a Benchmark Score: An Occurrence Contract and Storage Audit for Agent Memory",
-      "url": "http://arxiv.org/abs/2612.25039v1",
-      "published": "2026-12-15",
-      "summary": "A memory plugin inside another agent's harness does not own the transcript: the host replays, retries, merges and restarts it. How can such a plugin show that it loses no message and stores no silent copy? Our answer: against a definition of one message occurrence and an audit of its store against the host's transcript",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.24958v1",
-      "title": "BoRSI: Brain-Oriented Recursive Self-Improvement for Agents",
-      "url": "http://arxiv.org/abs/2612.24958v1",
-      "published": "2026-12-15",
-      "summary": "Self-improvement enables general-purpose agents to accumulate capabilities and adapt to new tasks. Yet task-specific learning can overfit feedback and interfere with prior knowledge, limiting memory generalization. To address this problem, we design BoRSI (Brain-oriented Recursive Self-Improvement), a cognitive agent m",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.24625v1",
-      "title": "CertMem: Towards Reliable Long-Term Memory for LLM Agents via Certain Answers",
-      "url": "http://arxiv.org/abs/2612.24625v1",
-      "published": "2026-12-15",
-      "summary": "Long-term memory has emerged as a critical component of LLM agents that work with users and with each other over weeks of interaction. However, existing agent memories rely on an implicit assumption that every conflict among remembered facts has a single winner: they let the model pick one version, overwrite older entr",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.24427v1",
-      "title": "From Natural-Language Questions to Auditable Packet Evidence with an Agentic LLM",
-      "url": "http://arxiv.org/abs/2612.24427v1",
-      "published": "2026-12-15",
-      "summary": "Interpreting packet captures involves manually selecting protocol views, inspecting fields, and correlating packets, a process that becomes increasingly impractical as alert volumes grow. We present an on-premises agentic pipeline that translates natural-language analysis intents into actionable insights, grounded in a",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.23474v1",
-      "title": "LLM Tool Use over MCP: Tool-Level Experience and Cross-Server Interoperability in Engineering Design",
-      "url": "http://arxiv.org/abs/2612.23474v1",
-      "published": "2026-12-15",
-      "summary": "Language-model agents can now drive engineering software, but they often stop short of a finished design, repeat failed steps or need a person to close the loop. We built Pallas14, an environment in which an agent drives five engineering programs (KiCad, ngspice, FreeCAD, Elmer and openEMS) through the Model Context Pr",
-      "meta": {}
-    },
-    {
       "source": "lobsters",
-      "id": "waxxve",
-      "title": "Formal Verification in the Age of LLMs: Trust, Scale, and Kraken",
-      "url": "https://lobste.rs/s/waxxve/formal_verification_age_llms_trust_scale",
-      "published": "2026-12-15",
+      "id": "mlz7yc",
+      "title": "Execution in the Kingdom of Agents - Bryan Cantrill",
+      "url": "https://lobste.rs/s/mlz7yc/execution_kingdom_agents_bryan_cantrill",
+      "published": "2026-12-16",
       "summary": "",
       "meta": {
-        "score": -4,
+        "score": -2,
         "comments": 0,
         "tags": [
-          "formalmethods",
-          "security"
+          "programming",
+          "video"
         ],
-        "article_url": "https://bughunters.google.com/blog/formal-verification-in-the-age-of-llms"
+        "article_url": "https://www.youtube.com/watch?v=rsmju4w0nPw"
       }
     },
     {
       "source": "lobsters",
-      "id": "kpq3x7",
-      "title": "Redefining the IDE: Intelligence, Delivered Everywhere",
-      "url": "https://lobste.rs/s/kpq3x7/redefining_ide_intelligence_delivered",
-      "published": "2026-12-15",
+      "id": "pm98lt",
+      "title": "When OCaml can be \"faster\" than C in another virtual memory space",
+      "url": "https://lobste.rs/s/pm98lt/when_ocaml_can_be_faster_than_c_another",
+      "published": "2026-12-16",
       "summary": "",
       "meta": {
-        "score": -3,
+        "score": 7,
         "comments": 0,
         "tags": [
-          "ai",
-          "building-ai-tooling"
+          "virtualization"
         ],
-        "article_url": "https://blog.jetbrains.com/blog/2026/12/15/redefining-the-ide-intelligence-delivered-everywhere/"
+        "article_url": "https://blog.robur.coop/articles/2026-12-14-mnet-offload.html"
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7252455150",
+      "title": "llm-agent-rc-deck-fatigue",
+      "url": "https://doi.org/10.5281/zenodo.25229094",
+      "published": "2026-12-15",
+      "summary": "Demo code for an LLM-based agent for preprocessing fatigue analysis of reinforced-concrete bridge decks, including the tool-calling layer and LoRA training script. Real bridge data are not included.",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7252483571",
+      "title": "SPOF-Bench v0.7.3: Benchmark Packs, Simulator, and Deterministic Replay Verifier (Frozen v0.7.0 Suite)",
+      "url": "https://doi.org/10.5281/zenodo.25221039",
+      "published": "2026-12-15",
+      "summary": "SPOF-Bench is a deterministic eight-round enterprise underwriting benchmark for evaluating how tool-calling LLM agents and fast single-pass System-1 decision models detect and manage hidden multi-hop single points of failure (SPOFs) under a fixed probing budget (B = 4 checks/round in 1-Hop D2; B = 5 checks/round in 2-H",
+      "meta": {
+        "cited_by": 0
       }
     }
   ],
