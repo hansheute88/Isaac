@@ -1,155 +1,94 @@
 {
-  "generated_at": "2026-12-15T16:56:07.940031+00:00",
-  "count": 14,
+  "generated_at": "2026-12-16T07:52:31.937239+00:00",
+  "count": 8,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.21580v1",
-      "title": "Build on Recall: Query-reusable Just-in-Time Construction for On-Device Agent Memory",
-      "url": "http://arxiv.org/abs/2612.21580v1",
-      "published": "2026-12-14",
-      "summary": "Agent memory is a key component of modern agentic systems. Existing agent memory typically involves three parts: memory construction, retrieval, and answer generation. Among them, memory construction often relies on multiple LLM calls to organize memory histories, introducing substantial time and token overhead. While ",
+      "id": "2612.25069v1",
+      "title": "AnchorOpt: Structured Runtime Optimization in Agent Harnesses",
+      "url": "http://arxiv.org/abs/2612.25069v1",
+      "published": "2026-12-15",
+      "summary": "Agent harnesses govern consequential runtime decisions around language models, including tool invocation, persistent-state modification, and error recovery. Optimizing these decisions jointly is challenging: intervention placement determines what can be observed and executed, signals and policies must be designed toget",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.21501v1",
-      "title": "Ontology-Guided Memory for Consequence-Aware Visual Task Planning",
-      "url": "http://arxiv.org/abs/2612.21501v1",
-      "published": "2026-12-14",
-      "summary": "Agentic systems are increasingly used across diverse applications. Among them, memory-augmented agents can retrieve relevant past experience to guide subsequent decisions, yet recalling knowledge and experience does not ensure reliable reasoning about action consequences. We study this challenge in visually grounded, c",
+      "id": "2612.25039v1",
+      "title": "Lossless Is Not a Benchmark Score: An Occurrence Contract and Storage Audit for Agent Memory",
+      "url": "http://arxiv.org/abs/2612.25039v1",
+      "published": "2026-12-15",
+      "summary": "A memory plugin inside another agent's harness does not own the transcript: the host replays, retries, merges and restarts it. How can such a plugin show that it loses no message and stores no silent copy? Our answer: against a definition of one message occurrence and an audit of its store against the host's transcript",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.21492v1",
-      "title": "Uproot: Black-Box Discovery of Re-Derivation Routes for Fact Forgetting in LLM Agent Memory",
-      "url": "http://arxiv.org/abs/2612.21492v1",
-      "published": "2026-12-14",
-      "summary": "Long-term memory is now standard for LLM agents, but current systems cannot reliably erase requested facts. Deleting records that explicitly state a target fact fails because memory stores redundant, inferentially connected information: removed values can still be deduced from leftover related memories. We frame forget",
+      "id": "2612.24958v1",
+      "title": "BoRSI: Brain-Oriented Recursive Self-Improvement for Agents",
+      "url": "http://arxiv.org/abs/2612.24958v1",
+      "published": "2026-12-15",
+      "summary": "Self-improvement enables general-purpose agents to accumulate capabilities and adapt to new tasks. Yet task-specific learning can overfit feedback and interfere with prior knowledge, limiting memory generalization. To address this problem, we design BoRSI (Brain-oriented Recursive Self-Improvement), a cognitive agent m",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.21429v1",
-      "title": "LangState: Evaluating What Multilingual Agent Memory Keeps After a Correction",
-      "url": "http://arxiv.org/abs/2612.21429v1",
-      "published": "2026-12-14",
-      "summary": "An AI assistant can report a corrected fact while omitting another fact that still applies. It can also give the right answer after a correction takes effect even if it applied the change too early. LangState provides two sets of multilingual test cases to detect these failures. In 48 held-out episodes with English, Hi",
+      "id": "2612.24625v1",
+      "title": "CertMem: Towards Reliable Long-Term Memory for LLM Agents via Certain Answers",
+      "url": "http://arxiv.org/abs/2612.24625v1",
+      "published": "2026-12-15",
+      "summary": "Long-term memory has emerged as a critical component of LLM agents that work with users and with each other over weeks of interaction. However, existing agent memories rely on an implicit assumption that every conflict among remembered facts has a single winner: they let the model pick one version, overwrite older entr",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.22756v1",
-      "title": "ActiveTool Discovery and Retrieval for LLM Agents: From Relevance toExecution",
-      "url": "http://arxiv.org/abs/2612.22756v1",
-      "published": "2026-12-14",
-      "summary": "LLM agents discover tools in large catalogs such as Model Context Protocol (MCP) servers and Agent Skills, where the capabilities needed for execution may be semantically distant from the task description. We study active tool discovery as an acquisition-control problem, separating which capability to seek (target sele",
+      "id": "2612.24427v1",
+      "title": "From Natural-Language Questions to Auditable Packet Evidence with an Agentic LLM",
+      "url": "http://arxiv.org/abs/2612.24427v1",
+      "published": "2026-12-15",
+      "summary": "Interpreting packet captures involves manually selecting protocol views, inspecting fields, and correlating packets, a process that becomes increasingly impractical as alert volumes grow. We present an on-premises agentic pipeline that translates natural-language analysis intents into actionable insights, grounded in a",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.22224v1",
-      "title": "Zero-Shot Fault Diagnosis of an Aircraft Fuel System via Model Context Protocol-Based Knowledge Graph Querying and LLMs",
-      "url": "http://arxiv.org/abs/2612.22224v1",
-      "published": "2026-12-14",
-      "summary": "This paper proposes a hybrid architecture for diagnosing cyber-physical systems that decouples structured symptom extraction from large language model (LLM) based reasoning. A timed automaton and deviation analysis produce severity-scored findings anchored in a knowledge graph combining AutomationML plant topology, Sen",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.21382v1",
-      "title": "Preprint Open AIRun: A Production Framework for Failure-Driven MCP Tool Evolution",
-      "url": "http://arxiv.org/abs/2612.21382v1",
-      "published": "2026-12-14",
-      "summary": "AIRun is a production data-access server exposing observability capabilities for eBay's messaging infrastructure through the Model Context Protocol (MCP), used by an existing LLM-based incident investigation agent operated by on-call engineers. We report six months of production experience building and operating AIRun.",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.20497v1",
-      "title": "Nav-RUA: A Robot-Use Agent for Generalized Navigation Tasks",
-      "url": "http://arxiv.org/abs/2612.20497v1",
-      "published": "2026-12-13",
-      "summary": "A practical indoor service robot must handle diverse, sequential requests -- mapping an unfamiliar home, recalling a previously observed object, searching for a new target from scratch, or following natural-language route instructions -- without retraining per task or discarding spatial knowledge between sessions. We p",
+      "id": "2612.23474v1",
+      "title": "LLM Tool Use over MCP: Tool-Level Experience and Cross-Server Interoperability in Engineering Design",
+      "url": "http://arxiv.org/abs/2612.23474v1",
+      "published": "2026-12-15",
+      "summary": "Language-model agents can now drive engineering software, but they often stop short of a finished design, repeat failed steps or need a person to close the loop. We built Pallas14, an environment in which an agent drives five engineering programs (KiCad, ngspice, FreeCAD, Elmer and openEMS) through the Model Context Pr",
       "meta": {}
     },
     {
       "source": "lobsters",
-      "id": "o0mw1w",
-      "title": "I Spent the Weekend Cloning IRC to the Gemini Protocol",
-      "url": "https://lobste.rs/s/o0mw1w/i_spent_weekend_cloning_irc_gemini",
-      "published": "2026-12-14",
+      "id": "waxxve",
+      "title": "Formal Verification in the Age of LLMs: Trust, Scale, and Kraken",
+      "url": "https://lobste.rs/s/waxxve/formal_verification_age_llms_trust_scale",
+      "published": "2026-12-15",
       "summary": "",
       "meta": {
-        "score": 15,
+        "score": -4,
         "comments": 0,
         "tags": [
-          "retrocomputing"
+          "formalmethods",
+          "security"
         ],
-        "article_url": "https://wgx.gemlogger.com/spent-weekend-cloning-irc-to-gemini-protocol"
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7251808459",
-      "title": "From Silent False-PASS to Deterministic Refusal: An Atomic Structural MCP Kernel and Safety-First Benchmark for LLM-Orchestrated Structural Engineering",
-      "url": "https://doi.org/10.6084/m9.figshare.35320138",
-      "published": "2026-12-14",
-      "summary": "Large language models (LLMs) increasingly write finite-element analysis (FEA) scripts and building-code calculations, yet standard accuracy metrics (Pass@k) conceal the most dangerous failure mode in civil and structural engineering: silently approving an unsafe or under-specified structure (Silent False-PASS). We intr",
-      "meta": {
-        "cited_by": 0
+        "article_url": "https://bughunters.google.com/blog/formal-verification-in-the-age-of-llms"
       }
     },
     {
       "source": "lobsters",
-      "id": "s7cwyq",
-      "title": "Vibe-coding limits a creator’s potential (2025)",
-      "url": "https://lobste.rs/s/s7cwyq/vibe_coding_limits_creator_s_potential",
+      "id": "kpq3x7",
+      "title": "Redefining the IDE: Intelligence, Delivered Everywhere",
+      "url": "https://lobste.rs/s/kpq3x7/redefining_ide_intelligence_delivered",
       "published": "2026-12-15",
       "summary": "",
       "meta": {
         "score": -3,
         "comments": 0,
         "tags": [
+          "ai",
           "building-ai-tooling"
         ],
-        "article_url": "https://www.connieliu.work/vibe-coding"
+        "article_url": "https://blog.jetbrains.com/blog/2026/12/15/redefining-the-ide-intelligence-delivered-everywhere/"
       }
-    },
-    {
-      "source": "lobsters",
-      "id": "3dxee8",
-      "title": "Go Contributions in the LLM Era",
-      "url": "https://lobste.rs/s/3dxee8/go_contributions_llm_era",
-      "published": "2026-12-14",
-      "summary": "",
-      "meta": {
-        "score": 78,
-        "comments": 22,
-        "tags": [
-          "go"
-        ],
-        "article_url": "https://go.dev/blog/llm-era"
-      }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.21080v1",
-      "title": "Onus: Guilty Until Proven Better - Self-Improving Tool-Using Agents Without Verifiers",
-      "url": "http://arxiv.org/abs/2612.21080v1",
-      "published": "2026-12-13",
-      "summary": "Tool-using LLM agents now do open-ended expert work that no trusted verifier can score, and teams using frontier models through an API cannot change the weights; they can change only the agent's package: its prompts, skills, tool grants, approval gates and code. Most self-improving agents keep a package change that sco",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.20962v1",
-      "title": "QVăn-30B: A Unified Bidirectional Vietnamese Speech, Historical Woodblock Vision, and Chu Nôm Cultural Heritage Model",
-      "url": "http://arxiv.org/abs/2612.20962v1",
-      "published": "2026-12-13",
-      "summary": "Preserving Vietnam's millennium-old Chu Nom (Han-Nom) documentary heritage requires simultaneous mastery of rare CJK Extension A-F ideographs, degraded vertical woodblock scans, bidirectional Chu Nom <-> Quoc ngu philology, and tonal Vietnamese speech. We introduce QVan-30B (vantbhp/QVan-30B, ~29B parameters), a single",
-      "meta": {}
     }
   ],
   "source_errors": []
