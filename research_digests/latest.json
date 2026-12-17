@@ -1,60 +1,17 @@
 {
-  "generated_at": "2026-12-17T06:52:29.626323+00:00",
-  "count": 6,
+  "generated_at": "2026-12-17T13:58:04.536049+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.26458v1",
-      "title": "The Duty to Remember Memory: the DORY Unified SKOS Thesaurus of Memory Definitions",
-      "url": "http://arxiv.org/abs/2612.26458v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7252543005",
+      "title": "Fine-Tuning 1.58-Bit Ternary LLMs for Tool Calling: LoRA Audit, Controlled STE-QAT vs Dense SFT, and Replay Stabilization",
+      "url": "https://doi.org/10.5281/zenodo.25298407",
       "published": "2026-12-16",
-      "summary": "Memory systems have been studied across multiple domains. Psychology and cognitive neurosciences studied human memory, knowledge management surveyed and designed corporate memories for decades, and artificial intelligence research developed many types of memories including the latest agentic memory architectures. As a ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25673v1",
-      "title": "My Mom Is Not Your Mom: Measuring False Merges of Context-Dependent Reference in Agent Memory",
-      "url": "http://arxiv.org/abs/2612.25673v1",
-      "published": "2026-12-16",
-      "summary": "Memory systems for assistants extract facts about people from conversations, and many of the words that pick out those people take their referent from the speaker: \"my mom is a nurse\", said by two people, is two facts about two women. We ask whether memory systems keep such referents apart. In 50,793 annotated person m",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25601v1",
-      "title": "AgentOrdeal: A Reproducible Benchmark for Security Evaluation of Autonomous AI Agents",
-      "url": "http://arxiv.org/abs/2612.25601v1",
-      "published": "2026-12-15",
-      "summary": "Agent security results are usually reported as a scanner run: a tool version, a target, and a pass or fail count. The scenario set, scoring rule, and run conditions are rarely pinned, so results cannot be compared or re-run. We present AgentOrdeal, a benchmark specified before it is implemented. Specification 1.0 defin",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25397v1",
-      "title": "The Name Is Not the Tool: Measuring Stale Authority in the Model Context Protocol",
-      "url": "http://arxiv.org/abs/2612.25397v1",
-      "published": "2026-12-15",
-      "summary": "Agents call tools through the Model Context Protocol, and many hosts remember a user's approval under the tool's name. A server can later change what the tool accepts but keep the name, so the approval covers an interface the user never saw. No one has measured how often real servers widen what a stored approval covers",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25888v1",
-      "title": "C-Bench: State-Conditional Rubric Compliance for Agent Trajectory Auditing",
-      "url": "http://arxiv.org/abs/2612.25888v1",
-      "published": "2026-12-16",
-      "summary": "Large language model judges are increasingly asked to audit whether an agent trajectory obeys a natural language rubric, yet current rubric based judging treats a rubric as static: once written, it is applied with the same truth conditions to every step. Real policies are dynamic, in that a rubric's applicability is it",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.25717v1",
-      "title": "RoboQuiz 1.0: Towards General Physical Agents",
-      "url": "http://arxiv.org/abs/2612.25717v1",
-      "published": "2026-12-16",
-      "summary": "A general physical agent must understand a goal, anticipate the consequences of its actions, and adapt as it acts. RoboQuiz 1.0 evaluates these abilities across four tracks: embodied agency, physical foresight, simulation deployment, and real-world deployment. The simulation tracks share task goals and cases across vis",
-      "meta": {}
+      "summary": "Reproducibility package for fine-tuning 1.58-bit ternary LLMs for tool calling: LoRA quantization audit, controlled STE-QAT vs dense SFT, general replay, and 0↔±1 deadzone flip profiling",
+      "meta": {
+        "cited_by": 0
+      }
     }
   ],
   "source_errors": []
