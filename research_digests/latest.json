@@ -1,16 +1,21 @@
 {
-  "generated_at": "2026-12-17T13:58:04.536049+00:00",
+  "generated_at": "2026-12-17T18:52:39.740205+00:00",
   "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252543005",
-      "title": "Fine-Tuning 1.58-Bit Ternary LLMs for Tool Calling: LoRA Audit, Controlled STE-QAT vs Dense SFT, and Replay Stabilization",
-      "url": "https://doi.org/10.5281/zenodo.25298407",
-      "published": "2026-12-16",
-      "summary": "Reproducibility package for fine-tuning 1.58-bit ternary LLMs for tool calling: LoRA quantization audit, controlled STE-QAT vs dense SFT, general replay, and 0↔±1 deadzone flip profiling",
+      "source": "lobsters",
+      "id": "sak0f4",
+      "title": "Dynamic Linkers Are the Narrow Waist of Operating Systems (2023)",
+      "url": "https://lobste.rs/s/sak0f4/dynamic_linkers_are_narrow_waist",
+      "published": "2026-12-17",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 1,
+        "comments": 0,
+        "tags": [
+          "osdev"
+        ],
+        "article_url": "https://dl.acm.org/doi/10.1145/3623759.3624548"
       }
     }
   ],
