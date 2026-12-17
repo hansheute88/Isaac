@@ -1,60 +1,33 @@
 {
-  "generated_at": "2026-12-16T18:39:08.646026+00:00",
-  "count": 4,
+  "generated_at": "2026-12-17T00:44:27.250136+00:00",
+  "count": 2,
   "items": [
     {
       "source": "lobsters",
-      "id": "mlz7yc",
-      "title": "Execution in the Kingdom of Agents - Bryan Cantrill",
-      "url": "https://lobste.rs/s/mlz7yc/execution_kingdom_agents_bryan_cantrill",
+      "id": "csoobw",
+      "title": "Faster Program Loading on Linux",
+      "url": "https://lobste.rs/s/csoobw/faster_program_loading_on_linux",
       "published": "2026-12-16",
       "summary": "",
       "meta": {
-        "score": -2,
-        "comments": 0,
+        "score": 6,
+        "comments": 1,
         "tags": [
-          "programming",
-          "video"
+          "linux",
+          "performance"
         ],
-        "article_url": "https://www.youtube.com/watch?v=rsmju4w0nPw"
+        "article_url": "https://arxiv.org/abs/2612.23814"
       }
     },
     {
-      "source": "lobsters",
-      "id": "pm98lt",
-      "title": "When OCaml can be \"faster\" than C in another virtual memory space",
-      "url": "https://lobste.rs/s/pm98lt/when_ocaml_can_be_faster_than_c_another",
+      "source": "github",
+      "id": "kenryu42/cc-safety-net",
+      "title": "kenryu42/cc-safety-net — A pre-execution guard for AI coding agents. It blocks destructive Git and file system commands, plus common attempts to access sensitive files, before a tool call runs. Supports Amp Code, Antigravity CLI, Claude Code, Codex, Cursor, DeepSeek Harness, Devin CLI, GitHub Copilo",
+      "url": "https://github.com/kenryu42/cc-safety-net",
       "published": "2026-12-16",
       "summary": "",
       "meta": {
-        "score": 7,
-        "comments": 0,
-        "tags": [
-          "virtualization"
-        ],
-        "article_url": "https://blog.robur.coop/articles/2026-12-14-mnet-offload.html"
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252455150",
-      "title": "llm-agent-rc-deck-fatigue",
-      "url": "https://doi.org/10.5281/zenodo.25229094",
-      "published": "2026-12-15",
-      "summary": "Demo code for an LLM-based agent for preprocessing fatigue analysis of reinforced-concrete bridge decks, including the tool-calling layer and LoRA training script. Real bridge data are not included.",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252483571",
-      "title": "SPOF-Bench v0.7.3: Benchmark Packs, Simulator, and Deterministic Replay Verifier (Frozen v0.7.0 Suite)",
-      "url": "https://doi.org/10.5281/zenodo.25221039",
-      "published": "2026-12-15",
-      "summary": "SPOF-Bench is a deterministic eight-round enterprise underwriting benchmark for evaluating how tool-calling LLM agents and fast single-pass System-1 decision models detect and manage hidden multi-hop single points of failure (SPOFs) under a fixed probing budget (B = 4 checks/round in 1-Hop D2; B = 5 checks/round in 2-H",
-      "meta": {
-        "cited_by": 0
+        "stars": 2246
       }
     }
   ],
