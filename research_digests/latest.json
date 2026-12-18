@@ -1,24 +1,42 @@
 {
-  "generated_at": "2026-12-18T01:55:43.678289+00:00",
-  "count": 1,
+  "generated_at": "2026-12-18T07:43:54.277785+00:00",
+  "count": 4,
   "items": [
     {
-      "source": "lobsters",
-      "id": "tsyvek",
-      "title": "bpath: Span-Independent and Exact Bucket Queues for Bounded Multi-Source Relaxation",
-      "url": "https://lobste.rs/s/tsyvek/bpath_span_independent_exact_bucket",
+      "source": "arxiv",
+      "id": "2612.28144v1",
+      "title": "Losing Track of Sources: Measuring and Preventing Revocation Errors in Agent Memory Systems",
+      "url": "http://arxiv.org/abs/2612.28144v1",
       "published": "2026-12-17",
-      "summary": "",
-      "meta": {
-        "score": 0,
-        "comments": 0,
-        "tags": [
-          "c",
-          "math",
-          "practices"
-        ],
-        "article_url": "https://zenodo.org/records/25328478"
-      }
+      "summary": "Agent memory systems consolidate information from many sources into one persistent store that an agent later consults when answering. However, consolidation also makes revocation hard. Most memory systems only offer a delete function, which can leave revoked content in place (over-retention) or remove content that othe",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.28569v1",
+      "title": "CapProof: Proof-Carrying Authorization for Stateful Tool-Using Agents",
+      "url": "http://arxiv.org/abs/2612.28569v1",
+      "published": "2026-12-17",
+      "summary": "Tool-using agents combine attacker-influenced context with credentials that can send messages, modify files, and invoke commands. We study authority laundering: the failure in which documents, tool outputs, memory, delegation, or metadata are treated as persistent, transferable, or replayable permission to cause side e",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.28070v1",
+      "title": "AXN: an agent interconnection and exchange network architecture",
+      "url": "http://arxiv.org/abs/2612.28070v1",
+      "published": "2026-12-17",
+      "summary": "To address protocol heterogeneity, limited cross-domain collaboration, and insufficient service assurance in heterogeneous agent interconnection, an agent interconnection and exchange network (AXN) architecture was proposed. First, representa-tive agent communication protocols, including Model Context Protocol (MCP) an",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.28703v1",
+      "title": "LexBench-Web-Fetch: A Live-Web Content Acquisition Benchmark for Agent-Oriented Browsers and Web Tools",
+      "url": "http://arxiv.org/abs/2612.28703v1",
+      "published": "2026-12-17",
+      "summary": "As LLM-based agents advance in autonomous search, web browsing, and tool use, browsers and web tools have become critical infrastructure connecting agents to the open Web. To systematically evaluate their capabilities, we introduce Webstone (https://github.com/lexmount/webstone), an open evaluation framework supporting",
+      "meta": {}
     }
   ],
   "source_errors": []
