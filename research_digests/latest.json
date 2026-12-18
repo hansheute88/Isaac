@@ -1,62 +1,24 @@
 {
-  "generated_at": "2026-12-18T14:39:49.712549+00:00",
-  "count": 4,
+  "generated_at": "2026-12-18T19:29:03.640907+00:00",
+  "count": 1,
   "items": [
     {
       "source": "lobsters",
-      "id": "oazf8s",
-      "title": "With Zen 6, AMD remains the memory-level parallelism champion",
-      "url": "https://lobste.rs/s/oazf8s/with_zen_6_amd_remains_memory_level",
+      "id": "bx4ic5",
+      "title": "HLCC, verified Yugolang toolchain, builds the Linux kernel and beats Clang/mold",
+      "url": "https://lobste.rs/s/bx4ic5/hlcc_verified_yugolang_toolchain_builds",
       "published": "2026-12-18",
       "summary": "",
       "meta": {
-        "score": 4,
-        "comments": 1,
-        "tags": [
-          "hardware",
-          "performance"
-        ],
-        "article_url": "https://lemire.me/blog/2026/12/18/with-zen-6-amd-remains-the-memory-level-parallelism-champion/"
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252707475",
-      "title": "INCREMENTAL PROGRAMMATIC TOOL CALLING IN AI-AGENTIC SYSTEMS",
-      "url": "https://doi.org/10.31548/itees.2026.02.036",
-      "published": "2026-12-17",
-      "summary": "The article proposes a method of incremental programmatic tool calling (IPTC) in AI-agentic systems based on large language models (LLMs). In programmatic tool calling (PTC), tool calls, being in the form of program code passed by the model as an argument of a JSON-style tool call of a special interpreter tool, are exe",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252555549",
-      "title": "MCPRadar: A systematic measurement and attack surface analysis of exposed Model Context Protocol servers",
-      "url": "https://doi.org/10.1016/j.cose.2026.105283",
-      "published": "2026-12-16",
-      "summary": "",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "5sd25a",
-      "title": "ObfusCache: Fast and Secure LLC Caches via Spatial Windows",
-      "url": "https://lobste.rs/s/5sd25a/obfuscache_fast_secure_llc_caches_via",
-      "published": "2026-12-18",
-      "summary": "",
-      "meta": {
-        "score": 1,
+        "score": -4,
         "comments": 0,
         "tags": [
-          "hardware",
-          "pdf",
-          "security"
+          "c",
+          "compilers",
+          "formalmethods",
+          "performance"
         ],
-        "article_url": "https://gruss.cc/files/obfuscache.pdf"
+        "article_url": "https://serjective.org/blog/humanitys-last-compiler-linker/"
       }
     }
   ],
