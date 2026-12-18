@@ -1,26 +1,37 @@
 {
-  "generated_at": "2026-12-18T19:29:03.640907+00:00",
-  "count": 1,
-  "items": [
+  "generated_at": "2026-12-18T23:00:20.477878+00:00",
+  "count": 0,
+  "items": [],
+  "source_errors": [
     {
-      "source": "lobsters",
-      "id": "bx4ic5",
-      "title": "HLCC, verified Yugolang toolchain, builds the Linux kernel and beats Clang/mold",
-      "url": "https://lobste.rs/s/bx4ic5/hlcc_verified_yugolang_toolchain_builds",
-      "published": "2026-12-18",
-      "summary": "",
-      "meta": {
-        "score": -4,
-        "comments": 0,
-        "tags": [
-          "c",
-          "compilers",
-          "formalmethods",
-          "performance"
-        ],
-        "article_url": "https://serjective.org/blog/humanitys-last-compiler-linker/"
-      }
+      "source": "openalex",
+      "topic": "agent memory",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "model context protocol",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "LLM tool calling",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "agent evaluation",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "local LLM inference",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "AI agent safety",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     }
-  ],
-  "source_errors": []
+  ]
 }
