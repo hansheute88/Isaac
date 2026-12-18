@@ -1,21 +1,23 @@
 {
-  "generated_at": "2026-12-17T18:52:39.740205+00:00",
+  "generated_at": "2026-12-18T01:55:43.678289+00:00",
   "count": 1,
   "items": [
     {
       "source": "lobsters",
-      "id": "sak0f4",
-      "title": "Dynamic Linkers Are the Narrow Waist of Operating Systems (2023)",
-      "url": "https://lobste.rs/s/sak0f4/dynamic_linkers_are_narrow_waist",
+      "id": "tsyvek",
+      "title": "bpath: Span-Independent and Exact Bucket Queues for Bounded Multi-Source Relaxation",
+      "url": "https://lobste.rs/s/tsyvek/bpath_span_independent_exact_bucket",
       "published": "2026-12-17",
       "summary": "",
       "meta": {
-        "score": 1,
+        "score": 0,
         "comments": 0,
         "tags": [
-          "osdev"
+          "c",
+          "math",
+          "practices"
         ],
-        "article_url": "https://dl.acm.org/doi/10.1145/3623759.3624548"
+        "article_url": "https://zenodo.org/records/25328478"
       }
     }
   ],
