@@ -1,37 +1,29 @@
 {
-  "generated_at": "2026-12-18T23:00:20.477878+00:00",
-  "count": 0,
-  "items": [],
-  "source_errors": [
+  "generated_at": "2026-12-19T13:49:46.433448+00:00",
+  "count": 2,
+  "items": [
     {
       "source": "openalex",
-      "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "id": "https://openalex.org/W7252832506",
+      "title": "Modular Mixture-of-Experts Agents and Continual Learning Loops for Enterprise Information Systems",
+      "url": "https://doi.org/10.5281/zenodo.25397380",
+      "published": "2026-12-18",
+      "summary": "Deploying Large Language Models (LLMs) inside enterprise information systems—characterized by proprietary APIs, strict Function Calling contracts, CLI tooling, and dynamic GraphRAG knowledge bases—faces severe latency and reliability bottlenecks. Relying solely on large static system prompts inflates Time-to-First-Toke",
+      "meta": {
+        "cited_by": 0
+      }
     },
     {
       "source": "openalex",
-      "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "agent evaluation",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "AI agent safety",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "id": "https://openalex.org/W7252839491",
+      "title": "LLM-Based Automated Penetration Testing",
+      "url": "https://doi.org/10.48550/arxiv.2612.28153",
+      "published": "2026-12-17",
+      "summary": "Large Language Model (LLM)-based Automated Penetration Testing (AutoPT) is growing rapidly, but its progress cannot be assessed: frameworks are architecturally heterogeneous and evaluated on incompatible testbeds, so their end-to-end capability claims are not comparable. This paper presents the systematization of knowl",
+      "meta": {
+        "cited_by": 0
+      }
     }
-  ]
+  ],
+  "source_errors": []
 }
