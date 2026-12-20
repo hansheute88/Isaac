@@ -1,23 +1,37 @@
 {
-  "generated_at": "2026-12-20T16:17:06.649135+00:00",
-  "count": 1,
-  "items": [
+  "generated_at": "2026-12-20T20:14:38.587601+00:00",
+  "count": 0,
+  "items": [],
+  "source_errors": [
     {
-      "source": "lobsters",
-      "id": "0llafw",
-      "title": "I am an administrator, and I have used an LLM to edit and found it good",
-      "url": "https://lobste.rs/s/0llafw/i_am_administrator_i_have_used_llm_edit",
-      "published": "2026-12-20",
-      "summary": "",
-      "meta": {
-        "score": 1,
-        "comments": 1,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://en.wikipedia.org/wiki/Wikipedia:Wikipedia_Signpost/2026-12-17/Opinion"
-      }
+      "source": "openalex",
+      "topic": "agent memory",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "model context protocol",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "LLM tool calling",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "agent evaluation",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "local LLM inference",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "openalex",
+      "topic": "AI agent safety",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     }
-  ],
-  "source_errors": []
+  ]
 }
