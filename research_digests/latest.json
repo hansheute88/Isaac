@@ -1,29 +1,76 @@
 {
-  "generated_at": "2026-12-19T13:49:46.433448+00:00",
-  "count": 2,
+  "generated_at": "2026-12-20T11:05:46.519665+00:00",
+  "count": 3,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7252832506",
-      "title": "Modular Mixture-of-Experts Agents and Continual Learning Loops for Enterprise Information Systems",
-      "url": "https://doi.org/10.5281/zenodo.25397380",
-      "published": "2026-12-18",
-      "summary": "Deploying Large Language Models (LLMs) inside enterprise information systems—characterized by proprietary APIs, strict Function Calling contracts, CLI tooling, and dynamic GraphRAG knowledge bases—faces severe latency and reliability bottlenecks. Relying solely on large static system prompts inflates Time-to-First-Toke",
+      "source": "lobsters",
+      "id": "scp6wz",
+      "title": "Ruby 4.1 Is the Most Memory Efficient Version of Ruby",
+      "url": "https://lobste.rs/s/scp6wz/ruby_4_1_is_most_memory_efficient_version",
+      "published": "2026-12-19",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 3,
+        "comments": 1,
+        "tags": [
+          "ruby"
+        ],
+        "article_url": "https://railsatscale.com/2026-12-19-ruby-4-1-is-the-most-memory-efficient-version-of-ruby/"
       }
     },
     {
       "source": "openalex",
-      "id": "https://openalex.org/W7252839491",
-      "title": "LLM-Based Automated Penetration Testing",
-      "url": "https://doi.org/10.48550/arxiv.2612.28153",
-      "published": "2026-12-17",
-      "summary": "Large Language Model (LLM)-based Automated Penetration Testing (AutoPT) is growing rapidly, but its progress cannot be assessed: frameworks are architecturally heterogeneous and evaluated on incompatible testbeds, so their end-to-end capability claims are not comparable. This paper presents the systematization of knowl",
+      "id": "https://openalex.org/W7118618871",
+      "title": "CaveAgent: Transforming LLMs into Stateful Runtime Operators",
+      "url": "https://doi.org/10.1145/3872974",
+      "published": "2026-12-19",
+      "summary": "LLM-based agents remain constrained by text-centric tool-use paradigms that struggle with long-horizon tasks due to fragile multi-turn dependencies and context drift. We present CaveAgent, a framework that shifts LLM tool use from “LLM-as-Text-Generator” to “LLM-as-Runtime-Operator.” CaveAgent pairs a semantic stream f",
+      "meta": {
+        "cited_by": 19
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7253013870",
+      "title": "بررسی جامع اتوماسیون هوشمند فرایندها با رویکرد Full-Stack AI",
+      "url": "https://doi.org/10.5281/zenodo.25416623",
+      "published": "2026-12-19",
+      "summary": "This publication presents a comprehensive analytical and practical examination of Intelligent Process Automation (IPA) through the Full-Stack AI approach. It explores the theoretical foundations, system architecture, technologies, and practical implementation of intelligent automation systems. The study examines the co",
       "meta": {
         "cited_by": 0
       }
     }
   ],
-  "source_errors": []
+  "source_errors": [
+    {
+      "source": "arxiv",
+      "topic": "agent memory",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "model context protocol",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "LLM tool calling",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    },
+    {
+      "source": "arxiv",
+      "topic": "agent evaluation",
+      "error": "HTTPError: HTTP Error 429: Unknown Error"
+    },
+    {
+      "source": "arxiv",
+      "topic": "local LLM inference",
+      "error": "HTTPError: HTTP Error 429: Unknown Error"
+    },
+    {
+      "source": "arxiv",
+      "topic": "AI agent safety",
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+    }
+  ]
 }
