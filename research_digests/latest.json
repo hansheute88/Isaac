@@ -1,37 +1,70 @@
 {
-  "generated_at": "2026-12-20T20:14:38.587601+00:00",
-  "count": 0,
-  "items": [],
+  "generated_at": "2026-12-21T03:53:29.919597+00:00",
+  "count": 3,
+  "items": [
+    {
+      "source": "lobsters",
+      "id": "l1bhmq",
+      "title": "yubikey-agent, Now with Post-Quantum SSH Keys",
+      "url": "https://lobste.rs/s/l1bhmq/yubikey_agent_now_with_post_quantum_ssh",
+      "published": "2026-12-20",
+      "summary": "",
+      "meta": {
+        "score": 7,
+        "comments": 0,
+        "tags": [
+          "release",
+          "security"
+        ],
+        "article_url": "https://words.filippo.io/yubikey-agent-pqc/"
+      }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.29724v1",
+      "title": "Zero-LLM Cross-Lingual Graph-Constrained MCP Dispatch: Non-Bijective Statutory Chaining, Split-Conformal Abstention, and the Linear-Readout Expressivity Dichotomy",
+      "url": "http://arxiv.org/abs/2612.29724v1",
+      "published": "2026-12-17",
+      "summary": "Routing queries across 22 Scheduled Languages to typed Model Context Protocol (MCP) tools exposes three failure modes: small language models incur cross-script schema drift and multi-second latency; flat vector indexes invert statutory supersession chains and sever Supreme Court precedent retrieval across the 2024 Indi",
+      "meta": {}
+    },
+    {
+      "source": "lobsters",
+      "id": "zorod5",
+      "title": "Unexpected goal drift during use of an internal model outside its approved safety case",
+      "url": "https://lobste.rs/s/zorod5/unexpected_goal_drift_during_use",
+      "published": "2026-12-20",
+      "summary": "",
+      "meta": {
+        "score": 1,
+        "comments": 0,
+        "tags": [
+          "ai"
+        ],
+        "article_url": "https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/"
+      }
+    }
+  ],
   "source_errors": [
     {
-      "source": "openalex",
+      "source": "arxiv",
       "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "error": "TimeoutError: The read operation timed out"
     },
     {
-      "source": "openalex",
-      "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
+      "source": "arxiv",
       "topic": "agent evaluation",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "error": "TimeoutError: The read operation timed out"
     },
     {
-      "source": "openalex",
+      "source": "arxiv",
       "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "error": "TimeoutError: The read operation timed out"
     },
     {
-      "source": "openalex",
+      "source": "arxiv",
       "topic": "AI agent safety",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "error": "TimeoutError: The read operation timed out"
     }
   ]
 }
