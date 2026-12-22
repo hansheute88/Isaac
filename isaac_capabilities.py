@@ -255,6 +255,31 @@ def build_persistent_registry(path: Path | str | None = None) -> RWXRegistry:
     return RWXRegistry(load_policies_from_disk(target), path=target)
 
 
+def policy_fingerprint(registry: RWXRegistry) -> str:
+    """Stable fingerprint for the complete current R/W/X policy snapshot.
+
+    The fingerprint is intentionally broader than an individual tool grant:
+    any policy-set change invalidates old tool procedures. Persistent registry
+    integrity metadata is included so an unreadable/tampered state cannot
+    accidentally share the fingerprint of a legitimate empty registry.
+    """
+    policies = [policy.as_dict() for policy in registry.policies()]
+    integrity: dict[str, Any] = {}
+    report = getattr(registry, "integrity_report", None)
+    if callable(report):
+        current = report() or {}
+        integrity = {
+            key: current.get(key)
+            for key in ("valid", "verified", "status", "revision", "policies_hash")
+        }
+    payload = {
+        "schema": "isaac.rwx_policy_snapshot.v1",
+        "policies": policies,
+        "integrity": integrity,
+    }
+    return sha256_json(payload)
+
+
 
 def _registry_integrity(
     *,
