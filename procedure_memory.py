@@ -154,14 +154,20 @@ def _owner_kind_from_procedure(proc: dict) -> str:
     return ""
 
 
-def owner_procedure_hints_for_prompt(prompt: str) -> tuple[dict[str, float], str]:
-    """Liefert Tool-Boosts und Kategorie aus erfolgreichen Owner-Verfahren."""
+def owner_procedure_hints_for_prompt(
+    prompt: str, policy_fingerprint: str | None = None
+) -> tuple[dict[str, float], str]:
+    """Liefert Tool-Boosts nur aus Owner-Verfahren mit aktueller Policy-Bindung."""
     from memory import get_memory
 
     hints: dict[str, float] = {}
     category = ""
     try:
-        procedures = get_memory().search_procedures(prompt, limit=6)
+        procedures = get_memory().search_procedures(
+            prompt,
+            limit=6,
+            current_policy_fingerprint=policy_fingerprint,
+        )
     except Exception:
         return hints, category
 
@@ -302,6 +308,18 @@ def record_task_outcome(task: Any) -> dict | None:
     if classification:
         intent_hint = (getattr(classification, "normalized_text", "") or "")[:80]
 
+    # Bind reusable tool procedures to the policy snapshot present at selection.
+    policy_fingerprint = ""
+    decision_trace = getattr(task, "decision_trace", None)
+    for trace_entry in getattr(decision_trace, "entries", []) or []:
+        if getattr(trace_entry, "event", "") != "selected_candidate":
+            continue
+        trace_data = getattr(trace_entry, "data", {}) or {}
+        trace_metadata = trace_data.get("metadata") or {}
+        fingerprint = str(trace_metadata.get("policy_fingerprint") or "")
+        if fingerprint:
+            policy_fingerprint = fingerprint
+
     existing = mem.get_procedure_by_signature(signature)
     old_rel = float(existing.get("reliability", 0.5)) if existing else 0.5
     success_count = int(existing.get("success_count", 0)) if existing else 0
@@ -347,6 +365,12 @@ def record_task_outcome(task: Any) -> dict | None:
         last_score=score,
         last_status=status,
         degraded=degraded,
+        metadata={
+            "tools": tools,
+            "task_type": typ,
+            "degraded": degraded,
+            **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
+        },
     )
 
     try:
@@ -364,6 +388,7 @@ def record_task_outcome(task: Any) -> dict | None:
                 "tools": tools,
                 "task_type": typ,
                 "degraded": degraded,
+                **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
             },
         )
     except Exception as e:
