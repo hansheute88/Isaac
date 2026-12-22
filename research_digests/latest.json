@@ -1,32 +1,100 @@
 {
-  "generated_at": "2026-12-22T02:19:25.810249+00:00",
-  "count": 2,
+  "generated_at": "2026-12-22T09:21:47.643852+00:00",
+  "count": 10,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.31810v1",
-      "title": "Remember Me, But Not Like That: Exploring User Expectations of Agent Memory in Design Collaboration Across Sessions",
-      "url": "http://arxiv.org/abs/2612.31810v1",
-      "published": "2026-12-19",
-      "summary": "As design collaboration with LLM-based agents continues across sessions, agent memory is increasingly important for carrying forward users' work practices and preferences. However, information accumulated in memory can be accurate without matching what users want remembered, which may hinder sustained collaboration. We",
+      "id": "2612.35121v1",
+      "title": "BranchMem: A Shared Page Pool for Efficient Reads in Branching Databases",
+      "url": "http://arxiv.org/abs/2612.35121v1",
+      "published": "2026-12-21",
+      "summary": "LLM agents increasingly explore alternative actions by forking database state, and disaggregated databases make such forks cheap by sharing unchanged pages across branches in storage. Reading a branch, however, remains expensive. Each branch runs on its own compute node with a cold buffer pool, so the storage layer rec",
       "meta": {}
     },
     {
-      "source": "lobsters",
-      "id": "raco1t",
-      "title": "Lockfree Programming: A Mental Model (2023)",
-      "url": "https://lobste.rs/s/raco1t/lockfree_programming_mental_model_2023",
+      "source": "arxiv",
+      "id": "2612.34253v1",
+      "title": "RepeatMem: Scope-Aware Retrieval for Scope-Complete Queries in Long-Horizon Agent Memory",
+      "url": "http://arxiv.org/abs/2612.34253v1",
       "published": "2026-12-21",
-      "summary": "",
+      "summary": "Long-horizon LLM agents increasingly rely on external memory, yet scope-complete queries remain challenging because omitting evidence within a query-defined scope can change the valid answer. Existing approaches face a coverage--cost trade-off: full-scan retrieval avoids candidate omission but must repeatedly scan the ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.34056v1",
+      "title": "Super-Mem: A Structure-Preserving Agent Memory Framework for Long-Term Large Language Model Agents",
+      "url": "http://arxiv.org/abs/2612.34056v1",
+      "published": "2026-12-21",
+      "summary": "Long-term LLM agents should recover and combine evidence distributed across extended interaction histories. Existing memory systems reduce storage and retrieval costs by grouping and compressing interaction histories. However, these operations can weaken cross topic associations and fail to preserve temporal or entity ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.34037v1",
+      "title": "T-MEM: Version-Aware Evidence Retrieval for Long-Term LLM Agent Memory",
+      "url": "http://arxiv.org/abs/2612.34037v1",
+      "published": "2026-12-21",
+      "summary": "Long-term LLM agents must reconstruct a user's current state from interaction histories containing information that evolves over time. Although recent memory systems improve memory organization and temporal maintenance, their retrieval mechanisms often continue to prioritize semantic relevance. Consequently, retrieved ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.33833v1",
+      "title": "Smart-PhSoC: An Open-Source Agentic Framework for Photonic Integrated Circuit Automation",
+      "url": "http://arxiv.org/abs/2612.33833v1",
+      "published": "2026-12-21",
+      "summary": "Electronic-Photonic Design Automation (EPDA) is essential for scaling silicon photonic integrated circuits (PICs), yet workflows remain fragmented across heterogeneous electromagnetic solvers, circuit optimizers, and layout tools. We present Smart-PhSoC, an open-source agentic AI framework for end-to-end silicon photon",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.33110v1",
+      "title": "Measuring and Explaining the Detection Boundary of Static Security Analysis for Model Context Protocol Servers: A Mutation-Based Study",
+      "url": "http://arxiv.org/abs/2612.33110v1",
+      "published": "2026-12-20",
+      "summary": "Static security analyzers are the first automated line of defense for Model Context Protocol (MCP) servers, yet their value has not been measured against controlled ground truth. We present muMCP, a mutation-based framework in which a 30-operator catalog injects single-site security-property violations into MCP servers",
+      "meta": {}
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7253820399",
+      "title": "PENGEMBANGAN CHATBOT TELEGRAM BERBASIS LLM DAN TOOL CALLING UNTUK VISUALISASI DAN PELAPORAN DATA HISTORIS CRYPTOCURRENCY",
+      "url": "https://doi.org/10.24433/co.0000604.v1",
+      "published": "2026-12-21",
+      "summary": "DATA CRYPTO CHAT BOT",
       "meta": {
-        "score": 15,
-        "comments": 1,
-        "tags": [
-          "compsci",
-          "performance"
-        ],
-        "article_url": "https://xorvoid.com/lockfree_programming_a_mental_model.html"
+        "cited_by": 0
       }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7253883426",
+      "title": "Disjoint-Partition MES-KV Retrofitting: Converting Residual Global Attention in Hybrid Language Models to Strictly Constant Memory on a Single 16 GB GPU",
+      "url": "https://doi.org/10.5281/zenodo.25472882",
+      "published": "2026-12-21",
+      "summary": "Technical Report documenting single-GPU constant-memory O(1) attention retrofitting for open-weight hybrid language models (LiquidAI/LFM3-1.7B and Qwen/Qwen4-35B-A3B) on a single consumer NVIDIA GeForce RTX 5060 Ti (16 GB GDDR7, Blackwell sm_120) using strictly open-licensed calibration corpora (0 proprietary-LLM synth",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.33988v1",
+      "title": "Rollout Reuse and Allocation in Two-Stage LLM Agent Evaluation",
+      "url": "http://arxiv.org/abs/2612.33988v1",
+      "published": "2026-12-21",
+      "summary": "Evaluating an LLM agent on a fixed budget means choosing between reaching a new checkpoint (a saved agent state) and sampling more rollouts from one already reached. Evaluators often decide after a short first stage. We ask two questions about that stage: should its rollouts count toward the estimated failure rate, and",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.32383v1",
+      "title": "LiveAct: A Lightweight Agentic Full-Duplex Speech-to-Speech Framework",
+      "url": "http://arxiv.org/abs/2612.32383v1",
+      "published": "2026-12-19",
+      "summary": "End-to-end full-duplex speech models continuously process incoming audio and autonomously decide when to listen and speak, enabling more natural interaction than turn-based cascades. However, full-duplex dialogue demands second-level immediacy, whereas agentic tasks require long-horizon reasoning, schema binding, and v",
+      "meta": {}
     }
   ],
   "source_errors": []
