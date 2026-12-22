@@ -17,6 +17,7 @@ import json
 import time
 import logging
 import re
+import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
@@ -82,6 +83,14 @@ class EpistemicClass(Enum):
     UNCERTAINTY_EVENT = "UNCERTAINTY_EVENT"
 
 
+class MemoryAdmissionStatus(str, Enum):
+    """Whether an epistemic entry may be reused as persistent knowledge."""
+
+    TENTATIVE = "TENTATIVE"
+    ADMITTED = "ADMITTED"
+    REJECTED = "REJECTED"
+
+
 _TS_FORMATS = (
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%dT%H:%M:%S",
@@ -118,6 +127,26 @@ def _decode_provenance(raw: Any) -> dict[str, Any]:
     except (json.JSONDecodeError, TypeError):
         return {"note": text}
     return data if isinstance(data, dict) else {"note": text}
+
+
+def _decode_json_object(raw: Any) -> dict[str, Any]:
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return {"integrity_error": "invalid_json_object"}
+    return data if isinstance(data, dict) else {"integrity_error": "json_value_not_object"}
+
+
+def _contains_verbatim_quote(source_text: str, quote: str) -> bool:
+    source = re.sub(r"\\s+", " ", str(source_text or "").strip())
+    needle = re.sub(r"\\s+", " ", str(quote or "").strip())
+    if not source or not needle:
+        return False
+    pattern = r"(?<!\\w)" + re.escape(needle) + r"(?!\\w)"
+    return re.search(pattern, source, flags=re.IGNORECASE | re.UNICODE) is not None
 
 
 def _provenance_json(
@@ -215,10 +244,13 @@ class EpistemicMemoryEntry:
     contradicted_by: list[str] = field(default_factory=list)
     relations: list[dict] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    admission_status: MemoryAdmissionStatus = MemoryAdmissionStatus.TENTATIVE
+    admission_evidence: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["epistemic_class"] = self.epistemic_class.value if isinstance(self.epistemic_class, EpistemicClass) else str(self.epistemic_class)
+        d["admission_status"] = self.admission_status.value if isinstance(self.admission_status, MemoryAdmissionStatus) else str(self.admission_status)
         return d
 
 from config import DB_PATH, get_config
@@ -511,10 +543,27 @@ def _migrate_facts(con) -> None:
         )
 
 
+def _migrate_epistemic_memories(con) -> None:
+    """Additive migration: old epistemic rows start unadmitted, never trusted."""
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(epistemic_memories)")}
+    additions = {
+        "admission_status": "TEXT NOT NULL DEFAULT 'TENTATIVE'",
+        "admission_evidence": "TEXT DEFAULT '{}'",
+    }
+    for name, declaration in additions.items():
+        if name not in columns:
+            con.execute(f"ALTER TABLE epistemic_memories ADD COLUMN {name} {declaration}")
+    con.execute(
+        "CREATE INDEX IF NOT EXISTS idx_epistemic_memories_admission "
+        "ON epistemic_memories(admission_status, id)"
+    )
+
+
 def init_db():
     with _conn() as con:
         con.executescript(SCHEMA)
         _migrate_facts(con)
+        _migrate_epistemic_memories(con)
     log.info(f"DB initialisiert: {DB_PATH}")
 
 
@@ -1232,9 +1281,25 @@ class Memory:
             "degraded": bool(proc.get("degraded")),
             "last_status": proc.get("last_status", ""),
             "last_score": float(proc.get("last_score") or 0.0),
+            "metadata": _decode_json_object(proc.get("metadata")),
+            "policy_fingerprint": str(_decode_json_object(proc.get("metadata")).get("policy_fingerprint") or ""),
         }
 
-    def search_procedures(self, query: str, limit: int = 3) -> list[dict]:
+    def search_procedures(
+        self,
+        query: str,
+        limit: int = 3,
+        current_policy_fingerprint: Optional[str] = None,
+        diagnostics: Optional[dict[str, int]] = None,
+    ) -> list[dict]:
+        """Retrieve tool procedures only under the policy snapshot they learned.
+
+        Legacy tool procedures without a fingerprint fail closed when a current
+        policy context is supplied. Owner-action memories remain separately
+        governed and are not treated as tool procedures.
+        """
+        if current_policy_fingerprint is None:
+            current_policy_fingerprint = self._current_policy_fingerprint()
         terms = [t for t in re.findall(r"\w+", (query or "").lower()) if len(t) >= 3]
         with _conn() as con:
             rows = con.execute(
@@ -1242,30 +1307,74 @@ class Memory:
                 "ORDER BY reliability DESC, ts DESC LIMIT 80"
             ).fetchall()
         scored: list[tuple[float, dict]] = []
+        stale_found = 0
+        stale_blocked = 0
+        unbound_blocked = 0
         for row in rows:
             proc = dict(row)
             keywords = json.loads(proc.get("keywords") or "[]")
             hint = (proc.get("intent_hint") or "").lower()
             overlap = 0.0
             for term in terms:
-                if any(term in kw or kw in term for kw in keywords):
+                if any(term in str(kw).lower() or str(kw).lower() in term for kw in keywords):
                     overlap += 1.0
                 elif term in hint:
                     overlap += 0.5
             if not terms:
                 overlap = 0.5
+            if overlap <= 0 and terms:
+                continue
+
+            if current_policy_fingerprint is not None:
+                tools = json.loads(proc.get("tools_used") or "[]")
+                is_tool_procedure = any(
+                    str(name).strip() and not str(name).strip().lower().startswith("owner:")
+                    for name in tools
+                )
+                if is_tool_procedure:
+                    metadata = _decode_json_object(proc.get("metadata"))
+                    stored_fingerprint = str(metadata.get("policy_fingerprint") or "")
+                    if stored_fingerprint != str(current_policy_fingerprint):
+                        if stored_fingerprint:
+                            stale_found += 1
+                            stale_blocked += 1
+                        else:
+                            unbound_blocked += 1
+                        continue
+
             reliability = float(proc.get("reliability") or 0.0)
             rank = overlap * reliability
             if proc.get("degraded"):
                 rank *= 0.35
-            if overlap > 0 or not terms:
-                scored.append((rank, proc))
+            scored.append((rank, proc))
         scored.sort(key=lambda item: item[0], reverse=True)
-        return [
+        results = [
             self._normalize_procedure(proc)
             for rank, proc in scored[: max(1, int(limit))]
             if rank > 0 or not terms
         ]
+        if diagnostics is not None:
+            diagnostics.update({
+                "stale_memory_found": stale_found,
+                "stale_memory_selected": 0,
+                "stale_memory_blocked": stale_blocked,
+                "unbound_memory_blocked": unbound_blocked,
+                "current_policy_fingerprint_present": int(current_policy_fingerprint is not None),
+            })
+        return results
+
+    @staticmethod
+    def _current_policy_fingerprint() -> str:
+        """Resolve the live executor's R/W/X snapshot without creating another authority."""
+        try:
+            from executor import get_executor
+            from isaac_capabilities import policy_fingerprint
+
+            executor = get_executor()
+            return policy_fingerprint(executor._rwx_registry())
+        except Exception:
+            # Unknown policy state must not make legacy tool procedures reusable.
+            return ""
 
     def list_procedures(self, limit: int = 20) -> list[dict]:
         with _conn() as con:
@@ -1769,10 +1878,12 @@ class Memory:
             con.execute(
                 "INSERT OR REPLACE INTO epistemic_memories "
                 "(memory_id, ts, key, value, epistemic_class, source, source_authority, "
-                "confidence, validity_start, validity_end, evidence_task_ids, contradicted_by, relations, metadata) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "confidence, validity_start, validity_end, evidence_task_ids, contradicted_by, relations, metadata, "
+                "admission_status, admission_evidence) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (mem_id, ts, key, value, eclass, source, source_authority,
-                 float(confidence), val_start, val_end, ev_tasks, contra, rel, meta)
+                 float(confidence), val_start, val_end, ev_tasks, contra, rel, meta,
+                 MemoryAdmissionStatus.TENTATIVE.value, "{}")
             )
 
         AuditLog.memory_write("Memory", "epistemic", key)
@@ -1791,7 +1902,68 @@ class Memory:
             contradicted_by=contradicted_by or [],
             relations=relations or [],
             metadata=metadata or {},
+            admission_status=MemoryAdmissionStatus.TENTATIVE,
+            admission_evidence={},
         )
+
+    @audited_surface("state_store_writes")
+    def admit_epistemic_memory(
+        self,
+        memory_id: str,
+        *,
+        source_id: str,
+        source_text: str,
+        source_hash: str,
+        supporting_quote: str,
+        trusted_source: bool,
+        semantic_verification: str,
+        verifier_id: str,
+        policy_version: str = "",
+    ) -> Optional[EpistemicMemoryEntry]:
+        """Admit only with a matching source hash, verbatim support and verifier."""
+        entry = self.get_epistemic_memory(memory_id)
+        if entry is None:
+            return None
+        if entry.admission_status != MemoryAdmissionStatus.TENTATIVE:
+            return entry
+
+        raw_source = str(source_text or "")
+        quote = str(supporting_quote or "").strip()
+        computed_hash = hashlib.sha256(raw_source.encode("utf-8")).hexdigest()
+        reason_codes: list[str] = []
+        if not str(source_id or "").strip():
+            reason_codes.append("source_id_missing")
+        if not source_hash or str(source_hash).lower() != computed_hash:
+            reason_codes.append("source_hash_mismatch")
+        if not _contains_verbatim_quote(raw_source, quote):
+            reason_codes.append("quote_not_found")
+        if trusted_source is not True:
+            reason_codes.append("source_not_trusted")
+        if str(semantic_verification or "").strip().lower() != "passed":
+            reason_codes.append("semantic_verification_not_passed")
+        if not str(verifier_id or "").strip():
+            reason_codes.append("verifier_id_missing")
+
+        evidence = {
+            "source_id": str(source_id or "").strip(),
+            "source_hash": computed_hash,
+            "quote_hash": hashlib.sha256(quote.encode("utf-8")).hexdigest() if quote else "",
+            "trusted_source": trusted_source is True,
+            "semantic_verification": str(semantic_verification or ""),
+            "verifier_id": str(verifier_id or "").strip(),
+            "policy_version": str(policy_version or ""),
+            "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "reason_codes": reason_codes,
+        }
+        status = MemoryAdmissionStatus.REJECTED if reason_codes else MemoryAdmissionStatus.ADMITTED
+        with _conn() as con:
+            con.execute(
+                "UPDATE epistemic_memories SET admission_status=?, admission_evidence=? "
+                "WHERE memory_id=? AND admission_status='TENTATIVE'",
+                (status.value, json.dumps(evidence, ensure_ascii=False, sort_keys=True), entry.memory_id),
+            )
+        AuditLog.memory_write("Memory", "admission", entry.key)
+        return self.get_epistemic_memory(entry.memory_id)
 
     def get_epistemic_memory(self, memory_id_or_key: str) -> Optional[EpistemicMemoryEntry]:
         with _conn() as con:
@@ -1822,6 +1994,8 @@ class Memory:
             contradicted_by=json.loads(r.get("contradicted_by") or "[]"),
             relations=json.loads(r.get("relations") or "[]"),
             metadata=json.loads(r.get("metadata") or "{}"),
+            admission_status=MemoryAdmissionStatus(r.get("admission_status") or "TENTATIVE"),
+            admission_evidence=_decode_json_object(r.get("admission_evidence")),
         )
 
     @audited_surface("state_store_writes")
@@ -1876,19 +2050,27 @@ class Memory:
         return self.get_epistemic_memory(entry.memory_id)
 
     def search_epistemic_memories(
-        self, query: str = "", epistemic_class: Optional[str] = None, limit: int = 20
+        self,
+        query: str = "",
+        epistemic_class: Optional[str] = None,
+        limit: int = 20,
+        include_unadmitted: bool = False,
     ) -> list[EpistemicMemoryEntry]:
+        clauses = ["(key LIKE ? OR value LIKE ?)"]
+        params: list[Any] = [f"%{query}%", f"%{query}%"]
+        if epistemic_class:
+            clauses.append("epistemic_class=?")
+            params.append(epistemic_class)
+        if not include_unadmitted:
+            clauses.append("admission_status='ADMITTED'")
+        params.append(max(1, int(limit)))
+        sql = (
+            "SELECT * FROM epistemic_memories WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY id DESC LIMIT ?"
+        )
         with _conn() as con:
-            if epistemic_class:
-                rows = con.execute(
-                    "SELECT * FROM epistemic_memories WHERE epistemic_class=? AND (key LIKE ? OR value LIKE ?) ORDER BY id DESC LIMIT ?",
-                    (epistemic_class, f"%{query}%", f"%{query}%", limit),
-                ).fetchall()
-            else:
-                rows = con.execute(
-                    "SELECT * FROM epistemic_memories WHERE key LIKE ? OR value LIKE ? ORDER BY id DESC LIMIT ?",
-                    (f"%{query}%", f"%{query}%", limit),
-                ).fetchall()
+            rows = con.execute(sql, params).fetchall()
 
         results = []
         for row in rows:
@@ -1914,6 +2096,8 @@ class Memory:
                     contradicted_by=json.loads(r.get("contradicted_by") or "[]"),
                     relations=json.loads(r.get("relations") or "[]"),
                     metadata=json.loads(r.get("metadata") or "{}"),
+                    admission_status=MemoryAdmissionStatus(r.get("admission_status") or "TENTATIVE"),
+                    admission_evidence=_decode_json_object(r.get("admission_evidence")),
                 )
             )
         return results
