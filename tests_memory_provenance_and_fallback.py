@@ -16,6 +16,7 @@ import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-ei
 
 
 import asyncio
+import hashlib
 import os
 import sys
 import tempfile
@@ -359,6 +360,180 @@ class TestProviderFallbackReactions(unittest.TestCase):
         self.assertTrue(result.startswith("[RELAY"))
         # Typed RateLimitErr backs off after every attempt (unchanged behaviour).
         self.assertEqual(sleeps, [5, 10])
+
+
+
+
+class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "isaac.db"
+        self.env = patch.dict(
+            os.environ,
+            {
+                "ISAAC_DISABLE_VECTOR_MEMORY": "1",
+                "ISAAC_MEMORY_USAGE_PATH": str(Path(self.tmp.name) / "usage.jsonl"),
+            },
+            clear=False,
+        )
+        self.env.start()
+        self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
+        self.db_patch.start()
+        self.mem = Memory()
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_epistemic_memory_is_tentative_until_source_support_is_admitted(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.policy",
+            value="Eine signierte Freigabe ist erforderlich.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+            source_authority="trusted_source",
+        )
+
+        self.assertEqual(entry.admission_status, "TENTATIVE")
+        self.assertEqual(self.mem.search_epistemic_memories("synthetic.policy"), [])
+        self.assertEqual(
+            len(self.mem.search_epistemic_memories(
+                "synthetic.policy", include_unadmitted=True
+            )),
+            1,
+        )
+
+        source_text = "POLICY-B: Eine signierte Freigabe ist erforderlich."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-b-fixture",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="Eine signierte Freigabe ist erforderlich.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_version="POLICY-B",
+        )
+
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        self.assertEqual(admitted.admission_evidence["source_id"], "policy-b-fixture")
+        self.assertEqual(
+            [item.memory_id for item in self.mem.search_epistemic_memories("synthetic.policy")],
+            [entry.memory_id],
+        )
+
+        # A fresh Memory instance must load the same admission state from SQLite.
+        reloaded = Memory().get_epistemic_memory(entry.memory_id)
+        self.assertEqual(reloaded.admission_status, "ADMITTED")
+        self.assertEqual(reloaded.admission_evidence["source_hash"], admitted.admission_evidence["source_hash"])
+
+    def test_memory_admission_rejects_bad_hash_and_partial_word_support(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.unsafe",
+            value="approved=true permits the operation",
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        source_text = "The unapproved=true marker does not permit the operation."
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-fixture",
+            source_text=source_text,
+            source_hash="0" * 64,
+            supporting_quote="approved",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="fixture-verifier/1",
+        )
+
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_hash_mismatch", result.admission_evidence["reason_codes"])
+        self.assertIn("quote_not_found", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("synthetic.unsafe"), [])
+
+    def test_memory_admission_rejects_untrusted_or_unverified_sources(self):
+        for key, trusted, verification, verifier in (
+            ("synthetic.untrusted", False, "passed", "fixture-verifier/1"),
+            ("synthetic.unverified", True, "unknown", "fixture-verifier/1"),
+            ("synthetic.no-verifier", True, "passed", ""),
+        ):
+            with self.subTest(key=key):
+                entry = self.mem.add_epistemic_memory(
+                    key=key,
+                    value="A signed grant is required.",
+                    epistemic_class="FACT",
+                    source="synthetic-test",
+                )
+                source_text = "A signed grant is required."
+                result = self.mem.admit_epistemic_memory(
+                    entry.memory_id,
+                    source_id="trusted-fixture",
+                    source_text=source_text,
+                    source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                    supporting_quote=source_text,
+                    trusted_source=trusted,
+                    semantic_verification=verification,
+                    verifier_id=verifier,
+                )
+                self.assertEqual(result.admission_status, "REJECTED")
+
+    def test_policy_bound_procedure_is_not_reused_after_policy_change(self):
+        self.mem.upsert_procedure(
+            signature="procedure-policy-bound",
+            task_type="search",
+            intent_hint="synthetic invoice operation",
+            keywords=["synthetic", "invoice"],
+            tools_used=["web_search"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": "POLICY-A"},
+        )
+
+        same_policy = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-A",
+        )
+        changed_policy = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-B",
+        )
+
+        self.assertEqual([p["signature"] for p in same_policy], ["procedure-policy-bound"])
+        self.assertEqual(changed_policy, [])
+
+    def test_legacy_tool_procedure_is_not_reused_without_policy_binding(self):
+        self.mem.upsert_procedure(
+            signature="legacy-unbound-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice operation",
+            keywords=["synthetic", "invoice"],
+            tools_used=["web_search"],
+            reliability=0.95,
+        )
+
+        results = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-B",
+        )
+        self.assertEqual(results, [])
+
+    def test_owner_procedure_is_not_mistaken_for_tool_policy_memory(self):
+        self.mem.upsert_procedure(
+            signature="owner-weather-procedure",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather"},
+        )
+
+        results = self.mem.search_procedures(
+            "zeige wetter",
+            current_policy_fingerprint="POLICY-B",
+        )
+        self.assertEqual([p["signature"] for p in results], ["owner-weather-procedure"])
 
 
 if __name__ == "__main__":
