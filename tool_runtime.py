@@ -472,26 +472,30 @@ async def list_live_tool_interfaces() -> dict:
     }
 
 
-def _procedure_hints_for_prompt(prompt: str) -> dict[str, float]:
-    """Bounded Procedure→Selection: Reliability + leichte Keyword-Überlappung.
-
-    Inspiriert von lokalen Memory-Systemen (z. B. Letta-Blocks / Mem0-Retrieval),
-    aber ohne neuen Layer: nutzt nur vorhandene Procedure-Memory-Signaturen.
-    """
+def _procedure_hints_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> dict[str, float]:
+    """Bounded Procedure→Selection: only current-policy procedures may boost tools."""
     try:
         from memory import get_memory
         from procedure_memory import owner_procedure_hints_for_prompt, _extract_keywords
 
         hints: dict[str, float] = {}
         prompt_terms = set(_extract_keywords(prompt, limit=8))
-        for proc in get_memory().search_procedures(prompt, limit=6):
+        for proc in get_memory().search_procedures(
+            prompt,
+            limit=6,
+            current_policy_fingerprint=policy_fingerprint,
+            diagnostics=diagnostics,
+        ):
             if proc.get("degraded"):
                 continue
             rel = float(proc.get("reliability") or 0.0)
             if rel < 0.45:
                 continue
             boost = min(18.0, rel * 12.0)
-            # Keyword-Overlap: etwas höhere Priorität bei thematischer Nähe
             proc_terms = {
                 str(k).lower()
                 for k in (proc.get("keywords") or [])
@@ -506,7 +510,9 @@ def _procedure_hints_for_prompt(prompt: str) -> dict[str, float]:
                     continue
                 if name:
                     hints[name] = max(hints.get(name, 0.0), boost)
-        owner_hints, _category = owner_procedure_hints_for_prompt(prompt)
+        owner_hints, _category = owner_procedure_hints_for_prompt(
+            prompt, policy_fingerprint=policy_fingerprint
+        )
         for name, boost in owner_hints.items():
             hints[name] = max(hints.get(name, 0.0), boost)
         return hints
@@ -514,25 +520,55 @@ def _procedure_hints_for_prompt(prompt: str) -> dict[str, float]:
         return {}
 
 
-def _procedure_category_hint_for_prompt(prompt: str) -> str:
+def _procedure_category_hint_for_prompt(
+    prompt: str, policy_fingerprint: str | None = None
+) -> str:
     try:
         from procedure_memory import owner_procedure_hints_for_prompt
 
-        _hints, category = owner_procedure_hints_for_prompt(prompt)
+        _hints, category = owner_procedure_hints_for_prompt(
+            prompt, policy_fingerprint=policy_fingerprint
+        )
         return category
     except Exception:
         return ""
 
 
-async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: ToolPolicy | None = None) -> ToolSelectionDecision:
+async def select_live_tool_for_task(
+    task,
+    prompt: str,
+    iteration: int,
+    policy: ToolPolicy | None = None,
+    policy_registry=None,
+) -> ToolSelectionDecision:
     del policy
     store = get_task_tool_state_store()
     state = store.get_or_create(task.id, task.prompt)
     reg = get_tool_registry()
+    if policy_registry is None:
+        try:
+            from executor import get_executor
+            policy_registry = get_executor()._rwx_registry()
+        except Exception:
+            policy_registry = None
+    if policy_registry is not None:
+        from isaac_capabilities import policy_fingerprint as fingerprint_policy
+
+        current_policy_fingerprint = fingerprint_policy(policy_registry)
+    else:
+        # Missing policy context is not permission to reuse legacy procedures.
+        current_policy_fingerprint = ""
+    procedure_diagnostics: dict[str, int] = {}
     category_pref = state.preferred_categories or [infer_category(prompt)]
     kind_pref = state.preferred_kinds or ["mcp", "api", "search"]
-    procedure_hints = _procedure_hints_for_prompt(prompt)
-    owner_category = _procedure_category_hint_for_prompt(prompt)
+    procedure_hints = _procedure_hints_for_prompt(
+        prompt,
+        policy_fingerprint=current_policy_fingerprint,
+        diagnostics=procedure_diagnostics,
+    )
+    owner_category = _procedure_category_hint_for_prompt(
+        prompt, policy_fingerprint=current_policy_fingerprint
+    )
     if owner_category and owner_category not in category_pref:
         category_pref = [owner_category] + list(category_pref)
 
@@ -594,6 +630,8 @@ async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: T
                 "category_pref": list(category_pref),
                 "kind_pref": list(kind_pref),
                 "iteration": iteration,
+                "policy_fingerprint": current_policy_fingerprint,
+                "procedure_memory": dict(procedure_diagnostics),
             },
         )
     candidates.sort(key=lambda x: x[0], reverse=True)
@@ -610,6 +648,8 @@ async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: T
             "kind_pref": list(kind_pref),
             "iteration": iteration,
             "procedure_hints": len(procedure_hints),
+            "policy_fingerprint": current_policy_fingerprint,
+            "procedure_memory": dict(procedure_diagnostics),
         },
     )
 
