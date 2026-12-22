@@ -1048,7 +1048,13 @@ class Executor:
         tool_runs = 0
 
         while tool_runs < self._tool_limit():
-            selection_decision = await select_live_tool_for_task(task, prompt, iteration, task.tool_policy)
+            selection_decision = await select_live_tool_for_task(
+                task,
+                prompt,
+                iteration,
+                task.tool_policy,
+                policy_registry=self._rwx_registry(),
+            )
             task.tool_selection_reason = selection_decision.reason.value
             selection = selection_decision.selected
             if not selection:
