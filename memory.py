@@ -141,11 +141,11 @@ def _decode_json_object(raw: Any) -> dict[str, Any]:
 
 
 def _contains_verbatim_quote(source_text: str, quote: str) -> bool:
-    source = re.sub(r"\\s+", " ", str(source_text or "").strip())
-    needle = re.sub(r"\\s+", " ", str(quote or "").strip())
+    source = re.sub(r"\s+", " ", str(source_text or "").strip())
+    needle = re.sub(r"\s+", " ", str(quote or "").strip())
     if not source or not needle:
         return False
-    pattern = r"(?<!\\w)" + re.escape(needle) + r"(?!\\w)"
+    pattern = r"(?<!\w)" + re.escape(needle) + r"(?!\w)"
     return re.search(pattern, source, flags=re.IGNORECASE | re.UNICODE) is not None
 
 
