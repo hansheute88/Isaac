@@ -1,61 +1,31 @@
 {
-  "generated_at": "2026-12-21T11:30:02.722209+00:00",
-  "count": 6,
+  "generated_at": "2026-12-22T02:19:25.810249+00:00",
+  "count": 2,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.30388v1",
-      "title": "SnapWeave: Cross-Snapshot Page Sharing for Agent Sandboxes",
-      "url": "http://arxiv.org/abs/2612.30388v1",
-      "published": "2026-12-18",
-      "summary": "Sandboxes provide isolated environments in which AI agents run tools and interact with applications. With memory snapshots, agents can resume or branch sandbox execution without rebuilding runtime state. Snapshots in the same lineage share many disk blocks through reflink extents, yet Linux's inode-indexed page cache c",
+      "id": "2612.31810v1",
+      "title": "Remember Me, But Not Like That: Exploring User Expectations of Agent Memory in Design Collaboration Across Sessions",
+      "url": "http://arxiv.org/abs/2612.31810v1",
+      "published": "2026-12-19",
+      "summary": "As design collaboration with LLM-based agents continues across sessions, agent memory is increasingly important for carrying forward users' work practices and preferences. However, information accumulated in memory can be accurate without matching what users want remembered, which may hinder sustained collaboration. We",
       "meta": {}
     },
     {
-      "source": "arxiv",
-      "id": "2612.30095v1",
-      "title": "IMPRINT: Rethinking Retrieval for Long-Term Conversational Agent Memory",
-      "url": "http://arxiv.org/abs/2612.30095v1",
-      "published": "2026-12-18",
-      "summary": "Long-term memory systems for conversational agents differ in how they organize memory but share one retrieval primitive: dense embeddings ranked by cosine similarity. We argue that this primitive, not the memory structure, is the bottleneck, because personal recall hinges on rare user-specific identifiers whose exact i",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.31188v1",
-      "title": "Reveal Only What Is Needed: A Consent Gateway for Sharing Financial Data with AI Agents in Open Finance",
-      "url": "http://arxiv.org/abs/2612.31188v1",
-      "published": "2026-12-18",
-      "summary": "AI agents such as ChatGPT, Claude and Meta's Muse now help people manage their finances. Users link their bank accounts through open banking, and the agent usually receives every transaction, even when a question needs only a small part. I present a consent gateway on the data provider's side (a bank, aggregator or fin",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.31030v1",
-      "title": "Syxplain: A language-model agent system for interpretable equation discovery with symbolic regression",
-      "url": "http://arxiv.org/abs/2612.31030v1",
-      "published": "2026-12-18",
-      "summary": "Usually, finding a numerical relationship in tabular data means discovering the structure and the parameters of an equation at the same time, while minimising the misfit between the model and the data. Symbolic regression performs this search, but it needs expert configuration, a low error alone can favour an equation ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.30927v1",
-      "title": "AION: Agentic Intent-Driven Orchestration for AI-Native 6G",
-      "url": "http://arxiv.org/abs/2612.30927v1",
-      "published": "2026-12-18",
-      "summary": "Zero-touch management of 6G services requires reconciling the intents of service customers, service providers, and network operators across technological and administrative domains. Intent translation alone, however, does not address how the resulting objectives are grounded, coordinated, and fulfilled. In response, th",
-      "meta": {}
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7253790787",
-      "title": "Implementasi Agen Otonom Manajemen File Lokal Menggunakan Model Qwen2.5 7B",
-      "url": "https://journalng.uwks.ac.id/kusuma/article/view/1218",
-      "published": "2026-12-20",
-      "summary": "Latar belakang: Penggunaan agen LLM berbasis cloud menimbulkan risiko privasi data dan biaya operasional. Meskipun eksekusi lokal dapat mengatasinya, menjalankan agen otonom pada perangkat keras konsumen sangat terkendala oleh keterbatasan VRAM. Tujuan: Penelitian ini mengimplementasikan dan mengevaluasi agen manajemen",
+      "source": "lobsters",
+      "id": "raco1t",
+      "title": "Lockfree Programming: A Mental Model (2023)",
+      "url": "https://lobste.rs/s/raco1t/lockfree_programming_mental_model_2023",
+      "published": "2026-12-21",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 15,
+        "comments": 1,
+        "tags": [
+          "compsci",
+          "performance"
+        ],
+        "article_url": "https://xorvoid.com/lockfree_programming_a_mental_model.html"
       }
     }
   ],
