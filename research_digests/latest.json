@@ -1,32 +1,24 @@
 {
-  "generated_at": "2026-12-22T17:05:35.044529+00:00",
-  "count": 0,
-  "items": [],
-  "source_errors": [
+  "generated_at": "2026-12-22T22:17:24.974306+00:00",
+  "count": 1,
+  "items": [
     {
-      "source": "arxiv",
-      "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
-    },
-    {
-      "source": "arxiv",
-      "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
-    },
-    {
-      "source": "arxiv",
-      "topic": "agent evaluation",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "local LLM inference",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "AI agent safety",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
+      "source": "lobsters",
+      "id": "szohx4",
+      "title": "libcBench — benchmark for Libc string/memory functions across libcs, ISA levels and platforms",
+      "url": "https://lobste.rs/s/szohx4/libcbench_benchmark_for_libc_string",
+      "published": "2026-12-22",
+      "summary": "",
+      "meta": {
+        "score": 2,
+        "comments": 0,
+        "tags": [
+          "c",
+          "performance"
+        ],
+        "article_url": "https://libcbench.clickhouse.com/"
+      }
     }
-  ]
+  ],
+  "source_errors": []
 }

@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "updated_at": "2026-12-22T17:05:35.044894+00:00",
+  "updated_at": "2026-12-22T22:17:24.974646+00:00",
   "last_run": {
-    "new_items": 0,
+    "new_items": 1,
     "sources": {
-      "arxiv": 0,
+      "arxiv": 12,
       "github": 24,
       "hackernews": 2,
       "lobsters": 1,
@@ -18,7 +18,7 @@
       "local LLM inference",
       "AI agent safety"
     ],
-    "source_errors": 5
+    "source_errors": 0
   },
   "digests": [
     "digest-2026-11-30.md",
