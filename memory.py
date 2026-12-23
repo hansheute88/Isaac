@@ -19,6 +19,8 @@ import logging
 import re
 import hashlib
 import hmac
+import os
+import stat
 from datetime import datetime, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
@@ -354,22 +356,89 @@ def _procedure_policy_requirement(proc: dict[str, Any]) -> str:
 
 
 _TRUSTED_SOURCE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_TRUSTED_MEMORY_REGISTRY_MAX_BYTES = 1024 * 1024
 
 
 def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str, str]:
-    """Resolve a source against the owner-maintained local SHA-256 allowlist.
+    """Resolve a source against a local registry with conservative file checks.
 
-    The registry is read-only from this module. Missing, malformed or mismatched
-    entries are untrusted. A registry entry pins one exact source document.
+    The registry is deliberately not writable through this module. Reads fail
+    closed unless the registry is a regular, single-link file owned by the
+    current POSIX user, inaccessible to group/other users, in an owner-owned
+    directory that group/other users cannot modify. Symlink paths are rejected.
+    This protects against other local users; it does not isolate Isaac from a
+    malicious process running under the same OS identity.
     """
     sid = str(source_id or "").strip()
     digest = str(source_hash or "").strip().lower()
     if not sid or not _TRUSTED_SOURCE_HASH_RE.fullmatch(digest):
         return {}
-    try:
-        registry = json.loads(Path(TRUSTED_MEMORY_SOURCES_PATH).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
+
+    # Windows does not expose a portable owner/ACL check through these APIs.
+    # Do not silently downgrade to a weaker trust decision there.
+    if not hasattr(os, "geteuid") or not hasattr(os, "O_NOFOLLOW"):
         return {}
+
+    path = Path(os.path.abspath(os.fspath(TRUSTED_MEMORY_SOURCES_PATH)))
+    try:
+        # Reject symlinks in every component, including the registry file.
+        current = Path(path.anchor)
+        for part in path.parts[1:]:
+            current = current / part
+            if stat.S_ISLNK(os.lstat(current).st_mode):
+                return {}
+
+        directory_stat = os.stat(path.parent, follow_symlinks=False)
+        effective_uid = os.geteuid()
+        if (
+            not stat.S_ISDIR(directory_stat.st_mode)
+            or directory_stat.st_uid != effective_uid
+            or directory_stat.st_mode & 0o022
+        ):
+            return {}
+
+        flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(os.fspath(path), flags)
+        try:
+            file_stat = os.fstat(fd)
+            if (
+                not stat.S_ISREG(file_stat.st_mode)
+                or file_stat.st_uid != effective_uid
+                or file_stat.st_mode & 0o077
+                or file_stat.st_nlink != 1
+                or file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES
+            ):
+                return {}
+            with os.fdopen(fd, "r", encoding="utf-8") as registry_file:
+                fd = -1
+                raw_registry = registry_file.read(
+                    _TRUSTED_MEMORY_REGISTRY_MAX_BYTES + 1
+                )
+                after_read = os.fstat(registry_file.fileno())
+                if (
+                    len(raw_registry.encode("utf-8")) > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES
+                    or after_read.st_dev != file_stat.st_dev
+                    or after_read.st_ino != file_stat.st_ino
+                    or after_read.st_size != file_stat.st_size
+                    or after_read.st_mtime_ns != file_stat.st_mtime_ns
+                ):
+                    return {}
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+        def reject_duplicate_keys(pairs):
+            parsed = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON key")
+                parsed[key] = value
+            return parsed
+
+        registry = json.loads(raw_registry, object_pairs_hook=reject_duplicate_keys)
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+        return {}
+
     if not isinstance(registry, dict) or registry.get("schema") != "isaac.trusted_memory_sources.v1":
         return {}
     sources = registry.get("sources")
@@ -2486,6 +2555,22 @@ class Memory:
                     not current_policy_fingerprint
                     or not stored_policy_fingerprint
                     or stored_policy_fingerprint != current_policy_fingerprint
+                ):
+                    continue
+
+                # Trust is revocable: an admitted row is reusable only while
+                # its exact source remains present in the protected registry.
+                source_id = str(admission_evidence.get("source_id") or "")
+                source_hash = str(admission_evidence.get("source_hash") or "")
+                stored_source_trust = admission_evidence.get("source_trust")
+                current_source_trust = _trusted_memory_source_record(
+                    source_id, source_hash
+                )
+                if (
+                    admission_evidence.get("trusted_source") is not True
+                    or not isinstance(stored_source_trust, dict)
+                    or not current_source_trust
+                    or stored_source_trust != current_source_trust
                 ):
                     continue
             eclass_str = r.get("epistemic_class", "OBSERVATION")
