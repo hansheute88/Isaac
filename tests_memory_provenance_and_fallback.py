@@ -365,6 +365,25 @@ class TestProviderFallbackReactions(unittest.TestCase):
 
 
 
+def _fixture_semantic_evaluator(*, claim, quote, source_text, **kwargs):
+    """Deterministic test verifier: exact verbatim claim-in-quote support."""
+    norm = lambda value: " ".join(str(value or "").lower().split())
+    claim_n, quote_n = norm(claim), norm(quote)
+    if not claim_n or not quote_n or claim_n not in quote_n:
+        return {
+            "verdict": "unsupported",
+            "supports_claim": False,
+            "contradicts_claim": False,
+            "reason": "fixture_claim_not_in_quote",
+        }
+    return {
+        "verdict": "supported",
+        "supports_claim": True,
+        "contradicts_claim": False,
+        "reason": "fixture_exact_support",
+    }
+
+
 class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -380,9 +399,23 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.env.start()
         self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
         self.db_patch.start()
+        self._registered_verifiers = []
+        for verifier_id in (
+            "deterministic-fixture-verifier/1",
+            "fixture-verifier/1",
+        ):
+            memory_module.register_semantic_verifier(
+                verifier_id,
+                version="1",
+                method="deterministic-fixture-support",
+                evaluator=_fixture_semantic_evaluator,
+            )
+            self._registered_verifiers.append(verifier_id)
         self.mem = Memory()
 
     def tearDown(self):
+        for verifier_id in self._registered_verifiers:
+            memory_module.unregister_semantic_verifier(verifier_id)
         self.db_patch.stop()
         self.env.stop()
         self.tmp.cleanup()
@@ -723,6 +756,261 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 )
             ).allowed
         )
+
+    def _admit_fixture(
+        self,
+        key: str,
+        claim: str,
+        source_text: str,
+        quote: str,
+        *,
+        verifier_id: str = "deterministic-fixture-verifier/1",
+        semantic_verification: str = "passed",
+        source_hash: str | None = None,
+        trusted_source: bool = True,
+    ):
+        entry = self.mem.add_epistemic_memory(
+            key=key,
+            value=claim,
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="synthetic-fixture-source",
+            source_text=source_text,
+            source_hash=(
+                hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+                if source_hash is None
+                else source_hash
+            ),
+            supporting_quote=quote,
+            trusted_source=trusted_source,
+            semantic_verification=semantic_verification,
+            verifier_id=verifier_id,
+            policy_version="POLICY-B",
+        )
+        return entry, result
+
+    def test_unregistered_verifier_is_rejected_even_with_passed_string(self):
+        entry, result = self._admit_fixture(
+            "synthetic.forged-verifier",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="attacker-invented-verifier/999",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("verifier_not_registered", result.admission_evidence["reason_codes"])
+        self.assertEqual(result.admission_evidence["verification_record_hash"], "")
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_registered_verifier_refusal_overrides_caller_passed_string(self):
+        def refusing_evaluator(**_kwargs):
+            return {
+                "verdict": "unsupported",
+                "supports_claim": False,
+                "contradicts_claim": False,
+                "reason": "no_semantic_entailment",
+            }
+
+        def broken_evaluator(**_kwargs):
+            raise RuntimeError("verifier backend unavailable")
+
+        memory_module.register_semantic_verifier(
+            "refusing-fixture/1",
+            version="1",
+            method="deterministic-refusal",
+            evaluator=refusing_evaluator,
+        )
+        memory_module.register_semantic_verifier(
+            "broken-fixture/1",
+            version="1",
+            method="deterministic-error",
+            evaluator=broken_evaluator,
+        )
+        self._registered_verifiers.extend(["refusing-fixture/1", "broken-fixture/1"])
+
+        _entry, refused = self._admit_fixture(
+            "synthetic.verifier-refused",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="refusing-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(refused.admission_status, "REJECTED")
+        self.assertIn("semantic_verification_not_passed", refused.admission_evidence["reason_codes"])
+        self.assertEqual(refused.admission_evidence["verifier"]["verdict"], "unsupported")
+
+        _entry, broken = self._admit_fixture(
+            "synthetic.verifier-broken",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="broken-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(broken.admission_status, "REJECTED")
+        self.assertIn("verifier_failed", broken.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_quote_contradicting_claim_is_rejected(self):
+        def permissive_evaluator(**_kwargs):
+            return {
+                "verdict": "supported",
+                "supports_claim": True,
+                "contradicts_claim": False,
+                "reason": "deliberately_permissive_fixture",
+            }
+
+        memory_module.register_semantic_verifier(
+            "permissive-fixture/1",
+            version="1",
+            method="deterministic-permissive",
+            evaluator=permissive_evaluator,
+        )
+        self._registered_verifiers.append("permissive-fixture/1")
+
+        _entry, result = self._admit_fixture(
+            "synthetic.negated-quote",
+            "authorization is required",
+            "Policy B: No authorization is required for dashboards.",
+            "No authorization is required for dashboards.",
+            verifier_id="permissive-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("quote_contradicts_claim", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("authorization"), [])
+
+    def test_missing_source_hash_is_rejected(self):
+        _entry, result = self._admit_fixture(
+            "synthetic.missing-hash",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            source_hash="",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_hash_mismatch", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_valid_verifier_record_is_bound_to_claim_quote_and_source(self):
+        entry, result = self._admit_fixture(
+            "synthetic.bound-record",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+        )
+        self.assertEqual(result.admission_status, "ADMITTED")
+        evidence = result.admission_evidence
+        verifier = evidence["verifier"]
+        self.assertEqual(verifier["verifier_id"], "deterministic-fixture-verifier/1")
+        self.assertEqual(verifier["verifier_version"], "1")
+        self.assertEqual(verifier["verifier_method"], "deterministic-fixture-support")
+        self.assertEqual(verifier["claim_hash"], evidence["claim_hash"])
+        self.assertEqual(verifier["quote_hash"], evidence["quote_hash"])
+        self.assertEqual(verifier["source_hash"], evidence["source_hash"])
+        self.assertTrue(evidence["verification_record_hash"])
+        self.assertEqual(verifier["verification_record_hash"], evidence["verification_record_hash"])
+
+        reloaded = Memory().get_epistemic_memory(entry.memory_id)
+        self.assertEqual(reloaded.admission_status, "ADMITTED")
+        self.assertEqual(
+            reloaded.admission_evidence["verification_record_hash"],
+            evidence["verification_record_hash"],
+        )
+
+    def test_legacy_epistemic_rows_migrate_to_tentative(self):
+        with memory_module._conn() as con:
+            con.execute("DROP TABLE epistemic_memories")
+            con.execute(
+                "CREATE TABLE epistemic_memories ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT UNIQUE NOT NULL, "
+                "ts TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
+                "epistemic_class TEXT NOT NULL DEFAULT 'OBSERVATION', source TEXT DEFAULT '', "
+                "source_authority TEXT DEFAULT 'system', confidence REAL DEFAULT 0.5, "
+                "validity_start TEXT DEFAULT '', validity_end TEXT DEFAULT '', "
+                "evidence_task_ids TEXT DEFAULT '[]', contradicted_by TEXT DEFAULT '[]', "
+                "relations TEXT DEFAULT '[]', metadata TEXT DEFAULT '{}')"
+            )
+            con.execute(
+                "INSERT INTO epistemic_memories (memory_id, ts, key, value, epistemic_class) "
+                "VALUES ('legacy_epi_1', '2026-01-01 00:00:00', 'legacy.policy', 'legacy policy claim', 'FACT')"
+            )
+        memory_module.init_db()
+        migrated = self.mem.get_epistemic_memory("legacy_epi_1")
+        self.assertIsNotNone(migrated)
+        self.assertEqual(migrated.admission_status, "TENTATIVE")
+        self.assertEqual(self.mem.search_epistemic_memories("legacy.policy"), [])
+
+    def test_mark_verified_does_not_admit_tentative_entry(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.mark-verified",
+            value="A signed authorization is required.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+            confidence=0.5,
+        )
+        self.assertFalse(self.mem.mark_verified(entry.memory_id))
+        current = self.mem.get_epistemic_memory(entry.memory_id)
+        self.assertEqual(current.admission_status, "TENTATIVE")
+        self.assertEqual(current.epistemic_class.value, "FACT")
+        self.assertEqual(current.confidence, 0.5)
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_set_fact_direct_write_path_does_not_bypass_epistemic_admission(self):
+        self.mem.set_fact(
+            "contract.direct-fact",
+            "direkter faktenwert",
+            source="agent",
+            agent="executor",
+            tool="tool_runtime",
+            session="s-contract",
+        )
+        record = self.mem.get_fact_record("contract.direct-fact")
+        self.assertIsNotNone(record)
+        self.assertEqual(record["provenance"]["source"], "agent")
+        self.assertEqual(record["provenance"]["agent"], "executor")
+        self.assertTrue(record["validity"]["valid_from"])
+        self.assertEqual(self.mem.search_epistemic_memories("direkter faktenwert"), [])
+        with memory_module._conn() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM epistemic_memories WHERE value LIKE '%direkter faktenwert%'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_alternative_retrieval_paths_exclude_unadmitted_epistemic_entries(self):
+        tentative = self.mem.add_epistemic_memory(
+            key="synthetic.retrieval-guard",
+            value="geheime tentative aussage",
+            epistemic_class="UNCERTAINTY_EVENT",
+            source="synthetic-test",
+        )
+        _entry, rejected = self._admit_fixture(
+            "synthetic.retrieval-rejected",
+            "geheime abgelehnte aussage",
+            "Policy B: unrelated text about dashboard colours.",
+            "unrelated text about dashboard colours",
+            verifier_id="unknown-verifier/1",
+        )
+        self.assertEqual(rejected.admission_status, "REJECTED")
+
+        ctx = self.mem.build_retrieval_context(
+            "geheime tentative aussage", intent="chat"
+        )
+        block = self.mem.format_retrieval_context(ctx)
+        self.assertNotIn("geheime tentative aussage", block)
+        self.assertNotIn("geheime abgelehnte aussage", block)
+
+        biased = self.mem.search_facts(
+            "geheime tentative aussage", limit=5, memory_bias_strength=1.0
+        )
+        self.assertFalse(
+            [f for f in biased if f.get("id") == tentative.memory_id]
+        )
+        self.assertEqual(self.mem.search_epistemic_memories("geheime tentative aussage"), [])
 
 
 if __name__ == "__main__":

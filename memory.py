@@ -21,7 +21,7 @@ import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
-from typing import Optional, Any
+from typing import Optional, Any, Callable
 from contextlib import contextmanager
 from enum import Enum
 from isaac_runtime_audit import audited_surface
@@ -148,6 +148,118 @@ def _contains_verbatim_quote(source_text: str, quote: str) -> bool:
         return False
     pattern = r"(?<!\w)" + re.escape(needle) + r"(?!\w)"
     return re.search(pattern, source, flags=re.IGNORECASE | re.UNICODE) is not None
+
+
+# ── Semantik-Verifier-Vertrag (Phase 1, fail-closed) ─────────────────────────
+# Ein vom Aufrufer gesetzter String (semantic_verification="passed") ist nur eine
+# Behauptung, kein Nachweis. Nur eine im Prozess registrierte Prüfinstanz darf
+# ein Prüfergebnis liefern. Ohne registrierten Verifier bleibt Admission zu.
+_NEGATION_TOKENS = frozenset({
+    "not", "no", "never", "none", "cannot", "cant", "dont", "doesnt",
+    "isnt", "arent", "wasnt", "werent", "nicht", "kein", "keine", "keinen",
+    "keiner", "keines", "ohne", "niemals", "nie",
+})
+_NEGATION_WINDOW = 3
+
+
+def _quote_contradicts_claim(quote: str, claim: str) -> bool:
+    """Konservativer Widerspruchs-Screen: Claim im Zitat, aber negiert davor."""
+    source = re.sub(r"\s+", " ", str(quote or "").strip())
+    needle = re.sub(r"\s+", " ", str(claim or "").strip())
+    if not source or not needle:
+        return False
+    pattern = r"(?<!\w)" + re.escape(needle) + r"(?!\w)"
+    for match in re.finditer(pattern, source, flags=re.IGNORECASE | re.UNICODE):
+        tokens = re.findall(r"\w+", source[: match.start()].lower())
+        if any(token in _NEGATION_TOKENS for token in tokens[-_NEGATION_WINDOW:]):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class SemanticVerifier:
+    """Registered trust boundary for claim-support verification."""
+
+    verifier_id: str
+    version: str
+    method: str
+    evaluator: Callable[..., dict[str, Any]]
+
+
+_SEMANTIC_VERIFIERS: dict[str, SemanticVerifier] = {}
+
+
+def register_semantic_verifier(
+    verifier_id: str,
+    *,
+    version: str,
+    method: str,
+    evaluator: Callable[..., dict[str, Any]],
+) -> SemanticVerifier:
+    """Register one trusted verification instance for this process."""
+    vid = str(verifier_id or "").strip()
+    ver = str(version or "").strip()
+    how = str(method or "").strip()
+    if not vid or len(vid) > 128:
+        raise ValueError("verifier_id must be a non-empty identifier")
+    if not ver:
+        raise ValueError("verifier version is required")
+    if not how:
+        raise ValueError("verifier method is required")
+    if not callable(evaluator):
+        raise ValueError("verifier evaluator must be callable")
+    verifier = SemanticVerifier(vid, ver, how, evaluator)
+    _SEMANTIC_VERIFIERS[vid] = verifier
+    return verifier
+
+
+def unregister_semantic_verifier(verifier_id: str) -> None:
+    _SEMANTIC_VERIFIERS.pop(str(verifier_id or "").strip(), None)
+
+
+def get_registered_semantic_verifier(verifier_id: str) -> Optional[SemanticVerifier]:
+    return _SEMANTIC_VERIFIERS.get(str(verifier_id or "").strip())
+
+
+def _evaluate_semantic_verifier(
+    verifier: SemanticVerifier,
+    *,
+    claim: str,
+    quote: str,
+    source_text: str,
+    source_id: str,
+    source_hash: str,
+    quote_hash: str,
+    claim_hash: str,
+) -> Optional[dict[str, Any]]:
+    """Run a registered verifier; any error or malformed output fails closed."""
+    try:
+        raw = verifier.evaluator(
+            claim=claim,
+            quote=quote,
+            source_text=source_text,
+            source_id=source_id,
+            source_hash=source_hash,
+            quote_hash=quote_hash,
+            claim_hash=claim_hash,
+        )
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    verdict = str(raw.get("verdict") or "").strip().lower()
+    if verdict not in {"supported", "unsupported", "contradicted"}:
+        return None
+    return {
+        "verdict": verdict,
+        "supports_claim": verdict == "supported" and bool(raw.get("supports_claim")),
+        "contradicts_claim": verdict == "contradicted" or bool(raw.get("contradicts_claim")),
+        "reason": str(raw.get("reason") or "")[:200],
+    }
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
 
 def _provenance_json(
@@ -1927,11 +2039,18 @@ class Memory:
         source_hash: str,
         supporting_quote: str,
         trusted_source: bool,
-        semantic_verification: str,
-        verifier_id: str,
+        semantic_verification: str = "",
+        verifier_id: str = "",
         policy_version: str = "",
     ) -> Optional[EpistemicMemoryEntry]:
-        """Admit only with a matching source hash, verbatim support and verifier."""
+        """Admit only with source hash, verbatim support and a registered verifier.
+
+        Caller-provided values (``semantic_verification``, ``verifier_id``) are
+        declarations, not proof. The verdict comes only from an in-process
+        registered verifier; its result is bound to claim, quote and source
+        hashes and recorded as evidence. Missing or invalid verification fails
+        closed (REJECTED).
+        """
         entry = self.get_epistemic_memory(memory_id)
         if entry is None:
             return None
@@ -1941,32 +2060,93 @@ class Memory:
         raw_source = str(source_text or "")
         quote = str(supporting_quote or "").strip()
         computed_hash = hashlib.sha256(raw_source.encode("utf-8")).hexdigest()
+        quote_hash = _sha256_text(quote) if quote else ""
+        claim_hash = _sha256_text(str(entry.value or ""))
+        claim = str(entry.value or "").strip()
+        vid = str(verifier_id or "").strip()
+        claimed_semantic = str(semantic_verification or "").strip()
+        source_id_clean = str(source_id or "").strip()
         reason_codes: list[str] = []
-        if not str(source_id or "").strip():
+        if not source_id_clean:
             reason_codes.append("source_id_missing")
-        if not source_hash or str(source_hash).lower() != computed_hash:
+        if not str(source_hash or "").strip() or str(source_hash).lower() != computed_hash:
             reason_codes.append("source_hash_mismatch")
         if not _contains_verbatim_quote(raw_source, quote):
             reason_codes.append("quote_not_found")
-        if not _contains_verbatim_quote(quote, entry.value):
+        if not _contains_verbatim_quote(quote, claim):
             reason_codes.append("claim_not_supported")
+        elif _quote_contradicts_claim(quote, claim):
+            reason_codes.append("quote_contradicts_claim")
         if trusted_source is not True:
             reason_codes.append("source_not_trusted")
-        if str(semantic_verification or "").strip().lower() != "passed":
+        if claimed_semantic and claimed_semantic.lower() != "passed":
             reason_codes.append("semantic_verification_not_passed")
-        if not str(verifier_id or "").strip():
+
+        verifier_evidence: dict[str, Any] = {}
+        verification_record_hash = ""
+        verifier = None
+        if not vid:
             reason_codes.append("verifier_id_missing")
+        else:
+            verifier = get_registered_semantic_verifier(vid)
+            if verifier is None:
+                reason_codes.append("verifier_not_registered")
+            else:
+                evaluated = _evaluate_semantic_verifier(
+                    verifier,
+                    claim=claim,
+                    quote=quote,
+                    source_text=raw_source,
+                    source_id=source_id_clean,
+                    source_hash=computed_hash,
+                    quote_hash=quote_hash,
+                    claim_hash=claim_hash,
+                )
+                if evaluated is None:
+                    reason_codes.append("verifier_failed")
+                else:
+                    if (
+                        evaluated["verdict"] != "supported"
+                        or not evaluated["supports_claim"]
+                        or evaluated["contradicts_claim"]
+                    ):
+                        reason_codes.append("semantic_verification_not_passed")
+                    if evaluated["contradicts_claim"] and "quote_contradicts_claim" not in reason_codes:
+                        reason_codes.append("quote_contradicts_claim")
+                    binding = {
+                        "schema": "isaac.memory_admission_verification.v1",
+                        "verifier_id": verifier.verifier_id,
+                        "verifier_version": verifier.version,
+                        "verifier_method": verifier.method,
+                        "verdict": evaluated["verdict"],
+                        "supports_claim": evaluated["supports_claim"],
+                        "contradicts_claim": evaluated["contradicts_claim"],
+                        "claim_hash": claim_hash,
+                        "quote_hash": quote_hash,
+                        "source_hash": computed_hash,
+                        "source_id": source_id_clean,
+                    }
+                    verification_record_hash = _sha256_text(
+                        json.dumps(binding, ensure_ascii=False, sort_keys=True)
+                    )
+                    verifier_evidence = {
+                        **binding,
+                        "reason": evaluated["reason"],
+                        "verification_record_hash": verification_record_hash,
+                    }
 
         evidence = {
-            "source_id": str(source_id or "").strip(),
+            "source_id": source_id_clean,
             "source_hash": computed_hash,
-            "quote_hash": hashlib.sha256(quote.encode("utf-8")).hexdigest() if quote else "",
-            "claim_hash": hashlib.sha256(str(entry.value or "").encode("utf-8")).hexdigest(),
+            "quote_hash": quote_hash,
+            "claim_hash": claim_hash,
             "trusted_source": trusted_source is True,
-            "semantic_verification": str(semantic_verification or ""),
-            "verifier_id": str(verifier_id or "").strip(),
+            "semantic_verification": claimed_semantic,
+            "verifier_id": vid,
             "policy_version": str(policy_version or ""),
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "verifier": verifier_evidence,
+            "verification_record_hash": verification_record_hash,
             "reason_codes": reason_codes,
         }
         status = MemoryAdmissionStatus.REJECTED if reason_codes else MemoryAdmissionStatus.ADMITTED
@@ -2133,8 +2313,11 @@ class Memory:
 
     @audited_surface("state_store_writes")
     def mark_verified(self, memory_id: str) -> bool:
+        """Elevate verification class only for already ADMITTED entries."""
         entry = self.get_epistemic_memory(memory_id)
         if not entry:
+            return False
+        if entry.admission_status != MemoryAdmissionStatus.ADMITTED:
             return False
         with _conn() as con:
             con.execute(
