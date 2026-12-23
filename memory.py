@@ -2084,11 +2084,11 @@ class Memory:
             params.append(epistemic_class)
         if not include_unadmitted:
             clauses.append("admission_status='ADMITTED'")
-        params.append(max(1, int(limit)))
+        result_limit = max(1, int(limit))
         sql = (
             "SELECT * FROM epistemic_memories WHERE "
             + " AND ".join(clauses)
-            + " ORDER BY id DESC LIMIT ?"
+            + " ORDER BY id DESC"
         )
         with _conn() as con:
             rows = con.execute(sql, params).fetchall()
@@ -2132,6 +2132,8 @@ class Memory:
                     admission_evidence=admission_evidence,
                 )
             )
+            if len(results) >= result_limit:
+                break
         return results
 
     @audited_surface("state_store_writes")
