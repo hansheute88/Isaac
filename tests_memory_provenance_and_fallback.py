@@ -438,6 +438,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             }),
             encoding="utf-8",
         )
+        os.chmod(self.trusted_sources_path, 0o600)
 
     def test_epistemic_memory_is_tentative_until_source_support_is_admitted(self):
         entry = self.mem.add_epistemic_memory(
