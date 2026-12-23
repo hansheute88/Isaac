@@ -471,6 +471,20 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(reloaded.admission_status, "ADMITTED")
         self.assertEqual(reloaded.admission_evidence["source_hash"], admitted.admission_evidence["source_hash"])
 
+    def test_caller_boolean_cannot_establish_source_trust(self):
+        _entry, result = self._admit_fixture(
+            "synthetic.caller-asserted-trust",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            trusted_source=True,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn(
+            "source_not_registered",
+            result.admission_evidence["reason_codes"],
+        )
+
     def test_memory_admission_rejects_non_boolean_verifier_flags(self):
         verifier_id = "fixture-malformed-verifier/1"
 
