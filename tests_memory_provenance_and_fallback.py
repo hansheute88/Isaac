@@ -1071,6 +1071,107 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(self.mem.search_epistemic_memories("geheime tentative aussage"), [])
 
 
+    def test_memory_admission_rejects_missing_policy_fingerprint(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.missing-policy-fingerprint",
+            value="A signed authorization is required.",
+            epistemic_class="FACT",
+            source="synthetic-policy-test",
+        )
+        source_text = "POLICY-A: A signed authorization is required."
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="missing-policy-fingerprint-source",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="A signed authorization is required.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_version="POLICY-A",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn(
+            "policy_fingerprint_missing",
+            result.admission_evidence["reason_codes"],
+        )
+
+    def test_epistemic_retrieval_rejects_legacy_unbound_admitted_rows(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.legacy-unbound-policy",
+            value="A signed authorization is required.",
+            epistemic_class="FACT",
+            source="synthetic-policy-test",
+        )
+        source_text = "POLICY-A: A signed authorization is required."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="legacy-unbound-policy-source",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="A signed authorization is required.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        with memory_module._conn() as con:
+            con.execute(
+                "UPDATE epistemic_memories SET admission_evidence=? WHERE memory_id=?",
+                (json.dumps({"reason_codes": []}), entry.memory_id),
+            )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="POLICY-A",
+            ),
+            [],
+        )
+
+    def test_epistemic_retrieval_rejects_invalid_policy_fingerprints(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.invalid-policy-fingerprint",
+            value="A signed authorization is required.",
+            epistemic_class="FACT",
+            source="synthetic-policy-test",
+        )
+        source_text = "POLICY-A: A signed authorization is required."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="invalid-policy-fingerprint-source",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="A signed authorization is required.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        with memory_module._conn() as con:
+            con.execute(
+                "UPDATE epistemic_memories SET admission_evidence=? WHERE memory_id=?",
+                (
+                    json.dumps({"policy_fingerprint": "??"}),
+                    entry.memory_id,
+                ),
+            )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="POLICY-A",
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="??",
+            ),
+            [],
+        )
+
     def test_policy_bound_epistemic_memory_is_not_reused_after_policy_change(self):
         entry = self.mem.add_epistemic_memory(
             key="synthetic.policy-bound-claim",
