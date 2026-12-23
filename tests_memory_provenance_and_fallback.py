@@ -450,6 +450,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             semantic_verification="passed",
             verifier_id="deterministic-fixture-verifier/1",
             policy_version="POLICY-B",
+            policy_fingerprint="POLICY-B",
         )
 
         self.assertEqual(admitted.admission_status, "ADMITTED")
@@ -848,6 +849,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             semantic_verification=semantic_verification,
             verifier_id=verifier_id,
             policy_version="POLICY-B",
+            policy_fingerprint="POLICY-B",
         )
         return entry, result
 
@@ -1212,6 +1214,13 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             self.mem.search_epistemic_memories(
                 "approved=true",
                 current_policy_fingerprint="",
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="??",
             ),
             [],
         )
