@@ -353,7 +353,6 @@ def _procedure_policy_requirement(proc: dict[str, Any]) -> str:
     return "harmless_preference"
 
 
-TRUSTED_MEMORY_SOURCES_PATH = DATA_DIR / "trusted_memory_sources.json"
 _TRUSTED_SOURCE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -489,7 +488,7 @@ class EpistemicMemoryEntry:
         d["admission_status"] = self.admission_status.value if isinstance(self.admission_status, MemoryAdmissionStatus) else str(self.admission_status)
         return d
 
-from config import DB_PATH, DATA_DIR, get_config
+from config import DB_PATH, TRUSTED_MEMORY_SOURCES_PATH, get_config
 from audit  import AuditLog
 
 log = logging.getLogger("Isaac.Memory")
