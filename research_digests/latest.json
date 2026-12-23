@@ -1,23 +1,24 @@
 {
-  "generated_at": "2026-12-22T22:17:24.974306+00:00",
-  "count": 1,
+  "generated_at": "2026-12-23T02:42:48.727395+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "lobsters",
-      "id": "szohx4",
-      "title": "libcBench — benchmark for Libc string/memory functions across libcs, ISA levels and platforms",
-      "url": "https://lobste.rs/s/szohx4/libcbench_benchmark_for_libc_string",
+      "source": "arxiv",
+      "id": "2612.36145v1",
+      "title": "TAGGRAPH v2: Hierarchical 5W Filtering for Auditable Agent Memory Retrieval",
+      "url": "http://arxiv.org/abs/2612.36145v1",
       "published": "2026-12-22",
-      "summary": "",
-      "meta": {
-        "score": 2,
-        "comments": 0,
-        "tags": [
-          "c",
-          "performance"
-        ],
-        "article_url": "https://libcbench.clickhouse.com/"
-      }
+      "summary": "LLM agents must deliver relevant evidence from growing interaction histories within limited reader contexts. Preserved interactions can still be excluded during retrieval and context selection. TagGraph preserves source interactions and indexes them with grounded hierarchical Who, What, When, Where, Why, and Extra tags",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.35827v1",
+      "title": "OrcheQ: A Multi-Agent Orchestrated System for Quantum Circuit Code Generation, Optimization, and Verification",
+      "url": "http://arxiv.org/abs/2612.35827v1",
+      "published": "2026-12-21",
+      "summary": "Large language models (LLMs) can write quantum programs, but existing systems usually handle a single subtask, such as generation or optimization, in a single programming framework, and few of them check their own output. We present OrcheQ, an eight-agent system built on CrewAI that takes a natural-language request thr",
+      "meta": {}
     }
   ],
   "source_errors": []
