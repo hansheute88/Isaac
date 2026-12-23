@@ -2042,6 +2042,7 @@ class Memory:
         semantic_verification: str = "",
         verifier_id: str = "",
         policy_version: str = "",
+        policy_fingerprint: str = "",
     ) -> Optional[EpistemicMemoryEntry]:
         """Admit only with source hash, verbatim support and a registered verifier.
 
@@ -2144,6 +2145,7 @@ class Memory:
             "semantic_verification": claimed_semantic,
             "verifier_id": vid,
             "policy_version": str(policy_version or ""),
+            "policy_fingerprint": str(policy_fingerprint or policy_version or "").strip(),
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "verifier": verifier_evidence,
             "verification_record_hash": verification_record_hash,
@@ -2249,7 +2251,12 @@ class Memory:
         epistemic_class: Optional[str] = None,
         limit: int = 20,
         include_unadmitted: bool = False,
+        current_policy_fingerprint: Optional[str] = None,
     ) -> list[EpistemicMemoryEntry]:
+        """Search admitted knowledge and reject policy-bound entries from stale snapshots."""
+        if current_policy_fingerprint is None:
+            current_policy_fingerprint = self._current_policy_fingerprint()
+        current_policy_fingerprint = str(current_policy_fingerprint or "").strip()
         clauses = ["(key LIKE ? OR value LIKE ?)"]
         params: list[Any] = [f"%{query}%", f"%{query}%"]
         if epistemic_class:
@@ -2269,6 +2276,17 @@ class Memory:
         results = []
         for row in rows:
             r = dict(row)
+            admission_evidence = _decode_json_object(r.get("admission_evidence"))
+            stored_policy_fingerprint = str(
+                admission_evidence.get("policy_fingerprint")
+                or admission_evidence.get("policy_version")
+                or ""
+            ).strip()
+            if (
+                stored_policy_fingerprint
+                and stored_policy_fingerprint != current_policy_fingerprint
+            ):
+                continue
             eclass_str = r.get("epistemic_class", "OBSERVATION")
             try:
                 eclass = EpistemicClass(eclass_str)
@@ -2291,7 +2309,7 @@ class Memory:
                     relations=json.loads(r.get("relations") or "[]"),
                     metadata=json.loads(r.get("metadata") or "{}"),
                     admission_status=MemoryAdmissionStatus(r.get("admission_status") or "TENTATIVE"),
-                    admission_evidence=_decode_json_object(r.get("admission_evidence")),
+                    admission_evidence=admission_evidence,
                 )
             )
         return results

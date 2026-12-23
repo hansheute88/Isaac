@@ -454,7 +454,13 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(admitted.admission_status, "ADMITTED")
         self.assertEqual(admitted.admission_evidence["source_id"], "policy-b-fixture")
         self.assertEqual(
-            [item.memory_id for item in self.mem.search_epistemic_memories("synthetic.policy")],
+            [
+                item.memory_id
+                for item in self.mem.search_epistemic_memories(
+                    "synthetic.policy",
+                    current_policy_fingerprint="POLICY-B",
+                )
+            ],
             [entry.memory_id],
         )
 
@@ -1011,6 +1017,84 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [f for f in biased if f.get("id") == tentative.memory_id]
         )
         self.assertEqual(self.mem.search_epistemic_memories("geheime tentative aussage"), [])
+
+
+    def test_policy_bound_epistemic_memory_is_not_reused_after_policy_change(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.policy-bound-claim",
+            value="approved=true permits the operation",
+            epistemic_class="FACT",
+            source="synthetic-policy-test",
+        )
+        source_text = "POLICY-A: approved=true permits the operation."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-a-source",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="approved=true permits the operation",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+
+        self.assertEqual(
+            [item.memory_id for item in self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="POLICY-A",
+            )],
+            [entry.memory_id],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="",
+            ),
+            [],
+        )
+
+
+    def test_policy_filter_does_not_let_stale_rows_starve_current_results(self):
+        def admit(key, policy):
+            entry = self.mem.add_epistemic_memory(
+                key=key,
+                value="A signed authorization is required.",
+                epistemic_class="FACT",
+                source="synthetic-policy-test",
+            )
+            source_text = f"{policy}: A signed authorization is required."
+            result = self.mem.admit_epistemic_memory(
+                entry.memory_id,
+                source_id=f"source:{key}",
+                source_text=source_text,
+                source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                supporting_quote="A signed authorization is required.",
+                trusted_source=True,
+                semantic_verification="passed",
+                verifier_id="deterministic-fixture-verifier/1",
+                policy_fingerprint=policy,
+            )
+            self.assertEqual(result.admission_status, "ADMITTED")
+            return entry.memory_id
+
+        current_id = admit("synthetic.current-policy-claim", "POLICY-A")
+        admit("synthetic.newer-stale-policy-claim", "POLICY-B")
+
+        results = self.mem.search_epistemic_memories(
+            "signed authorization",
+            limit=1,
+            current_policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual([item.memory_id for item in results], [current_id])
 
 
 if __name__ == "__main__":
