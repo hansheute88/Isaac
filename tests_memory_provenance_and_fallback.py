@@ -593,6 +593,14 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertTrue(self.mem.mark_contradicted(claims[0], "new-evidence:1"))
         self.mem.resolve_contradiction(claims[1], "new-evidence:2")
 
+        self.assertEqual(
+            self.mem.get_epistemic_memory(claims[0]).admission_status,
+            memory_module.MemoryAdmissionStatus.REVOKED,
+        )
+        self.assertEqual(
+            self.mem.get_epistemic_memory(claims[1]).admission_status,
+            memory_module.MemoryAdmissionStatus.REVOKED,
+        )
         self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
 
     def test_task_with_mixed_policy_fingerprints_is_not_reusable(self):
@@ -627,12 +635,93 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertIsNotNone(procedure)
         metadata = memory_module._decode_json_object(procedure.get("metadata"))
         self.assertNotEqual(metadata.get("policy_fingerprint"), "POLICY-B")
+        self.assertEqual(metadata.get("policy_binding_status"), "mixed")
         self.assertEqual(
             self.mem.search_procedures(
                 "synthetic invoice lookup",
                 current_policy_fingerprint="POLICY-B",
             ),
             [],
+        )
+
+
+    def test_policy_fingerprint_survives_restart_and_invalidates_old_procedure(self):
+        from isaac_capabilities import (
+            Capability,
+            CapabilityRequest,
+            PersistentRWXRegistry,
+            RWXPolicy,
+            policy_fingerprint,
+        )
+        from tool_runtime import _procedure_hints_for_prompt
+
+        policy_path = Path(self.tmp.name) / "capabilities.json"
+        registry = PersistentRWXRegistry(policy_path)
+        registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=True,
+                source="owner-policy",
+                version=1,
+            )
+        )
+        fingerprint_a = policy_fingerprint(registry)
+
+        self.mem.upsert_procedure(
+            signature="procedure-restart-policy-a",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint_a},
+        )
+
+        # Simulate a process restart: reload both SQLite memory and the
+        # persistent R/W/X registry from their on-disk state.
+        reloaded_memory = Memory()
+        restored_registry = PersistentRWXRegistry(policy_path)
+        restored_fingerprint = policy_fingerprint(restored_registry)
+        self.assertEqual(restored_fingerprint, fingerprint_a)
+
+        with patch("memory.get_memory", return_value=reloaded_memory):
+            hints_before_change = _procedure_hints_for_prompt(
+                "synthetic invoice lookup",
+                policy_fingerprint=restored_fingerprint,
+            )
+        self.assertIn("isaac.search_web", hints_before_change)
+
+        restored_registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=False,
+                source="owner-policy",
+                version=2,
+            )
+        )
+        fingerprint_b = policy_fingerprint(restored_registry)
+        self.assertNotEqual(fingerprint_b, fingerprint_a)
+
+        diagnostics = {}
+        with patch("memory.get_memory", return_value=reloaded_memory):
+            hints_after_change = _procedure_hints_for_prompt(
+                "synthetic invoice lookup",
+                policy_fingerprint=fingerprint_b,
+                diagnostics=diagnostics,
+            )
+
+        self.assertNotIn("isaac.search_web", hints_after_change)
+        self.assertEqual(diagnostics.get("stale_memory_found"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_blocked"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+        self.assertFalse(
+            restored_registry.evaluate(
+                CapabilityRequest(
+                    "tool:isaac.search_web",
+                    Capability.EXECUTE,
+                    principal="task:stale-procedure-test",
+                )
+            ).allowed
         )
 
 
