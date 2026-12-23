@@ -679,6 +679,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 trusted_source=True,
                 semantic_verification="passed",
                 verifier_id="deterministic-fixture-verifier/1",
+                policy_fingerprint="POLICY-B",
             )
             self.assertEqual(admitted.admission_status, "ADMITTED")
             claims.append(entry.memory_id)
