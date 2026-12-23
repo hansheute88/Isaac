@@ -400,6 +400,12 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.env.start()
         self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
         self.db_patch.start()
+        self.trusted_sources_path = Path(self.tmp.name) / "trusted_memory_sources.json"
+        self.trusted_registry_patch = patch.object(
+            memory_module, "TRUSTED_MEMORY_SOURCES_PATH", self.trusted_sources_path
+        )
+        self.trusted_registry_patch.start()
+        self._trusted_sources = {}
         self._registered_verifiers = []
         for verifier_id in (
             "deterministic-fixture-verifier/1",
@@ -417,9 +423,21 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
     def tearDown(self):
         for verifier_id in self._registered_verifiers:
             memory_module.unregister_semantic_verifier(verifier_id)
+        self.trusted_registry_patch.stop()
         self.db_patch.stop()
         self.env.stop()
         self.tmp.cleanup()
+
+    def _trust_fixture_source(self, source_id: str, source_text: str):
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        self._trusted_sources[source_id] = {"sha256": digest}
+        self.trusted_sources_path.write_text(
+            json.dumps({
+                "schema": "isaac.trusted_memory_sources.v1",
+                "sources": self._trusted_sources,
+            }),
+            encoding="utf-8",
+        )
 
     def test_epistemic_memory_is_tentative_until_source_support_is_admitted(self):
         entry = self.mem.add_epistemic_memory(
@@ -440,6 +458,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         )
 
         source_text = "POLICY-B: Eine signierte Freigabe ist erforderlich."
+        self._trust_fixture_source("policy-b-fixture", source_text)
         admitted = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="policy-b-fixture",
@@ -684,6 +703,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 source="synthetic-test",
             )
             source_text = "Policy B: A signed authorization is required."
+            self._trust_fixture_source(f"source:{key}", source_text)
             admitted = self.mem.admit_epistemic_memory(
                 entry.memory_id,
                 source_id=f"source:{key}",
@@ -850,6 +870,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             epistemic_class="FACT",
             source="synthetic-test",
         )
+        self._trust_fixture_source("synthetic-fixture-source", source_text)
         result = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="synthetic-fixture-source",
@@ -1122,6 +1143,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             source="synthetic-policy-test",
         )
         source_text = "POLICY-A: A signed authorization is required."
+        self._trust_fixture_source("legacy-unbound-policy-source", source_text)
         admitted = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="legacy-unbound-policy-source",
@@ -1155,6 +1177,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             source="synthetic-policy-test",
         )
         source_text = "POLICY-A: A signed authorization is required."
+        self._trust_fixture_source("invalid-policy-fingerprint-source", source_text)
         admitted = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="invalid-policy-fingerprint-source",
@@ -1198,6 +1221,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             source="synthetic-policy-test",
         )
         source_text = "POLICY-A: approved=true permits the operation."
+        self._trust_fixture_source("policy-a-source", source_text)
         admitted = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="policy-a-source",
@@ -1250,6 +1274,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 source="synthetic-policy-test",
             )
             source_text = f"{policy}: A signed authorization is required."
+            self._trust_fixture_source(f"source:{key}", source_text)
             result = self.mem.admit_epistemic_memory(
                 entry.memory_id,
                 source_id=f"source:{key}",
