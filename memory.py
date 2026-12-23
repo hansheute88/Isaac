@@ -18,6 +18,7 @@ import time
 import logging
 import re
 import hashlib
+import hmac
 from datetime import datetime, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
@@ -352,6 +353,38 @@ def _procedure_policy_requirement(proc: dict[str, Any]) -> str:
     return "harmless_preference"
 
 
+TRUSTED_MEMORY_SOURCES_PATH = DATA_DIR / "trusted_memory_sources.json"
+_TRUSTED_SOURCE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str, str]:
+    """Resolve a source against the owner-maintained local SHA-256 allowlist.
+
+    The registry is read-only from this module. Missing, malformed or mismatched
+    entries are untrusted. A registry entry pins one exact source document.
+    """
+    sid = str(source_id or "").strip()
+    digest = str(source_hash or "").strip().lower()
+    if not sid or not _TRUSTED_SOURCE_HASH_RE.fullmatch(digest):
+        return {}
+    try:
+        registry = json.loads(Path(TRUSTED_MEMORY_SOURCES_PATH).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(registry, dict) or registry.get("schema") != "isaac.trusted_memory_sources.v1":
+        return {}
+    sources = registry.get("sources")
+    if not isinstance(sources, dict):
+        return {}
+    record = sources.get(sid)
+    if not isinstance(record, dict):
+        return {}
+    expected = str(record.get("sha256") or "").strip().lower()
+    if not _TRUSTED_SOURCE_HASH_RE.fullmatch(expected) or not hmac.compare_digest(expected, digest):
+        return {}
+    return {"source_id": sid, "sha256": expected, "registry_schema": registry["schema"]}
+
+
 def _provenance_json(
     *,
     source: str = "",
@@ -456,7 +489,7 @@ class EpistemicMemoryEntry:
         d["admission_status"] = self.admission_status.value if isinstance(self.admission_status, MemoryAdmissionStatus) else str(self.admission_status)
         return d
 
-from config import DB_PATH, get_config
+from config import DB_PATH, DATA_DIR, get_config
 from audit  import AuditLog
 
 log = logging.getLogger("Isaac.Memory")
@@ -2237,8 +2270,9 @@ class Memory:
             reason_codes.append("claim_not_supported")
         elif _quote_contradicts_claim(quote, claim):
             reason_codes.append("quote_contradicts_claim")
-        if trusted_source is not True:
-            reason_codes.append("source_not_trusted")
+        source_trust = _trusted_memory_source_record(source_id_clean, computed_hash)
+        if trusted_source is not True or not source_trust:
+            reason_codes.append("source_not_registered")
         if claimed_semantic and claimed_semantic.lower() != "passed":
             reason_codes.append("semantic_verification_not_passed")
 
@@ -2302,7 +2336,8 @@ class Memory:
             "source_hash": computed_hash,
             "quote_hash": quote_hash,
             "claim_hash": claim_hash,
-            "trusted_source": trusted_source is True,
+            "trusted_source": trusted_source is True and bool(source_trust),
+            "source_trust": source_trust,
             "semantic_verification": claimed_semantic,
             "verifier_id": vid,
             "policy_version": str(policy_version or ""),
