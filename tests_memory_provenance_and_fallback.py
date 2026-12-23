@@ -238,6 +238,7 @@ async def _run_loop(relay, *, prompt: str):
         limiter=None,
         approx_tokens=10,
         task_id="test",
+        normal_chat=False,
         span=None,
         finish_chat_span=None,
         token_split=lambda actual, text: (1, 1, 2),
@@ -563,6 +564,75 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertIn(
             "claim_not_supported",
             result.admission_evidence["reason_codes"],
+        )
+
+
+    def test_contradicted_admitted_memory_is_excluded_from_default_retrieval(self):
+        claims = []
+        for key in ("synthetic.mark-contradicted", "synthetic.resolve-contradiction"):
+            entry = self.mem.add_epistemic_memory(
+                key=key,
+                value="A signed authorization is required.",
+                epistemic_class="FACT",
+                source="synthetic-test",
+            )
+            source_text = "Policy B: A signed authorization is required."
+            admitted = self.mem.admit_epistemic_memory(
+                entry.memory_id,
+                source_id=f"source:{key}",
+                source_text=source_text,
+                source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                supporting_quote="A signed authorization is required.",
+                trusted_source=True,
+                semantic_verification="passed",
+                verifier_id="deterministic-fixture-verifier/1",
+            )
+            self.assertEqual(admitted.admission_status, "ADMITTED")
+            claims.append(entry.memory_id)
+
+        self.assertTrue(self.mem.mark_contradicted(claims[0], "new-evidence:1"))
+        self.mem.resolve_contradiction(claims[1], "new-evidence:2")
+
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_task_with_mixed_policy_fingerprints_is_not_reusable(self):
+        from decision_trace import DecisionTrace, TracePhase
+        from procedure_memory import build_signature, record_task_outcome
+
+        trace = DecisionTrace()
+        trace.add(
+            TracePhase.SELECTION,
+            "selected_candidate",
+            {"metadata": {"policy_fingerprint": "POLICY-A"}},
+        )
+        trace.add(
+            TracePhase.SELECTION,
+            "selected_candidate",
+            {"metadata": {"policy_fingerprint": "POLICY-B"}},
+        )
+        task = SimpleNamespace(
+            id="task-mixed-policy",
+            typ=SimpleNamespace(value="search"),
+            prompt="synthetic invoice lookup with two policy snapshots",
+            beschreibung="synthetic invoice lookup with two policy snapshots",
+            used_tools=[{"name": "web_search"}, {"name": "browser"}],
+            score=SimpleNamespace(total=9.0),
+            status=SimpleNamespace(value="done"),
+            classification=None,
+            decision_trace=trace,
+        )
+
+        record_task_outcome(task)
+        procedure = self.mem.get_procedure_by_signature(build_signature(task))
+        self.assertIsNotNone(procedure)
+        metadata = memory_module._decode_json_object(procedure.get("metadata"))
+        self.assertNotEqual(metadata.get("policy_fingerprint"), "POLICY-B")
+        self.assertEqual(
+            self.mem.search_procedures(
+                "synthetic invoice lookup",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
         )
 
 
