@@ -516,6 +516,51 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [],
         )
 
+    def test_registry_path_errors_fail_closed(self):
+        with patch.object(memory_module, "TRUSTED_MEMORY_SOURCES_PATH", None):
+            _entry, result = self._admit_fixture(
+                "synthetic.invalid-registry-path",
+                "A signed authorization is required.",
+                "Policy B: A signed authorization is required.",
+                "A signed authorization is required.",
+                register_source=False,
+            )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_registry_rejects_fifo_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("FIFO creation is unavailable on this platform")
+        os.mkfifo(self.trusted_sources_path)
+        _entry, result = self._admit_fixture(
+            "synthetic.fifo-registry",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_registry_rejects_duplicate_json_keys(self):
+        source_text = "Policy B: A signed authorization is required."
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        self.trusted_sources_path.write_text(
+            '{"schema":"invalid","schema":"isaac.trusted_memory_sources.v1",'
+            '"sources":{"synthetic-fixture-source":{"sha256":"' + digest + '"}}}',
+            encoding="utf-8",
+        )
+        os.chmod(self.trusted_sources_path, 0o600)
+        _entry, result = self._admit_fixture(
+            "synthetic.duplicate-registry-keys",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
     def test_registry_rejects_symlinked_registry_file(self):
         source_text = "Policy B: A signed authorization is required."
         digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
