@@ -250,10 +250,23 @@ def _evaluate_semantic_verifier(
     verdict = str(raw.get("verdict") or "").strip().lower()
     if verdict not in {"supported", "unsupported", "contradicted"}:
         return None
+    supports_claim = raw.get("supports_claim")
+    contradicts_claim = raw.get("contradicts_claim")
+    # Verifier output is a trust boundary: never coerce strings, integers or
+    # other truthy values into security-relevant boolean decisions.
+    if type(supports_claim) is not bool or type(contradicts_claim) is not bool:
+        return {
+            "verdict": verdict,
+            "supports_claim": False,
+            "contradicts_claim": False,
+            "invalid_boolean_flags": True,
+            "reason": str(raw.get("reason") or "")[:200],
+        }
     return {
         "verdict": verdict,
-        "supports_claim": verdict == "supported" and bool(raw.get("supports_claim")),
-        "contradicts_claim": verdict == "contradicted" or bool(raw.get("contradicts_claim")),
+        "supports_claim": supports_claim,
+        "contradicts_claim": contradicts_claim,
+        "invalid_boolean_flags": False,
         "reason": str(raw.get("reason") or "")[:200],
     }
 
@@ -2247,6 +2260,8 @@ class Memory:
                 if evaluated is None:
                     reason_codes.append("verifier_failed")
                 else:
+                    if evaluated.get("invalid_boolean_flags") is True:
+                        reason_codes.append("verifier_invalid_boolean_flags")
                     if (
                         evaluated["verdict"] != "supported"
                         or not evaluated["supports_claim"]
