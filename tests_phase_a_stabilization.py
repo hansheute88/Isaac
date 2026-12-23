@@ -4905,8 +4905,11 @@ class TestPhase4Connect(unittest.TestCase):
         """Keyword-Overlap hebt passende Procedures an (bounded Mem0/Letta-Muster)."""
         from memory import get_memory
         from tool_runtime import _procedure_hints_for_prompt
+        from executor import get_executor
+        from isaac_capabilities import policy_fingerprint
 
         mem = get_memory()
+        fingerprint = policy_fingerprint(get_executor()._rwx_registry())
         sig = "e2testoverlap0001"
         mem.upsert_procedure(
             signature=sig,
@@ -4919,8 +4922,12 @@ class TestPhase4Connect(unittest.TestCase):
             failure_count=0,
             last_status="done",
             degraded=False,
+            metadata={"policy_fingerprint": fingerprint},
         )
-        hints = _procedure_hints_for_prompt("Suche Wetter Berlin Vorhersage heute")
+        hints = _procedure_hints_for_prompt(
+            "Suche Wetter Berlin Vorhersage heute",
+            policy_fingerprint=fingerprint,
+        )
         self.assertIn("isaac.search_web", hints)
         self.assertGreater(hints["isaac.search_web"], 9.0)
 
