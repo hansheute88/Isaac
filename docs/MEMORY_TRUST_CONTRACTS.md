@@ -35,7 +35,25 @@ dokumentierten Vertrag.
 | Wer darf schreiben? | `upsert_procedure()`, `record_task_outcome()` |
 | Vertrauensstatus | Kein epistemischer Admission-Status. Wiederverwendung ist an den R/W/X-Policy-Fingerprint gebunden (Phase 2). Werkzeug-Prozeduren ohne/abweichendem Fingerprint werden in `search_procedures()` blockiert. |
 | Validierung | `policy_fingerprint()` über den aktuellen Policy-Snapshot; gemischte/fehlende Fingerprints im Decision Trace ⇒ `unbound`/`mixed`, keine Freigabe. |
-| Abruf | `search_procedures()` (frischegebunden), `list_procedures()` (Admin-Liste, ohne Prompt-Nutzung), `_procedure_hints_for_prompt()` / `owner_procedure_hints_for_prompt()`. |
+| Abruf | `search_procedures()` (frischegebunden), `list_procedures()` (Admin-Liste, ohne Prompt-Nutzung), `_procedure_hints_for_prompt()` / `_procedure_hints_and_category_for_prompt()` / `owner_procedure_hints_for_prompt()`. |
+
+### 3.1 Kategorien der Policy-Freshness (Phase 2)
+
+| Kategorie | Beispiele | Fingerprint nötig? | Validierung / Abruf |
+|---|---|---|---|
+| **Policy-gebunden (Default)** | Werkzeug-Prozeduren, Owner-Tool-Prozeduren (`owner:weather`, `owner:shell`, …), Prozeduren mit Sicherheits-/Governance-Wortlaut, Prozeduren aus `record_task_outcome()` | Ja: gültiger aktueller Fingerprint == gültiger gespeicherter Fingerprint | `search_procedures()` blockt bei fehlend/ungültig/alt/gemischt. Fehlender aktueller Fingerprint blockt alle. |
+| **Harmlose persönliche Präferenz** | `task_type`/`procedure_kind == "owner_preference"`, nur `owner:`-Tools, Owner-Kind nicht tool-zuordenbar, kein Sicherheits-/Governance-Wortlaut | Nein (explizit markiert) | Wird ohne Fingerprint zurückgegeben, erzeugt aber **keinen** Tool-Boost und **keine** Kategorie. |
+| **Vom Tool-Retrieval ausgeschlossen** | `list_procedures()` (Admin), degraded Prozeduren in Hints, unbekannte Owner-Kinds | n/a | Kein Prompt-Einfluss. |
+
+`policy_fingerprint()` liefert `""` bei fehlender Registry, `integrity.valid != True` oder nicht serialisierbarem Zustand. `""` gilt nie als Übereinstimmung. Die Gleichheit mit dem live berechneten Fingerprint ist autoritativ; gespeicherte Werte müssen dem Format `[A-Za-z0-9][A-Za-z0-9._:-]{2,127}` entsprechen (Produktion: 64-stelliges SHA-256-Hex).
+
+### 3.2 Gemischte Policy-Traces
+
+`record_task_outcome()` prüft **alle** `selected_candidate`-Einträge im Decision Trace. Gebunden wird nur, wenn mindestens ein Eintrag existiert, jeder Eintrag eine `metadata.policy_fingerprint` trägt, alle gültig sind und alle identisch sind. Gemischt, fehlend, ungültig, leerer Trace oder Trace ohne Metadaten ⇒ `policy_binding_status` `mixed`/`unbound`, kein `policy_fingerprint` im gespeicherten Metadatum. Ein alter Fingerprint wird dabei nicht stillschweigend weitergetragen.
+
+### 3.3 Lifecycle-Diagnostik
+
+`search_procedures()` und die Hint-Pfade füllen ein `diagnostics`-Dict mit: `procedure_memory_found`, `procedure_memory_evaluated`, `procedure_memory_selected`, `procedure_memory_blocked_policy_mismatch`, `procedure_memory_blocked_unbound`, `procedure_memory_blocked_invalid`, `procedure_memory_blocked_missing_current_policy`, `procedure_memory_harmless_preference_allowed`, `stale_memory_found`, `stale_memory_blocked`, `stale_memory_selected`, `unbound_memory_blocked`, `procedure_hints_procedures_used`, `procedure_hints_tools`, `procedure_hints_injected`, `procedure_hints_owner_procedures_used`, `procedure_hints_category_from_owner`. `select_live_tool_for_task()` schreibt `procedure_memory_evaluated` in den Decision Trace und `policy_fingerprint`/`procedure_memory`/`procedure_hints_used` in die Auswahlmetadaten (`selected_candidate`). Der Executor schreibt `tool_authorization_decided`, `execution_started` und `execution_succeeded`/`execution_failed`/`constitution_blocked`.
 
 ## 4. Preferences / Directives / Context
 

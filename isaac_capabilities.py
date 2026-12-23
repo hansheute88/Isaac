@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -255,29 +256,54 @@ def build_persistent_registry(path: Path | str | None = None) -> RWXRegistry:
     return RWXRegistry(load_policies_from_disk(target), path=target)
 
 
-def policy_fingerprint(registry: RWXRegistry) -> str:
+def policy_fingerprint(registry: RWXRegistry | None) -> str:
     """Stable fingerprint for the complete current R/W/X policy snapshot.
 
     The fingerprint is intentionally broader than an individual tool grant:
-    any policy-set change invalidates old tool procedures. Persistent registry
-    integrity metadata is included so an unreadable/tampered state cannot
+    any policy-set change invalidates old tool procedures. The complete
+    integrity report is included so an unreadable/tampered state cannot
     accidentally share the fingerprint of a legitimate empty registry.
+
+    Fail-closed: a missing registry, a registry whose integrity is not valid,
+    or an unserializable policy state returns ``""``. An empty result is never
+    a valid match; callers must block policy-bound reuse.
     """
-    policies = [policy.as_dict() for policy in registry.policies()]
+    if registry is None:
+        return ""
+    try:
+        raw_policies = registry.policies()
+    except Exception:
+        return ""
+    try:
+        policies = [policy.as_dict() for policy in raw_policies]
+    except Exception:
+        return ""
     integrity: dict[str, Any] = {}
     report = getattr(registry, "integrity_report", None)
     if callable(report):
-        current = report() or {}
-        integrity = {
-            key: current.get(key)
-            for key in ("valid", "verified", "status", "revision", "policies_hash")
-        }
+        try:
+            current = report() or {}
+        except Exception:
+            return ""
+        if not isinstance(current, Mapping):
+            return ""
+        # Only an integrity state that explicitly says valid=True may yield a
+        # usable fingerprint (unreadable/invalid/tampered state fails closed).
+        if current.get("valid") is not True:
+            return ""
+        integrity = {str(key): current.get(key) for key in sorted(current)}
     payload = {
         "schema": "isaac.rwx_policy_snapshot.v1",
         "policies": policies,
         "integrity": integrity,
     }
-    return sha256_json(payload)
+    try:
+        digest = sha256_json(payload)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return ""
+    return digest
 
 
 

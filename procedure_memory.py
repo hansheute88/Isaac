@@ -154,42 +154,77 @@ def _owner_kind_from_procedure(proc: dict) -> str:
     return ""
 
 
-def owner_procedure_hints_for_prompt(
-    prompt: str, policy_fingerprint: str | None = None
+def _owner_hints_from_procedures(
+    procedures: list[dict], diagnostics: dict | None = None
 ) -> tuple[dict[str, float], str]:
-    """Liefert Tool-Boosts nur aus Owner-Verfahren mit aktueller Policy-Bindung."""
-    from memory import get_memory
-
+    """Tool-Boosts/Kategorie aus bereits policy-gefilterten Owner-Verfahren."""
     hints: dict[str, float] = {}
     category = ""
-    try:
-        procedures = get_memory().search_procedures(
-            prompt,
-            limit=6,
-            current_policy_fingerprint=policy_fingerprint,
-        )
-    except Exception:
-        return hints, category
-
-    for proc in procedures:
+    used_procedures = 0
+    for proc in procedures or []:
         if proc.get("degraded"):
             continue
         owner_kind = _owner_kind_from_procedure(proc)
         if not owner_kind:
             continue
+        # Nur explizit tool-zuordenbare Owner-Kategorien dürfen wirken.
+        if owner_kind not in OWNER_KIND_TOOL_HINTS:
+            continue
+        # Owner-Verfahren, die Tool-Auswahl beeinflussen, müssen policy-gebunden
+        # sein; search_procedures hat sie bereits gefiltert. Doppelte Sicherung:
+        if proc.get("policy_requirement") != "harmless_preference":
+            stored = str(proc.get("policy_fingerprint") or "").strip()
+            if not stored:
+                continue
 
         rel = float(proc.get("reliability") or 0.0)
         if rel < 0.45:
             continue
         boost = min(20.0, rel * 14.0)
+        injected_any = False
         for tool_name in OWNER_KIND_TOOL_HINTS.get(owner_kind, []):
             key = str(tool_name).strip().lower()
             if key:
                 hints[key] = max(hints.get(key, 0.0), boost)
+                injected_any = True
         cat = OWNER_KIND_CATEGORY_HINTS.get(owner_kind, "")
         if cat and not category:
             category = cat
+        if injected_any:
+            used_procedures += 1
+    if diagnostics is not None:
+        diagnostics["procedure_hints_owner_procedures_used"] = int(
+            diagnostics.get("procedure_hints_owner_procedures_used", 0) or 0
+        ) + used_procedures
+        diagnostics["procedure_hints_owner_tools"] = len(hints)
+        diagnostics["procedure_hints_category_from_owner"] = int(bool(category))
     return hints, category
+
+
+def owner_procedure_hints_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> tuple[dict[str, float], str]:
+    """Liefert Tool-Boosts nur aus Owner-Verfahren mit aktueller Policy-Bindung.
+
+    Owner-Herkunft befreit nicht von der Freshness-Prüfung: Tool-beeinflussende
+    Owner-Verfahren sind policy-gebunden und werden in search_procedures()
+    gegen den aktuellen Fingerprint geprüft. Harmlose Präferenzen (ohne
+    Tool-Zuordnung) erzeugen hier bewusst keinen Boost und keine Kategorie.
+    """
+    from memory import get_memory
+
+    try:
+        procedures = get_memory().search_procedures(
+            prompt,
+            limit=6,
+            current_policy_fingerprint=policy_fingerprint,
+            diagnostics=diagnostics,
+        )
+    except Exception:
+        return {}, ""
+    return _owner_hints_from_procedures(procedures, diagnostics)
 
 
 def record_owner_action_outcome(
@@ -243,6 +278,18 @@ def record_owner_action_outcome(
         status = "failed"
         score = 3.0
 
+    from memory import _normalize_policy_fingerprint
+
+    current_fingerprint = _normalize_policy_fingerprint(
+        mem._current_policy_fingerprint()
+    )
+    owner_metadata: dict[str, Any] = {
+        "owner_action_kind": action_kind,
+        "policy_binding_status": "bound" if current_fingerprint else "unbound",
+    }
+    if current_fingerprint:
+        owner_metadata["policy_fingerprint"] = current_fingerprint
+
     proc_id = mem.upsert_procedure(
         signature=signature,
         task_type="owner_action",
@@ -257,7 +304,7 @@ def record_owner_action_outcome(
         last_score=score,
         last_status=status,
         degraded=degraded,
-        metadata={"owner_action_kind": action_kind},
+        metadata=owner_metadata,
     )
 
     try:
@@ -308,21 +355,39 @@ def record_task_outcome(task: Any) -> dict | None:
     if classification:
         intent_hint = (getattr(classification, "normalized_text", "") or "")[:80]
 
-    # Bind reusable tool procedures only when every selected tool used the
-    # same policy snapshot. A task may span a policy change; retaining only the
-    # last fingerprint would make a mixed-policy procedure look current.
+    # Bind reusable procedures only when EVERY selected_candidate entry carries
+    # the same valid policy fingerprint. Mixed, missing or invalid selection
+    # metadata fails closed (no fingerprint is stored, no old one is kept).
+    from memory import _normalize_policy_fingerprint
+
     policy_fingerprint = ""
     selected_fingerprints: list[str] = []
     selected_candidates = 0
     unbound_selection = False
     decision_trace = getattr(task, "decision_trace", None)
-    for trace_entry in getattr(decision_trace, "entries", []) or []:
-        if getattr(trace_entry, "event", "") != "selected_candidate":
+    trace_entries = getattr(decision_trace, "entries", None)
+    if trace_entries is None and isinstance(decision_trace, (list, tuple)):
+        trace_entries = decision_trace
+    for trace_entry in trace_entries or []:
+        if isinstance(trace_entry, dict):
+            event = trace_entry.get("event", "")
+            trace_data = trace_entry.get("data") or {}
+        else:
+            event = getattr(trace_entry, "event", "")
+            trace_data = getattr(trace_entry, "data", {}) or {}
+        if event != "selected_candidate":
             continue
         selected_candidates += 1
-        trace_data = getattr(trace_entry, "data", {}) or {}
-        trace_metadata = trace_data.get("metadata") or {}
-        fingerprint = str(trace_metadata.get("policy_fingerprint") or "").strip()
+        if not isinstance(trace_data, dict):
+            unbound_selection = True
+            continue
+        trace_metadata = trace_data.get("metadata")
+        if not isinstance(trace_metadata, dict):
+            unbound_selection = True
+            continue
+        fingerprint = _normalize_policy_fingerprint(
+            trace_metadata.get("policy_fingerprint")
+        )
         if fingerprint:
             selected_fingerprints.append(fingerprint)
         else:
@@ -335,7 +400,6 @@ def record_task_outcome(task: Any) -> dict | None:
         and len(distinct_fingerprints) == 1
     ):
         policy_fingerprint = next(iter(distinct_fingerprints))
-    if policy_fingerprint:
         policy_binding_status = "bound"
     elif len(distinct_fingerprints) > 1:
         policy_binding_status = "mixed"
@@ -392,6 +456,9 @@ def record_task_outcome(task: Any) -> dict | None:
             "task_type": typ,
             "degraded": degraded,
             "policy_binding_status": policy_binding_status,
+            "selected_candidate_count": selected_candidates,
+            "selected_fingerprint_count": len(distinct_fingerprints),
+            "missing_selection_fingerprint": bool(unbound_selection),
             **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
         },
     )
@@ -412,6 +479,9 @@ def record_task_outcome(task: Any) -> dict | None:
                 "task_type": typ,
                 "degraded": degraded,
                 "policy_binding_status": policy_binding_status,
+                "selected_candidate_count": selected_candidates,
+                "selected_fingerprint_count": len(distinct_fingerprints),
+                "missing_selection_fingerprint": bool(unbound_selection),
                 **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
             },
         )

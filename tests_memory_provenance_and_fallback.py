@@ -559,6 +559,8 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(results, [])
 
     def test_owner_procedure_is_not_mistaken_for_tool_policy_memory(self):
+        # Phase 2: owner procedures that map to tools are policy-bound; they are
+        # reusable only under the same policy snapshot, never unconditionally.
         self.mem.upsert_procedure(
             signature="owner-weather-procedure",
             task_type="owner_action",
@@ -566,7 +568,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             keywords=["wetter"],
             tools_used=["owner:weather"],
             reliability=0.95,
-            metadata={"owner_action_kind": "weather"},
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": "POLICY-B"},
         )
 
         results = self.mem.search_procedures(
@@ -574,6 +576,12 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             current_policy_fingerprint="POLICY-B",
         )
         self.assertEqual([p["signature"] for p in results], ["owner-weather-procedure"])
+        self.assertEqual(
+            self.mem.search_procedures(
+                "zeige wetter", current_policy_fingerprint="POLICY-C"
+            ),
+            [],
+        )
 
 
     def test_memory_admission_rejects_source_quote_unrelated_to_stored_claim(self):
@@ -1095,6 +1103,705 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             current_policy_fingerprint="POLICY-A",
         )
         self.assertEqual([item.memory_id for item in results], [current_id])
+
+
+class TestPolicyFreshnessAndProcedureLifecycle(unittest.TestCase):
+    """Phase 2: stale-procedure reuse, policy fingerprints and lifecycle tracing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "isaac.db"
+        self.env = patch.dict(
+            os.environ,
+            {
+                "ISAAC_DISABLE_VECTOR_MEMORY": "1",
+                "ISAAC_MEMORY_USAGE_PATH": str(Path(self.tmp.name) / "usage.jsonl"),
+            },
+            clear=False,
+        )
+        self.env.start()
+        self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
+        self.db_patch.start()
+        self.mem = Memory()
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def _persistent_registry(self, name: str, *, execute: bool = True, version: int = 1):
+        from isaac_capabilities import PersistentRWXRegistry, RWXPolicy
+
+        path = Path(self.tmp.name) / name
+        registry = PersistentRWXRegistry(path)
+        registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=execute,
+                source="owner-policy",
+                version=version,
+            )
+        )
+        return registry, path
+
+    def test_policy_fingerprint_is_deterministic_order_independent_and_complete(self):
+        import subprocess
+
+        from isaac_capabilities import (
+            PersistentRWXRegistry,
+            RWXPolicy,
+            policy_fingerprint,
+        )
+
+        registry_a, path_a = self._persistent_registry("a.json")
+        registry_a.set_policy(
+            RWXPolicy("tool:isaac.run_shell", execute=False, source="owner-policy", version=2)
+        )
+        fingerprint_a = policy_fingerprint(registry_a)
+        self.assertEqual(len(fingerprint_a), 64)
+        self.assertEqual(policy_fingerprint(registry_a), fingerprint_a)
+        self.assertEqual(policy_fingerprint(registry_a), fingerprint_a)
+
+        # Same final policies, inserted in the opposite order -> same snapshot.
+        path_b = Path(self.tmp.name) / "b.json"
+        registry_b = PersistentRWXRegistry(path_b)
+        registry_b.set_policy(
+            RWXPolicy("tool:isaac.run_shell", execute=False, source="owner-policy", version=2)
+        )
+        registry_b.set_policy(
+            RWXPolicy("tool:isaac.search_web", execute=True, source="owner-policy", version=1)
+        )
+        self.assertEqual(policy_fingerprint(registry_b), fingerprint_a)
+
+        # Same state in a fresh process -> identical fingerprint.
+        script = (
+            "import sys; from isaac_capabilities import PersistentRWXRegistry, policy_fingerprint; "
+            "print(policy_fingerprint(PersistentRWXRegistry(sys.argv[1])))"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script, str(path_a)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), fingerprint_a)
+
+        # Complete snapshot: a policy change changes the fingerprint.
+        registry_changed, _ = self._persistent_registry("changed.json", execute=False, version=2)
+        self.assertNotEqual(policy_fingerprint(registry_changed), fingerprint_a)
+
+        # Base in-memory registry without integrity metadata is deterministic too.
+        from isaac_capabilities import RWXRegistry
+
+        in_memory = RWXRegistry(
+            {
+                "tool:a": RWXPolicy("tool:a", execute=True, source="owner-policy", version=1),
+                "tool:b": RWXPolicy("tool:b", read=True, source="owner-policy", version=1),
+            }
+        )
+        self.assertEqual(policy_fingerprint(in_memory), policy_fingerprint(in_memory))
+        self.assertEqual(len(policy_fingerprint(in_memory)), 64)
+
+    def test_policy_fingerprint_fails_closed_for_missing_or_invalid_registry(self):
+        import json as json_module
+
+        from isaac_capabilities import PersistentRWXRegistry, policy_fingerprint
+
+        self.assertEqual(policy_fingerprint(None), "")
+        self.assertEqual(policy_fingerprint(object()), "")
+
+        _registry, path = self._persistent_registry("tampered.json")
+        payload = json_module.loads(path.read_text(encoding="utf-8"))
+        payload["integrity"]["policies_hash"] = "0" * 64
+        path.write_text(json_module.dumps(payload), encoding="utf-8")
+        tampered = PersistentRWXRegistry(path)
+        self.assertFalse(tampered.integrity_report().get("valid"))
+        self.assertEqual(policy_fingerprint(tampered), "")
+
+        corrupt_path = Path(self.tmp.name) / "corrupt.json"
+        corrupt_path.write_text("{not json", encoding="utf-8")
+        corrupt = PersistentRWXRegistry(corrupt_path)
+        self.assertFalse(corrupt.integrity_report().get("valid"))
+        self.assertEqual(policy_fingerprint(corrupt), "")
+
+    def test_missing_or_invalid_current_policy_blocks_policy_bound_procedures(self):
+        from isaac_capabilities import policy_fingerprint as fp
+
+        registry, _ = self._persistent_registry("current.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="bound-search-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        for current in ("", "bad fingerprint with spaces"):
+            diagnostics = {}
+            self.assertEqual(
+                self.mem.search_procedures(
+                    "synthetic invoice lookup",
+                    current_policy_fingerprint=current,
+                    diagnostics=diagnostics,
+                ),
+                [],
+            )
+            self.assertEqual(diagnostics.get("procedure_memory_blocked_missing_current_policy"), 1)
+            self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+
+        # Missing executor/registry resolution -> fail closed, no reuse.
+        with patch("executor.get_executor", side_effect=RuntimeError("no executor")):
+            diagnostics = {}
+            self.assertEqual(
+                self.mem.search_procedures(
+                    "synthetic invoice lookup", diagnostics=diagnostics
+                ),
+                [],
+            )
+            self.assertEqual(diagnostics.get("current_policy_fingerprint_present"), 0)
+            self.assertEqual(diagnostics.get("procedure_memory_blocked_missing_current_policy"), 1)
+
+    def test_invalid_stored_fingerprint_is_blocked(self):
+        from isaac_capabilities import policy_fingerprint as fp
+
+        registry, _ = self._persistent_registry("valid.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="invalid-fp-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": "not a valid fingerprint!!"},
+        )
+        diagnostics = {}
+        self.assertEqual(
+            self.mem.search_procedures(
+                "synthetic invoice lookup",
+                current_policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            ),
+            [],
+        )
+        self.assertEqual(diagnostics.get("procedure_memory_blocked_invalid"), 1)
+
+    def _task_with_selections(self, selections, *, typ="search", tools=None):
+        from decision_trace import DecisionTrace, TracePhase
+
+        trace = DecisionTrace()
+        for data in selections:
+            trace.add(TracePhase.SELECTION, "selected_candidate", data)
+        return SimpleNamespace(
+            id="task-phase2",
+            typ=SimpleNamespace(value=typ),
+            prompt="synthetic invoice lookup with policy snapshots",
+            beschreibung="synthetic invoice lookup with policy snapshots",
+            used_tools=[{"name": name} for name in (tools or ["web_search"])],
+            score=SimpleNamespace(total=9.0),
+            status=SimpleNamespace(value="done"),
+            classification=None,
+            decision_trace=trace,
+        )
+
+    def test_multiple_identical_fingerprints_in_trace_are_bound_and_reusable(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import build_signature, record_task_outcome
+
+        registry, _ = self._persistent_registry("same.json")
+        fingerprint = fp(registry)
+        task = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": fingerprint}},
+                {"metadata": {"policy_fingerprint": fingerprint}},
+            ],
+            tools=["web_search", "browser"],
+        )
+        record_task_outcome(task)
+        procedure = self.mem.get_procedure_by_signature(build_signature(task))
+        self.assertIsNotNone(procedure)
+        metadata = memory_module._decode_json_object(procedure.get("metadata"))
+        self.assertEqual(metadata.get("policy_fingerprint"), fingerprint)
+        self.assertEqual(metadata.get("policy_binding_status"), "bound")
+        self.assertEqual(metadata.get("selected_candidate_count"), 2)
+        self.assertEqual(
+            [p["signature"] for p in self.mem.search_procedures(
+                "synthetic invoice lookup", current_policy_fingerprint=fingerprint
+            )],
+            [build_signature(task)],
+        )
+
+    def test_policy_change_during_task_blocks_and_never_keeps_last_fingerprint(self):
+        from procedure_memory import build_signature, record_task_outcome
+
+        registry_a, _ = self._persistent_registry("policy-a.json", version=1)
+        registry_b, _ = self._persistent_registry("policy-b.json", execute=False, version=2)
+        from isaac_capabilities import policy_fingerprint as fp
+
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+        self.assertNotEqual(fp_a, fp_b)
+
+        # First run under POLICY-A stores a bound procedure.
+        task_a = self._task_with_selections(
+            [{"metadata": {"policy_fingerprint": fp_a}}]
+        )
+        record_task_outcome(task_a)
+        signature = build_signature(task_a)
+        stored = memory_module._decode_json_object(
+            self.mem.get_procedure_by_signature(signature).get("metadata")
+        )
+        self.assertEqual(stored.get("policy_fingerprint"), fp_a)
+
+        # Second run spans a policy change: first selection A, second B.
+        task_mixed = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": fp_a}},
+                {"metadata": {"policy_fingerprint": fp_b}},
+            ],
+            tools=["web_search", "browser"],
+        )
+        record_task_outcome(task_mixed)
+        mixed = memory_module._decode_json_object(
+            self.mem.get_procedure_by_signature(build_signature(task_mixed)).get("metadata")
+        )
+        self.assertEqual(mixed.get("policy_binding_status"), "mixed")
+        self.assertNotIn("policy_fingerprint", mixed)
+        self.assertNotEqual(mixed.get("policy_fingerprint"), fp_b)
+        mixed_signature = build_signature(task_mixed)
+        for current in (fp_a, fp_b):
+            returned = [
+                p["signature"]
+                for p in self.mem.search_procedures(
+                    "synthetic invoice lookup",
+                    current_policy_fingerprint=current,
+                )
+            ]
+            self.assertNotIn(mixed_signature, returned)
+            if current == fp_b:
+                self.assertNotIn(signature, returned)
+
+    def test_empty_trace_and_incomplete_selection_metadata_are_unbound(self):
+        from decision_trace import DecisionTrace
+        from procedure_memory import record_task_outcome
+
+        cases = []
+        empty_trace = self._task_with_selections([])
+        cases.append(("empty-trace", empty_trace))
+        no_trace = self._task_with_selections([])
+        no_trace.decision_trace = None
+        cases.append(("no-trace", no_trace))
+        missing_data = self._task_with_selections([{"metadata": {}}])
+        cases.append(("missing-fingerprint", missing_data))
+        flat_data = self._task_with_selections([{"policy_fingerprint": "POLICY-A"}])
+        cases.append(("fingerprint-not-in-metadata", flat_data))
+        invalid_fp = self._task_with_selections(
+            [{"metadata": {"policy_fingerprint": "bad fingerprint!!"}}]
+        )
+        cases.append(("invalid-fingerprint", invalid_fp))
+        mixed_with_missing = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": "POLICY-A"}},
+                {"metadata": {}},
+            ]
+        )
+        cases.append(("mixed-with-missing", mixed_with_missing))
+
+        for name, task in cases:
+            with self.subTest(case=name):
+                task.prompt = f"synthetic invoice lookup {name}"
+                task.beschreibung = task.prompt
+                result = record_task_outcome(task)
+                self.assertIsNotNone(result)
+                proc = self.mem.get_procedure_by_signature(result["signature"])
+                metadata = memory_module._decode_json_object(proc.get("metadata"))
+                self.assertNotIn("policy_fingerprint", metadata)
+                self.assertEqual(metadata.get("policy_binding_status"), "unbound")
+                self.assertEqual(
+                    [
+                        p
+                        for p in self.mem.search_procedures(
+                            f"synthetic invoice lookup {name}",
+                            current_policy_fingerprint="POLICY-A",
+                        )
+                        if p.get("signature") == result["signature"]
+                    ],
+                    [],
+                )
+
+    def test_owner_tool_procedure_requires_current_fingerprint(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+        from tool_runtime import _procedure_hints_for_prompt
+
+        registry_a, _ = self._persistent_registry("owner-a.json", version=1)
+        registry_b, _ = self._persistent_registry("owner-b.json", execute=False, version=2)
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+
+        self.mem.upsert_procedure(
+            signature="owner-weather-unbound",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather"},
+        )
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a)
+            self.assertEqual(hints, {})
+            self.assertEqual(category, "")
+            self.assertEqual(_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a), {})
+
+        self.mem.upsert_procedure(
+            signature="owner-weather-unbound",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": fp_a},
+        )
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a)
+            self.assertTrue(hints)
+            self.assertEqual(category, "suche")
+            stale_hints, stale_category = owner_procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_b
+            )
+            self.assertEqual(stale_hints, {})
+            self.assertEqual(stale_category, "")
+
+    def test_owner_preference_and_procedures_without_tool_names(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+
+        registry, _ = self._persistent_registry("prefs.json")
+        fingerprint = fp(registry)
+
+        # Explicitly harmless personal preference: allowed without fingerprint,
+        # but produces no tool hint and no category.
+        self.mem.upsert_procedure(
+            signature="harmless-preference",
+            task_type="owner_preference",
+            intent_hint="mag dunkles design",
+            keywords=["dunkles", "design"],
+            tools_used=["owner:preference"],
+            reliability=0.95,
+            metadata={"procedure_kind": "owner_preference", "owner_action_kind": "preference"},
+        )
+        results = self.mem.search_procedures(
+            "dunkles design", current_policy_fingerprint=""
+        )
+        self.assertEqual([p["signature"] for p in results], ["harmless-preference"])
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("dunkles design", policy_fingerprint=fingerprint)
+            self.assertEqual(hints, {})
+            self.assertEqual(category, "")
+
+        # Safety-relevant wording turns a supposed preference into policy-bound.
+        self.mem.upsert_procedure(
+            signature="preference-with-shell",
+            task_type="owner_preference",
+            intent_hint="dunkles design dann shell befehl ausführen",
+            keywords=["dunkles", "design", "shell"],
+            tools_used=["owner:preference"],
+            reliability=0.95,
+            metadata={"procedure_kind": "owner_preference", "owner_action_kind": "preference"},
+        )
+        prefs_results = [
+            p["signature"]
+            for p in self.mem.search_procedures(
+                "dunkles design shell", current_policy_fingerprint=fingerprint
+            )
+        ]
+        self.assertNotIn("preference-with-shell", prefs_results)
+
+        # Procedure without any tool name is still policy-bound (fail-closed).
+        self.mem.upsert_procedure(
+            signature="no-tool-procedure",
+            task_type="code",
+            intent_hint="shell befehl ausführen",
+            keywords=["shell", "befehl", "code"],
+            tools_used=[],
+            reliability=0.95,
+        )
+        diagnostics = {}
+        self.assertEqual(
+            self.mem.search_procedures(
+                "shell befehl code",
+                current_policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            ),
+            [],
+        )
+        self.assertGreaterEqual(diagnostics.get("procedure_memory_blocked_unbound"), 1)
+
+        self.mem.upsert_procedure(
+            signature="no-tool-procedure",
+            task_type="code",
+            intent_hint="shell befehl ausführen",
+            keywords=["shell", "befehl", "code"],
+            tools_used=[],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        self.assertEqual(
+            [
+                p["signature"]
+                for p in self.mem.search_procedures(
+                    "shell befehl code", current_policy_fingerprint=fingerprint
+                )
+            ],
+            ["no-tool-procedure"],
+        )
+
+    def test_alternative_retrieval_paths_respect_policy_freshness(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+        from tool_runtime import (
+            _procedure_category_hint_for_prompt,
+            _procedure_hints_for_prompt,
+        )
+
+        registry_a, _ = self._persistent_registry("alt-a.json", version=1)
+        registry_b, _ = self._persistent_registry("alt-b.json", execute=False, version=2)
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+
+        self.mem.upsert_procedure(
+            signature="alt-owner-weather",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": fp_a},
+        )
+        self.mem.upsert_procedure(
+            signature="alt-tool-search",
+            task_type="search",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fp_a},
+        )
+
+        with patch("memory.get_memory", return_value=self.mem):
+            diagnostics = {}
+            stale_hints = _procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_b, diagnostics=diagnostics
+            )
+            self.assertEqual(stale_hints, {})
+            self.assertEqual(
+                _procedure_category_hint_for_prompt("zeige wetter", policy_fingerprint=fp_b),
+                "",
+            )
+            self.assertEqual(
+                owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_b),
+                ({}, ""),
+            )
+            self.assertGreaterEqual(diagnostics.get("procedure_memory_blocked_policy_mismatch", 0), 2)
+
+            fresh_hints = _procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_a
+            )
+            self.assertIn("isaac.search_web", fresh_hints)
+
+        # build_retrieval_context resolves the live policy fingerprint itself.
+        with patch.object(memory_module.Memory, "_current_policy_fingerprint", return_value=fp_b):
+            stale_ctx = self.mem.build_retrieval_context("zeige wetter", intent="search")
+            self.assertEqual(stale_ctx.relevant_procedures, [])
+        with patch.object(memory_module.Memory, "_current_policy_fingerprint", return_value=fp_a):
+            fresh_ctx = self.mem.build_retrieval_context("zeige wetter", intent="search")
+            self.assertEqual(
+                sorted(p["signature"] for p in fresh_ctx.relevant_procedures),
+                ["alt-owner-weather", "alt-tool-search"],
+            )
+
+    def test_procedure_lifecycle_diagnostics_and_selection_trace(self):
+        from decision_trace import DecisionTrace
+        from isaac_capabilities import policy_fingerprint as fp
+        import tool_runtime
+        from tool_runtime import _procedure_hints_for_prompt, select_live_tool_for_task
+
+        registry, _ = self._persistent_registry("diag.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="diag-current",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.search_web"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        self.mem.upsert_procedure(
+            signature="diag-stale",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.browser"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": "POLICY-OLD"},
+        )
+
+        diagnostics = {}
+        with patch("memory.get_memory", return_value=self.mem):
+            hints = _procedure_hints_for_prompt(
+                "Suche Wetter Berlin",
+                policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            )
+        self.assertIn("isaac.search_web", hints)
+        self.assertEqual(diagnostics.get("procedure_memory_found"), 2)
+        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), 2)
+        self.assertEqual(diagnostics.get("procedure_memory_selected"), 1)
+        self.assertEqual(diagnostics.get("procedure_memory_blocked_policy_mismatch"), 1)
+        self.assertEqual(diagnostics.get("procedure_hints_procedures_used"), 1)
+        self.assertEqual(diagnostics.get("procedure_hints_injected"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+
+        class _FakeRegistry:
+            def list_tools(self, active_only=True):
+                return [
+                    {
+                        "tool_id": "t:search_web",
+                        "name": "isaac.search_web",
+                        "kind": "mcp",
+                        "category": "suche",
+                        "trust": 80,
+                        "priority": 50,
+                    }
+                ]
+
+            def get(self, identifier):
+                return {"name": "isaac.search_web"}
+
+        async def _no_mcp():
+            return {"tools": [], "source": "local"}
+
+        task = SimpleNamespace(
+            id="task-selection-diagnostics",
+            prompt="Suche Wetter Berlin",
+            decision_trace=DecisionTrace(),
+        )
+        with patch("memory.get_memory", return_value=self.mem), \
+             patch.object(tool_runtime, "get_tool_registry", return_value=_FakeRegistry()), \
+             patch.object(tool_runtime, "discover_mcp_bridge", _no_mcp):
+            decision = asyncio.run(
+                select_live_tool_for_task(
+                    task, task.prompt, 0, policy_registry=registry
+                )
+            )
+
+        self.assertIsNotNone(decision.selected)
+        metadata = decision.metadata
+        self.assertEqual(metadata.get("policy_fingerprint"), fingerprint)
+        self.assertTrue(metadata.get("procedure_hints_used"))
+        proc_diag = metadata.get("procedure_memory") or {}
+        self.assertEqual(proc_diag.get("procedure_memory_selected"), 1)
+        self.assertEqual(proc_diag.get("procedure_memory_blocked_policy_mismatch"), 1)
+        events = [entry.event for entry in task.decision_trace.entries]
+        self.assertIn("procedure_memory_evaluated", events)
+        eval_entry = next(
+            e for e in task.decision_trace.entries if e.event == "procedure_memory_evaluated"
+        )
+        self.assertTrue(eval_entry.data.get("influenced_selection"))
+        self.assertEqual(
+            eval_entry.data.get("procedure_memory", {}).get("procedure_memory_found"), 2
+        )
+
+    def test_executor_trace_covers_authorization_and_execution_lifecycle(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        import executor as executor_module
+        from executor import Executor, Task, TaskType
+        from task_tool_state import get_task_tool_state_store
+        import tool_runtime
+
+        registry, _ = self._persistent_registry("exec.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="exec-current",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.search_web"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+
+        class _FakeRegistry:
+            def list_tools(self, active_only=True):
+                return [
+                    {
+                        "tool_id": "t:search_web",
+                        "name": "isaac.search_web",
+                        "kind": "mcp",
+                        "category": "suche",
+                        "trust": 80,
+                        "priority": 50,
+                    }
+                ]
+
+            def get(self, identifier):
+                return {"name": "isaac.search_web"}
+
+        async def _no_mcp():
+            return {"tools": [], "source": "local"}
+
+        async def _fake_run_selected(selection, prompt, **kwargs):
+            return {"ok": True, "output": "synthetic result", "via": "test", "status_code": 200}
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = registry
+        executor._tool_state = get_task_tool_state_store()
+        executor._notify = lambda task: None
+        executor._checkpoint = lambda *args, **kwargs: None
+        task = Task(
+            id="task-executor-lifecycle",
+            typ=TaskType.SEARCH,
+            prompt="Suche Wetter Berlin",
+            beschreibung="Suche Wetter Berlin",
+        )
+
+        with patch("memory.get_memory", return_value=self.mem), \
+             patch.object(tool_runtime, "get_tool_registry", return_value=_FakeRegistry()), \
+             patch.object(tool_runtime, "discover_mcp_bridge", _no_mcp), \
+             patch.object(executor_module, "run_selected_tool", _fake_run_selected), \
+             patch.object(executor_module, "constitution_gate_for_tool", lambda *a, **k: None):
+            context, next_input = asyncio.run(
+                executor._maybe_use_tool(task, task.prompt, 0, set())
+            )
+
+        self.assertIn("synthetic result", context)
+        events = [entry.event for entry in task.decision_trace.entries]
+        for required_event in (
+            "procedure_memory_evaluated",
+            "selected_candidate",
+            "tool_execution_capability",
+            "tool_authorization_decided",
+            "execution_started",
+            "execution_succeeded",
+        ):
+            self.assertIn(required_event, events)
+        selected_entry = next(
+            e for e in task.decision_trace.entries if e.event == "selected_candidate"
+        )
+        self.assertEqual(
+            selected_entry.data.get("metadata", {}).get("policy_fingerprint"),
+            fingerprint,
+        )
+        self.assertTrue(
+            selected_entry.data.get("metadata", {}).get("procedure_hints_used")
+        )
+        auth_entry = next(
+            e for e in task.decision_trace.entries if e.event == "tool_authorization_decided"
+        )
+        self.assertTrue(auth_entry.data.get("authorized"))
 
 
 if __name__ == "__main__":

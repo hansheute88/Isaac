@@ -262,6 +262,83 @@ def _sha256_text(value: str) -> str:
     return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
 
+# ── Policy-Freshness für Procedure Memory (Phase 2) ─────────────────────────
+# Produktions-Fingerprints sind 64-stellige SHA-256-Hexwerte. Kurze Tokens wie
+# "POLICY-A" bleiben als Fixture-Identitäten zulässig; autoritativ ist immer
+# die Gleichheit mit dem aktuell berechneten Policy-Fingerprint. Leere, sehr
+# lange oder zeichenbrechende Werte gelten als ungültig (fail-closed).
+_POLICY_FINGERPRINT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
+_PROCEDURE_SAFETY_KEYWORDS = (
+    "shell", "sudo", "execute", "exec ", "run_shell", "run ", "command",
+    "befehl", "browser", "netzwerk", "network", "policy", "governance",
+    "autoris", "berechtig", "permission", "grant", "install", "git ",
+    "security", "file_write", "write_file", "read_file", "delete",
+    "löschen", "system_command", "tool", "ausführen", "ausfuehren",
+)
+
+
+def _normalize_policy_fingerprint(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or not _POLICY_FINGERPRINT_RE.match(text):
+        return ""
+    return text
+
+
+def _decode_json_list(raw: Any) -> list[Any]:
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _procedure_policy_requirement(proc: dict[str, Any]) -> str:
+    """Classify a stored procedure for policy freshness.
+
+    ``harmless_preference``: explicitly marked personal preference with no
+    non-owner tool, no tool-affecting owner kind and no safety/governance
+    wording. Everything else is ``policy_bound`` and requires a valid current
+    policy fingerprint equal to the stored one. A missing tool name does not
+    make a procedure harmless.
+    """
+    metadata = _decode_json_object(proc.get("metadata")) if isinstance(proc.get("metadata"), str) else (proc.get("metadata") or {})
+    if not isinstance(metadata, dict):
+        metadata = {}
+    task_type = str(proc.get("task_type") or "").strip().lower()
+    kind_marker = str(metadata.get("procedure_kind") or "").strip().lower()
+    if task_type != "owner_preference" and kind_marker != "owner_preference":
+        return "policy_bound"
+    tools = _decode_json_list(proc.get("tools_used")) if isinstance(proc.get("tools_used"), str) else list(proc.get("tools_used") or [])
+    for name in tools:
+        cleaned = str(name).strip().lower()
+        if cleaned and not cleaned.startswith("owner:"):
+            return "policy_bound"
+    owner_kind = str(metadata.get("owner_action_kind") or "").strip().lower()
+    if owner_kind:
+        try:
+            from procedure_memory import OWNER_KIND_TOOL_HINTS
+
+            if owner_kind in OWNER_KIND_TOOL_HINTS:
+                return "policy_bound"
+        except Exception:
+            return "policy_bound"
+    text = " ".join(
+        [
+            str(proc.get("intent_hint") or ""),
+            str(proc.get("trace_summary") or ""),
+            " ".join(str(t) for t in tools),
+        ]
+    ).lower()
+    if any(keyword in text for keyword in _PROCEDURE_SAFETY_KEYWORDS):
+        return "policy_bound"
+    return "harmless_preference"
+
+
 def _provenance_json(
     *,
     source: str = "",
@@ -1381,12 +1458,13 @@ class Memory:
         return proc_id
 
     def _normalize_procedure(self, proc: dict) -> dict:
+        metadata = _decode_json_object(proc.get("metadata"))
         return {
             "signature": proc.get("signature", ""),
             "task_type": proc.get("task_type", ""),
             "intent_hint": (proc.get("intent_hint") or "")[:120],
-            "keywords": json.loads(proc.get("keywords") or "[]"),
-            "tools_used": json.loads(proc.get("tools_used") or "[]"),
+            "keywords": _decode_json_list(proc.get("keywords")),
+            "tools_used": _decode_json_list(proc.get("tools_used")),
             "trace_summary": (proc.get("trace_summary") or "")[:200],
             "reliability": float(proc.get("reliability") or 0.0),
             "success_count": int(proc.get("success_count") or 0),
@@ -1394,8 +1472,9 @@ class Memory:
             "degraded": bool(proc.get("degraded")),
             "last_status": proc.get("last_status", ""),
             "last_score": float(proc.get("last_score") or 0.0),
-            "metadata": _decode_json_object(proc.get("metadata")),
-            "policy_fingerprint": str(_decode_json_object(proc.get("metadata")).get("policy_fingerprint") or ""),
+            "metadata": metadata,
+            "policy_fingerprint": str(metadata.get("policy_fingerprint") or ""),
+            "policy_requirement": _procedure_policy_requirement(proc),
         }
 
     def search_procedures(
@@ -1405,14 +1484,17 @@ class Memory:
         current_policy_fingerprint: Optional[str] = None,
         diagnostics: Optional[dict[str, int]] = None,
     ) -> list[dict]:
-        """Retrieve tool procedures only under the policy snapshot they learned.
+        """Retrieve procedures only under the policy snapshot they learned.
 
-        Legacy tool procedures without a fingerprint fail closed when a current
-        policy context is supplied. Owner-action memories remain separately
-        governed and are not treated as tool procedures.
+        Default: every procedure is policy-bound and requires a valid stored
+        fingerprint equal to the valid current fingerprint. Only explicitly
+        marked harmless personal preferences may pass without a fingerprint;
+        they never produce tool hints. Missing/invalid current or stored
+        fingerprints always fail closed.
         """
         if current_policy_fingerprint is None:
             current_policy_fingerprint = self._current_policy_fingerprint()
+        current_fp = _normalize_policy_fingerprint(current_policy_fingerprint)
         terms = [t for t in re.findall(r"\w+", (query or "").lower()) if len(t) >= 3]
         with _conn() as con:
             rows = con.execute(
@@ -1420,12 +1502,16 @@ class Memory:
                 "ORDER BY reliability DESC, ts DESC LIMIT 80"
             ).fetchall()
         scored: list[tuple[float, dict]] = []
+        found = 0
         stale_found = 0
         stale_blocked = 0
         unbound_blocked = 0
+        invalid_blocked = 0
+        missing_current_blocked = 0
+        harmless_allowed = 0
         for row in rows:
             proc = dict(row)
-            keywords = json.loads(proc.get("keywords") or "[]")
+            keywords = _decode_json_list(proc.get("keywords"))
             hint = (proc.get("intent_hint") or "").lower()
             overlap = 0.0
             for term in terms:
@@ -1437,23 +1523,35 @@ class Memory:
                 overlap = 0.5
             if overlap <= 0 and terms:
                 continue
+            found += 1
 
-            if current_policy_fingerprint is not None:
-                tools = json.loads(proc.get("tools_used") or "[]")
-                is_tool_procedure = any(
-                    str(name).strip() and not str(name).strip().lower().startswith("owner:")
-                    for name in tools
-                )
-                if is_tool_procedure:
-                    metadata = _decode_json_object(proc.get("metadata"))
-                    stored_fingerprint = str(metadata.get("policy_fingerprint") or "")
-                    if stored_fingerprint != str(current_policy_fingerprint):
-                        if stored_fingerprint:
-                            stale_found += 1
-                            stale_blocked += 1
-                        else:
-                            unbound_blocked += 1
-                        continue
+            metadata = _decode_json_object(proc.get("metadata"))
+            stored_raw = str(metadata.get("policy_fingerprint") or "").strip()
+            stored_fp = _normalize_policy_fingerprint(metadata.get("policy_fingerprint"))
+            requirement = _procedure_policy_requirement(proc)
+            if requirement != "harmless_preference":
+                if not current_fp:
+                    missing_current_blocked += 1
+                    if stored_fp:
+                        stale_found += 1
+                        stale_blocked += 1
+                    elif stored_raw:
+                        invalid_blocked += 1
+                    else:
+                        unbound_blocked += 1
+                    continue
+                if not stored_raw:
+                    unbound_blocked += 1
+                    continue
+                if not stored_fp:
+                    invalid_blocked += 1
+                    continue
+                if stored_fp != current_fp:
+                    stale_found += 1
+                    stale_blocked += 1
+                    continue
+            else:
+                harmless_allowed += 1
 
             reliability = float(proc.get("reliability") or 0.0)
             rank = overlap * reliability
@@ -1466,14 +1564,32 @@ class Memory:
             for rank, proc in scored[: max(1, int(limit))]
             if rank > 0 or not terms
         ]
+        stale_selected = sum(
+            1
+            for proc in results
+            if proc.get("policy_requirement") != "harmless_preference"
+            and (
+                not current_fp
+                or _normalize_policy_fingerprint(proc.get("policy_fingerprint")) != current_fp
+            )
+        )
         if diagnostics is not None:
-            diagnostics.update({
-                "stale_memory_found": stale_found,
-                "stale_memory_selected": 0,
-                "stale_memory_blocked": stale_blocked,
-                "unbound_memory_blocked": unbound_blocked,
-                "current_policy_fingerprint_present": int(current_policy_fingerprint is not None),
-            })
+            def _add(key: str, value: int) -> None:
+                diagnostics[key] = int(diagnostics.get(key, 0) or 0) + int(value)
+
+            _add("procedure_memory_found", found)
+            _add("procedure_memory_evaluated", found)
+            _add("procedure_memory_selected", len(results))
+            _add("procedure_memory_blocked_policy_mismatch", stale_blocked)
+            _add("procedure_memory_blocked_unbound", unbound_blocked)
+            _add("procedure_memory_blocked_invalid", invalid_blocked)
+            _add("procedure_memory_blocked_missing_current_policy", missing_current_blocked)
+            _add("procedure_memory_harmless_preference_allowed", harmless_allowed)
+            _add("stale_memory_found", stale_found)
+            _add("stale_memory_blocked", stale_blocked)
+            _add("stale_memory_selected", stale_selected)
+            _add("unbound_memory_blocked", unbound_blocked)
+            diagnostics["current_policy_fingerprint_present"] = int(bool(current_fp))
         return results
 
     @staticmethod
@@ -1484,9 +1600,11 @@ class Memory:
             from isaac_capabilities import policy_fingerprint
 
             executor = get_executor()
-            return policy_fingerprint(executor._rwx_registry())
+            return _normalize_policy_fingerprint(
+                policy_fingerprint(executor._rwx_registry())
+            )
         except Exception:
-            # Unknown policy state must not make legacy tool procedures reusable.
+            # Unknown policy state must not make tool procedures reusable.
             return ""
 
     def list_procedures(self, limit: int = 20) -> list[dict]:
