@@ -490,6 +490,70 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(reloaded.admission_status, "ADMITTED")
         self.assertEqual(reloaded.admission_evidence["source_hash"], admitted.admission_evidence["source_hash"])
 
+    def test_admitted_memory_is_not_retrieved_after_source_revocation(self):
+        entry, admitted = self._admit_fixture(
+            "synthetic.revoked-source",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+
+        self._trusted_sources = {}
+        self.trusted_sources_path.write_text(
+            json.dumps({
+                "schema": "isaac.trusted_memory_sources.v1",
+                "sources": {},
+            }),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "synthetic.revoked-source",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+
+    def test_registry_rejects_symlinked_registry_file(self):
+        source_text = "Policy B: A signed authorization is required."
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        target = Path(self.tmp.name) / "owner-registry.json"
+        target.write_text(
+            json.dumps({
+                "schema": "isaac.trusted_memory_sources.v1",
+                "sources": {"synthetic-fixture-source": {"sha256": digest}},
+            }),
+            encoding="utf-8",
+        )
+        os.chmod(target, 0o600)
+        self.trusted_sources_path.symlink_to(target)
+
+        _entry, result = self._admit_fixture(
+            "synthetic.symlinked-registry",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_registry_rejects_group_or_world_writable_file(self):
+        source_text = "Policy B: A signed authorization is required."
+        self._trust_fixture_source("synthetic-fixture-source", source_text)
+        os.chmod(self.trusted_sources_path, 0o666)
+
+        _entry, result = self._admit_fixture(
+            "synthetic.insecure-registry-mode",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
     def test_caller_boolean_cannot_establish_source_trust(self):
         _entry, result = self._admit_fixture(
             "synthetic.caller-asserted-trust",
