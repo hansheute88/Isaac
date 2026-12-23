@@ -11,7 +11,7 @@ dokumentierten Vertrag.
 | Welche Daten? | `key`, `value`, `epistemic_class`, `source`, `confidence`, `admission_status`, `admission_evidence` |
 | Wer darf schreiben? | `add_epistemic_memory()` (immer `TENTATIVE`), `admit_epistemic_memory()` (Statuswechsel), `mark_contradicted()` / `resolve_contradiction()` (→ `REVOKED`), `mark_verified()` (nur `ADMITTED`), `link_evidence_to_memory()` |
 | Vertrauensstatus | Standard `TENTATIVE`. `ADMITTED` nur nach bestandener Admission. `REJECTED` bei jedem fehlgeschlagenen Gate. `REVOKED` nach Widerspruch. |
-| Validierung | Admission-Gates: Source-ID vorhanden, SHA-256 des Quelltexts stimmt, Zitat wörtlich in Quelle, Claim wörtlich im Zitat, kein negierender Widerspruch, expliziter gültiger `policy_fingerprint`, `trusted_source is True`, registrierter Semantik-Verifier liefert `supported`. |
+| Validierung | Admission-Gates: Source-ID vorhanden, SHA-256 des Quelltexts stimmt, Zitat wörtlich in Quelle, Claim wörtlich im Zitat, kein negierender Widerspruch, expliziter gültiger `policy_fingerprint`, `trusted_source is True` **und** `source_id` + berechneter SHA-256 stimmen exakt mit der lokalen Quellen-Registry `data/trusted_memory_sources.json` überein, registrierter Semantik-Verifier liefert `supported`. |
 | Verifier-Vertrag | `register_semantic_verifier(verifier_id, version=, method=, evaluator=)` registriert eine Prüfinstanz im Prozess. Der Aufrufer liefert nur `verifier_id` und eine Behauptung (`semantic_verification`); das Urteil kommt ausschließlich vom registrierten Evaluator. Das Ergebnis wird mit `verifier_id`, Version, Methode, Claim-/Quote-/Source-Hash und `verification_record_hash` in `admission_evidence` gebunden. Fehlender, unbekannter, abstürzender oder ablehnender Verifier ⇒ `REJECTED` (fail-closed). Ohne registrierten Verifier bleibt Admission zu. |
 | Abruf | `search_epistemic_memories()` liefert standardmäßig nur `ADMITTED`; diese benötigen einen gültigen gespeicherten Fingerprint und einen gültigen, identischen aktuellen Fingerprint. Fehlende/ungültige Werte blockieren die Wiederverwendung (fail-closed). `policy_version` ist kein Ersatz für den Fingerprint. `build_retrieval_context()` / `format_retrieval_context()` und der DIVA-Bias-Pfad in `search_facts()` nutzen nur diesen Default. `get_epistemic_memory(id|key)` ist ein direkter Einzel-Lookup (Admin/Test) und kein Retrieval-Pfad. |
 | Migration | Alte Zeilen ohne Admission-Spalten erhalten per `_migrate_epistemic_memories()` `admission_status='TENTATIVE'`; keine automatische Privilegierung. |
@@ -89,10 +89,9 @@ stellt die bisherige Baseline für Vergleiche wieder her.
 | Externe Adapter (`external_memory`, Mem0/Cognee/Letta) | Standardmäßig aus (opt-in), fail-soft; Treffer landen nur in `semantic_context`/`preferences_context` und werden nicht als `ADMITTED`-Epistemic-Eintrag gespeichert. |
 | Vektor-Memory (`vector_memory`) | Optional (`ISAAC_DISABLE_VECTOR_MEMORY=1` deaktiviert); liefert nur `semantic_context`, kein Admission-Status. |
 
-## 5. Bekannte Grenzen (Phase 1, nicht Teil der Korrektur)
+## 5. Bekannte Grenzen (Phase 1)
 
-- `trusted_source` ist eine explizite Aufrufer-Erklärung; eine registrierte
-  Quellen-Registry existiert noch nicht.
+- `trusted_source=True` ist allein kein Vertrauensnachweis. Admission verlangt zusätzlich einen exakten Treffer in `trusted_memory_sources.json` (Schema `isaac.trusted_memory_sources.v1`, `sources.<source_id>.sha256`). Die Registry wird vom Memory-Modul nur gelesen; fehlende, fehlerhafte oder abweichende Einträge blockieren Admission (fail-closed). Sie muss lokal vom Owner gepflegt und gegen Schreibzugriff durch Isaac/Agenten sowie andere nicht autorisierte Prozesse geschützt werden. Die SHA-256-Bindung pinnt den exakten Dokumentinhalt; sie beweist nicht selbst die Identität des Herausgebers oder die Wahrheit des Inhalts. Ein Prozess-/OS-Angreifer mit Schreibrechten auf die Registry kann die Vertrauensentscheidung weiterhin verändern.
 - Semantische Verifier müssen von vertrauenswürdigem Prozesscode registriert
   werden; es gibt keinen vorkonfigurierten Verifier (fail-closed by default).
 - `get_epistemic_memory()` liefert Einträge unabhängig vom Status
