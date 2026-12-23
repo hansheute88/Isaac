@@ -2221,7 +2221,12 @@ class Memory:
         vid = str(verifier_id or "").strip()
         claimed_semantic = str(semantic_verification or "").strip()
         source_id_clean = str(source_id or "").strip()
+        policy_fingerprint_clean = _normalize_policy_fingerprint(policy_fingerprint)
         reason_codes: list[str] = []
+        if not str(policy_fingerprint or "").strip():
+            reason_codes.append("policy_fingerprint_missing")
+        elif not policy_fingerprint_clean:
+            reason_codes.append("policy_fingerprint_invalid")
         if not source_id_clean:
             reason_codes.append("source_id_missing")
         if not str(source_hash or "").strip() or str(source_hash).lower() != computed_hash:
@@ -2301,7 +2306,7 @@ class Memory:
             "semantic_verification": claimed_semantic,
             "verifier_id": vid,
             "policy_version": str(policy_version or ""),
-            "policy_fingerprint": str(policy_fingerprint or policy_version or "").strip(),
+            "policy_fingerprint": policy_fingerprint_clean,
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "verifier": verifier_evidence,
             "verification_record_hash": verification_record_hash,
@@ -2412,7 +2417,9 @@ class Memory:
         """Search admitted knowledge and reject policy-bound entries from stale snapshots."""
         if current_policy_fingerprint is None:
             current_policy_fingerprint = self._current_policy_fingerprint()
-        current_policy_fingerprint = str(current_policy_fingerprint or "").strip()
+        current_policy_fingerprint = _normalize_policy_fingerprint(
+            current_policy_fingerprint
+        )
         clauses = ["(key LIKE ? OR value LIKE ?)"]
         params: list[Any] = [f"%{query}%", f"%{query}%"]
         if epistemic_class:
@@ -2435,16 +2442,17 @@ class Memory:
         for row in rows:
             r = dict(row)
             admission_evidence = _decode_json_object(r.get("admission_evidence"))
-            stored_policy_fingerprint = str(
-                admission_evidence.get("policy_fingerprint")
-                or admission_evidence.get("policy_version")
-                or ""
-            ).strip()
-            if (
-                stored_policy_fingerprint
-                and stored_policy_fingerprint != current_policy_fingerprint
-            ):
-                continue
+            admission_status = str(r.get("admission_status") or "TENTATIVE")
+            if admission_status == MemoryAdmissionStatus.ADMITTED.value:
+                stored_policy_fingerprint = _normalize_policy_fingerprint(
+                    admission_evidence.get("policy_fingerprint")
+                )
+                if (
+                    not current_policy_fingerprint
+                    or not stored_policy_fingerprint
+                    or stored_policy_fingerprint != current_policy_fingerprint
+                ):
+                    continue
             eclass_str = r.get("epistemic_class", "OBSERVATION")
             try:
                 eclass = EpistemicClass(eclass_str)
