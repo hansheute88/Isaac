@@ -379,13 +379,16 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
     if not hasattr(os, "geteuid") or not hasattr(os, "O_NOFOLLOW"):
         return {}
 
-    path = Path(os.path.abspath(os.fspath(TRUSTED_MEMORY_SOURCES_PATH)))
     try:
+        path = Path(os.path.abspath(os.fspath(TRUSTED_MEMORY_SOURCES_PATH)))
         # Reject symlinks in every component, including the registry file.
         current = Path(path.anchor)
         for part in path.parts[1:]:
             current = current / part
-            if stat.S_ISLNK(os.lstat(current).st_mode):
+            component_stat = os.lstat(current)
+            if stat.S_ISLNK(component_stat.st_mode):
+                return {}
+            if current == path and not stat.S_ISREG(component_stat.st_mode):
                 return {}
 
         directory_stat = os.stat(path.parent, follow_symlinks=False)
@@ -397,7 +400,12 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
         ):
             return {}
 
-        flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        flags = (
+            os.O_RDONLY
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         fd = os.open(os.fspath(path), flags)
         try:
             file_stat = os.fstat(fd)
@@ -436,7 +444,10 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
             return parsed
 
         registry = json.loads(raw_registry, object_pairs_hook=reject_duplicate_keys)
-    except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
+    except (
+        OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError,
+        RecursionError,
+    ):
         return {}
 
     if not isinstance(registry, dict) or registry.get("schema") != "isaac.trusted_memory_sources.v1":
