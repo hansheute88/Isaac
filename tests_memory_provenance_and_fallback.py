@@ -599,6 +599,37 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 )
                 self.assertEqual(result.admission_status, "REJECTED")
 
+    def test_stale_procedure_rows_cannot_starve_current_candidate(self):
+        for index in range(81):
+            self.mem.upsert_procedure(
+                signature=f"stale-invoice-procedure-{index}",
+                task_type="search",
+                intent_hint="synthetic invoice lookup",
+                keywords=["synthetic", "invoice", "lookup"],
+                tools_used=["web_search"],
+                reliability=0.99,
+                metadata={"policy_fingerprint": "POLICY-OLD"},
+            )
+        self.mem.upsert_procedure(
+            signature="current-invoice-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["web_search"],
+            reliability=0.10,
+            metadata={"policy_fingerprint": "POLICY-CURRENT"},
+        )
+
+        results = self.mem.search_procedures(
+            "synthetic invoice lookup",
+            limit=1,
+            current_policy_fingerprint="POLICY-CURRENT",
+        )
+        self.assertEqual(
+            [item["signature"] for item in results],
+            ["current-invoice-procedure"],
+        )
+
     def test_policy_bound_procedure_is_not_reused_after_policy_change(self):
         self.mem.upsert_procedure(
             signature="procedure-policy-bound",
