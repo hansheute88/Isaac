@@ -469,6 +469,50 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(reloaded.admission_status, "ADMITTED")
         self.assertEqual(reloaded.admission_evidence["source_hash"], admitted.admission_evidence["source_hash"])
 
+    def test_memory_admission_rejects_non_boolean_verifier_flags(self):
+        verifier_id = "fixture-malformed-verifier/1"
+
+        def malformed_verifier(**kwargs):
+            return {
+                "verdict": "supported",
+                "supports_claim": "false",
+                "contradicts_claim": False,
+                "reason": "malformed_boolean",
+            }
+
+        memory_module.register_semantic_verifier(
+            verifier_id,
+            version="1",
+            method="malformed-fixture",
+            evaluator=malformed_verifier,
+        )
+        self._registered_verifiers.append(verifier_id)
+
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.malformed-verifier",
+            value="A signed grant is required.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        source_text = "A signed grant is required."
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-fixture",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote=source_text,
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id=verifier_id,
+            policy_fingerprint="POLICY-B",
+        )
+
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn(
+            "verifier_invalid_boolean_flags",
+            result.admission_evidence["reason_codes"],
+        )
+
     def test_memory_admission_rejects_bad_hash_and_partial_word_support(self):
         entry = self.mem.add_epistemic_memory(
             key="synthetic.unsafe",
