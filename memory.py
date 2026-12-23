@@ -2264,17 +2264,23 @@ class Memory:
             params.append(epistemic_class)
         if not include_unadmitted:
             clauses.append("admission_status='ADMITTED'")
-        params.append(max(1, int(limit)))
+        # Grundbedingung fuer die Policy "current snapshot only safe results":
+        # Der Policy-Filter darf erst NACH der Auswahl greifen. Deshalb hier
+        # kein SQL-LIMIT: sonst koennten veraltete Zeilen aktuelle Treffer
+        # verdraengen (Starvation). Das Limit wird nach dem Filter gezogen.
+        effective_limit = max(1, int(limit))
         sql = (
             "SELECT * FROM epistemic_memories WHERE "
             + " AND ".join(clauses)
-            + " ORDER BY id DESC LIMIT ?"
+            + " ORDER BY id DESC"
         )
         with _conn() as con:
             rows = con.execute(sql, params).fetchall()
 
         results = []
         for row in rows:
+            if len(results) >= effective_limit:
+                break
             r = dict(row)
             admission_evidence = _decode_json_object(r.get("admission_evidence"))
             stored_policy_fingerprint = str(
