@@ -308,17 +308,39 @@ def record_task_outcome(task: Any) -> dict | None:
     if classification:
         intent_hint = (getattr(classification, "normalized_text", "") or "")[:80]
 
-    # Bind reusable tool procedures to the policy snapshot present at selection.
+    # Bind reusable tool procedures only when every selected tool used the
+    # same policy snapshot. A task may span a policy change; retaining only the
+    # last fingerprint would make a mixed-policy procedure look current.
     policy_fingerprint = ""
+    selected_fingerprints: list[str] = []
+    selected_candidates = 0
+    unbound_selection = False
     decision_trace = getattr(task, "decision_trace", None)
     for trace_entry in getattr(decision_trace, "entries", []) or []:
         if getattr(trace_entry, "event", "") != "selected_candidate":
             continue
+        selected_candidates += 1
         trace_data = getattr(trace_entry, "data", {}) or {}
         trace_metadata = trace_data.get("metadata") or {}
-        fingerprint = str(trace_metadata.get("policy_fingerprint") or "")
+        fingerprint = str(trace_metadata.get("policy_fingerprint") or "").strip()
         if fingerprint:
-            policy_fingerprint = fingerprint
+            selected_fingerprints.append(fingerprint)
+        else:
+            unbound_selection = True
+
+    distinct_fingerprints = set(selected_fingerprints)
+    if (
+        selected_candidates > 0
+        and not unbound_selection
+        and len(distinct_fingerprints) == 1
+    ):
+        policy_fingerprint = next(iter(distinct_fingerprints))
+    if policy_fingerprint:
+        policy_binding_status = "bound"
+    elif len(distinct_fingerprints) > 1:
+        policy_binding_status = "mixed"
+    else:
+        policy_binding_status = "unbound"
 
     existing = mem.get_procedure_by_signature(signature)
     old_rel = float(existing.get("reliability", 0.5)) if existing else 0.5
@@ -369,6 +391,7 @@ def record_task_outcome(task: Any) -> dict | None:
             "tools": tools,
             "task_type": typ,
             "degraded": degraded,
+            "policy_binding_status": policy_binding_status,
             **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
         },
     )
@@ -388,6 +411,7 @@ def record_task_outcome(task: Any) -> dict | None:
                 "tools": tools,
                 "task_type": typ,
                 "degraded": degraded,
+                "policy_binding_status": policy_binding_status,
                 **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
             },
         )
