@@ -536,5 +536,35 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual([p["signature"] for p in results], ["owner-weather-procedure"])
 
 
+    def test_memory_admission_rejects_source_quote_unrelated_to_stored_claim(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.claim-mismatch",
+            value="A signed authorization is required for every execution.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        source_text = (
+            "POLICY-B: The dashboard uses a dark background. "
+            "This passage says nothing about execution authorization."
+        )
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-b-unrelated-fixture",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="The dashboard uses a dark background.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_version="POLICY-B",
+        )
+
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn(
+            "claim_not_supported",
+            result.admission_evidence["reason_codes"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
