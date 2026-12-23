@@ -71,7 +71,8 @@ jobs:
             tests_goal_completion \
             tests_prove_the_kernel \
             tests_sentry_privacy_defaults \
-            tests_memory_provenance_and_fallback
+            tests_memory_provenance_and_fallback \
+            tests_phase3_memory_experiment
 
       - name: Run visual watchdog tests
         run: python -m unittest discover -s scripts/isaac_watch -p 'test_*.py'
