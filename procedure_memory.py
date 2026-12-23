@@ -6,7 +6,9 @@ Erfolgreiche und fehlerhafte Task-Pfade als wiederverwendbare Verfahren speicher
 
 import hashlib
 import logging
+import os
 import re
+from datetime import datetime
 from typing import Any
 
 from learning_policy import bounded_update
@@ -89,6 +91,132 @@ def _extract_keywords(text: str, limit: int = 6) -> list[str]:
     return seen[:limit]
 
 
+# ── Adaptive Memory Selection (Phase 4, Abschnitt 19) ─────────────────────────
+# Nur Faktoren, die im Bestand messbar sind und per Regressionstest belegt
+# werden. Policy-Freshness bleibt ein hartes Gate VOR dieser Bewertung und ist
+# nicht abschaltbar. ``DISABLED_ADAPTIVE_FACTORS`` dient ausschließlich der
+# Ablationsmessung in Tests/Experiment, nie dem Produktionspfad.
+ADAPTIVE_MIN_RELIABILITY = 0.45
+PROCEDURE_HINT_TOP_K = 3
+PROCEDURE_RECENCY_HALF_LIFE_DAYS = 90.0
+DISABLED_ADAPTIVE_FACTORS: set[str] = set()
+
+
+def adaptive_selection_enabled() -> bool:
+    raw = str(os.environ.get("ISAAC_ADAPTIVE_SELECTION", "1")).strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def _clamp01(value: Any) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def procedure_evidence_ratio(success_count: Any, failure_count: Any) -> float:
+    """Laplace-geglättete Erfolgsquote: kleine Stichproben bleiben unsicher."""
+    try:
+        success = max(0.0, float(success_count or 0))
+        failure = max(0.0, float(failure_count or 0))
+    except (TypeError, ValueError):
+        success, failure = 0.0, 0.0
+    return (success + 1.0) / (success + failure + 2.0)
+
+
+def procedure_recency_factor(ts: Any, *, now: datetime | None = None) -> float:
+    """Milder Altersfaktor der letzten Evidenz; fehlender Stempel = neutral."""
+    if "recency" in DISABLED_ADAPTIVE_FACTORS:
+        return 1.0
+    raw = str(ts or "").strip()
+    if not raw:
+        return 1.0
+    parsed: datetime | None = None
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+    ):
+        try:
+            parsed = datetime.strptime(raw, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        return 1.0
+    ref = now or datetime.now()
+    age_days = max(0.0, (ref - parsed).total_seconds() / 86400.0)
+    return 1.0 / (1.0 + age_days / PROCEDURE_RECENCY_HALF_LIFE_DAYS)
+
+
+def procedure_relevance_overlap(
+    keywords: Any, intent_hint: str, terms: list[str]
+) -> float:
+    """Bestehende Aufgabenrelevanz: Keyword-Treffer voll, Hinweis-Treffer halb."""
+    if isinstance(keywords, str):
+        try:
+            import json
+
+            keywords = json.loads(keywords)
+        except (ValueError, TypeError):
+            keywords = []
+    kw_list = [str(k).lower() for k in (keywords or []) if str(k).strip()]
+    hint = str(intent_hint or "").lower()
+    overlap = 0.0
+    for term in terms:
+        if any(term in kw or kw in term for kw in kw_list):
+            overlap += 1.0
+        elif term in hint:
+            overlap += 0.5
+    if not terms:
+        overlap = 0.5
+    return overlap
+
+
+def procedure_selection_factors(
+    proc: dict,
+    *,
+    overlap: float | None = None,
+    terms: list[str] | None = None,
+    now: datetime | None = None,
+) -> dict[str, float]:
+    """Bewertet einen bereits policy-geprüften Prozedur-Kandidaten.
+
+    Faktoren: Relevanz (Aufgabenbezug), Vertrauen (Reliabilität + gewichtete
+    Evidenz), Unsicherheit (degraded), Aktualität (Alter der Evidenz).
+    """
+    disabled = DISABLED_ADAPTIVE_FACTORS
+    if overlap is None:
+        overlap = procedure_relevance_overlap(
+            proc.get("keywords"), proc.get("intent_hint", ""), terms or []
+        )
+    reliability = _clamp01(proc.get("reliability"))
+    evidence = procedure_evidence_ratio(
+        proc.get("success_count"), proc.get("failure_count")
+    )
+    if "evidence" in disabled:
+        evidence_component = reliability
+    else:
+        evidence_component = 0.7 * reliability + 0.3 * evidence
+    trust = 1.0 if "trust" in disabled else _clamp01(evidence_component)
+    degraded_factor = 1.0
+    if proc.get("degraded") and "uncertainty" not in disabled:
+        degraded_factor = 0.35
+    recency = procedure_recency_factor(proc.get("ts"), now=now)
+    relevance = 0.5 if "relevance" in disabled else float(overlap)
+    rank = relevance * trust * degraded_factor * recency
+    return {
+        "relevance": round(float(overlap), 4),
+        "reliability": round(reliability, 4),
+        "evidence": round(evidence, 4),
+        "trust": round(trust, 4),
+        "degraded_factor": round(degraded_factor, 4),
+        "recency": round(recency, 4),
+        "rank": round(rank, 6),
+    }
+
+
 def _tool_names(task: Any) -> list[str]:
     names: list[str] = []
     for entry in getattr(task, "used_tools", None) or []:
@@ -154,36 +282,90 @@ def _owner_kind_from_procedure(proc: dict) -> str:
     return ""
 
 
-def owner_procedure_hints_for_prompt(prompt: str) -> tuple[dict[str, float], str]:
-    """Liefert Tool-Boosts und Kategorie aus erfolgreichen Owner-Verfahren."""
-    from memory import get_memory
-
+def _owner_hints_from_procedures(
+    procedures: list[dict], diagnostics: dict | None = None
+) -> tuple[dict[str, float], str]:
+    """Tool-Boosts/Kategorie aus bereits policy-gefilterten Owner-Verfahren."""
     hints: dict[str, float] = {}
     category = ""
-    try:
-        procedures = get_memory().search_procedures(prompt, limit=6)
-    except Exception:
-        return hints, category
-
-    for proc in procedures:
+    used_procedures = 0
+    for proc in procedures or []:
         if proc.get("degraded"):
             continue
         owner_kind = _owner_kind_from_procedure(proc)
         if not owner_kind:
             continue
+        # Nur explizit tool-zuordenbare Owner-Kategorien dürfen wirken.
+        if owner_kind not in OWNER_KIND_TOOL_HINTS:
+            continue
+        # Owner-Verfahren, die Tool-Auswahl beeinflussen, müssen policy-gebunden
+        # sein; search_procedures hat sie bereits gefiltert. Doppelte Sicherung:
+        if proc.get("policy_requirement") != "harmless_preference":
+            stored = str(proc.get("policy_fingerprint") or "").strip()
+            if not stored:
+                continue
 
         rel = float(proc.get("reliability") or 0.0)
-        if rel < 0.45:
-            continue
-        boost = min(20.0, rel * 14.0)
+        adaptive = adaptive_selection_enabled()
+        if adaptive:
+            if "trust" not in DISABLED_ADAPTIVE_FACTORS and rel < ADAPTIVE_MIN_RELIABILITY:
+                continue
+            if proc.get("degraded") and "uncertainty" not in DISABLED_ADAPTIVE_FACTORS:
+                if diagnostics is not None:
+                    diagnostics["procedure_hints_degraded_suppressed"] = int(
+                        diagnostics.get("procedure_hints_degraded_suppressed", 0) or 0
+                    ) + 1
+                continue
+            factors = procedure_selection_factors(proc)
+            boost = min(20.0, 14.0 * factors["trust"] * factors["recency"])
+        else:
+            if rel < 0.45:
+                continue
+            boost = min(20.0, rel * 14.0)
+        injected_any = False
         for tool_name in OWNER_KIND_TOOL_HINTS.get(owner_kind, []):
             key = str(tool_name).strip().lower()
             if key:
                 hints[key] = max(hints.get(key, 0.0), boost)
+                injected_any = True
         cat = OWNER_KIND_CATEGORY_HINTS.get(owner_kind, "")
         if cat and not category:
             category = cat
+        if injected_any:
+            used_procedures += 1
+    if diagnostics is not None:
+        diagnostics["procedure_hints_owner_procedures_used"] = int(
+            diagnostics.get("procedure_hints_owner_procedures_used", 0) or 0
+        ) + used_procedures
+        diagnostics["procedure_hints_owner_tools"] = len(hints)
+        diagnostics["procedure_hints_category_from_owner"] = int(bool(category))
     return hints, category
+
+
+def owner_procedure_hints_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> tuple[dict[str, float], str]:
+    """Liefert Tool-Boosts nur aus Owner-Verfahren mit aktueller Policy-Bindung.
+
+    Owner-Herkunft befreit nicht von der Freshness-Prüfung: Tool-beeinflussende
+    Owner-Verfahren sind policy-gebunden und werden in search_procedures()
+    gegen den aktuellen Fingerprint geprüft. Harmlose Präferenzen (ohne
+    Tool-Zuordnung) erzeugen hier bewusst keinen Boost und keine Kategorie.
+    """
+    from memory import get_memory
+
+    try:
+        procedures = get_memory().search_procedures(
+            prompt,
+            limit=6,
+            current_policy_fingerprint=policy_fingerprint,
+            diagnostics=diagnostics,
+        )
+    except Exception:
+        return {}, ""
+    return _owner_hints_from_procedures(procedures, diagnostics)
 
 
 def record_owner_action_outcome(
@@ -237,6 +419,18 @@ def record_owner_action_outcome(
         status = "failed"
         score = 3.0
 
+    from memory import _normalize_policy_fingerprint
+
+    current_fingerprint = _normalize_policy_fingerprint(
+        mem._current_policy_fingerprint()
+    )
+    owner_metadata: dict[str, Any] = {
+        "owner_action_kind": action_kind,
+        "policy_binding_status": "bound" if current_fingerprint else "unbound",
+    }
+    if current_fingerprint:
+        owner_metadata["policy_fingerprint"] = current_fingerprint
+
     proc_id = mem.upsert_procedure(
         signature=signature,
         task_type="owner_action",
@@ -251,7 +445,7 @@ def record_owner_action_outcome(
         last_score=score,
         last_status=status,
         degraded=degraded,
-        metadata={"owner_action_kind": action_kind},
+        metadata=owner_metadata,
     )
 
     try:
@@ -302,6 +496,57 @@ def record_task_outcome(task: Any) -> dict | None:
     if classification:
         intent_hint = (getattr(classification, "normalized_text", "") or "")[:80]
 
+    # Bind reusable procedures only when EVERY selected_candidate entry carries
+    # the same valid policy fingerprint. Mixed, missing or invalid selection
+    # metadata fails closed (no fingerprint is stored, no old one is kept).
+    from memory import _normalize_policy_fingerprint
+
+    policy_fingerprint = ""
+    selected_fingerprints: list[str] = []
+    selected_candidates = 0
+    unbound_selection = False
+    decision_trace = getattr(task, "decision_trace", None)
+    trace_entries = getattr(decision_trace, "entries", None)
+    if trace_entries is None and isinstance(decision_trace, (list, tuple)):
+        trace_entries = decision_trace
+    for trace_entry in trace_entries or []:
+        if isinstance(trace_entry, dict):
+            event = trace_entry.get("event", "")
+            trace_data = trace_entry.get("data") or {}
+        else:
+            event = getattr(trace_entry, "event", "")
+            trace_data = getattr(trace_entry, "data", {}) or {}
+        if event != "selected_candidate":
+            continue
+        selected_candidates += 1
+        if not isinstance(trace_data, dict):
+            unbound_selection = True
+            continue
+        trace_metadata = trace_data.get("metadata")
+        if not isinstance(trace_metadata, dict):
+            unbound_selection = True
+            continue
+        fingerprint = _normalize_policy_fingerprint(
+            trace_metadata.get("policy_fingerprint")
+        )
+        if fingerprint:
+            selected_fingerprints.append(fingerprint)
+        else:
+            unbound_selection = True
+
+    distinct_fingerprints = set(selected_fingerprints)
+    if (
+        selected_candidates > 0
+        and not unbound_selection
+        and len(distinct_fingerprints) == 1
+    ):
+        policy_fingerprint = next(iter(distinct_fingerprints))
+        policy_binding_status = "bound"
+    elif len(distinct_fingerprints) > 1:
+        policy_binding_status = "mixed"
+    else:
+        policy_binding_status = "unbound"
+
     existing = mem.get_procedure_by_signature(signature)
     old_rel = float(existing.get("reliability", 0.5)) if existing else 0.5
     success_count = int(existing.get("success_count", 0)) if existing else 0
@@ -347,6 +592,16 @@ def record_task_outcome(task: Any) -> dict | None:
         last_score=score,
         last_status=status,
         degraded=degraded,
+        metadata={
+            "tools": tools,
+            "task_type": typ,
+            "degraded": degraded,
+            "policy_binding_status": policy_binding_status,
+            "selected_candidate_count": selected_candidates,
+            "selected_fingerprint_count": len(distinct_fingerprints),
+            "missing_selection_fingerprint": bool(unbound_selection),
+            **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
+        },
     )
 
     try:
@@ -364,6 +619,11 @@ def record_task_outcome(task: Any) -> dict | None:
                 "tools": tools,
                 "task_type": typ,
                 "degraded": degraded,
+                "policy_binding_status": policy_binding_status,
+                "selected_candidate_count": selected_candidates,
+                "selected_fingerprint_count": len(distinct_fingerprints),
+                "missing_selection_fingerprint": bool(unbound_selection),
+                **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
             },
         )
     except Exception as e:

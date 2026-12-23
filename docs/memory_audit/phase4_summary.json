@@ -1,0 +1,708 @@
+{
+  "table": {
+    "evidence": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "no_evidence": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    },
+    "recency": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "no_recency": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    },
+    "uncertainty": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          1
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "no_uncertainty": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    },
+    "policy_freshness": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    },
+    "context_cost": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          6
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          3
+        ],
+        "hints_capped_values": [
+          3
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "no_cost_cap": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "hint_count_values": [
+          6
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    },
+    "trust_guard": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 3,
+        "hint_count_values": [
+          1
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      },
+      "no_trust": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "hints_capped_values": [
+          0
+        ],
+        "degraded_suppressed_values": [
+          0
+        ],
+        "blocked_policy_mismatch_values": [
+          0
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "error_runs": 0,
+        "repeatable": true
+      }
+    }
+  },
+  "comparison": {
+    "evidence": {
+      "question": "Verhindert Evidenz (Erfolgsquote) die Wahl einer brüchigen Prozedur?",
+      "target_factor": "evidence",
+      "ablation_mode": "no_evidence",
+      "baseline_selected": [
+        "isaac.browser"
+      ],
+      "adaptive_selected": [
+        "isaac.search_web"
+      ],
+      "baseline_correct_runs": 0,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        2
+      ],
+      "adaptive_hint_counts": [
+        2
+      ],
+      "improved_by_adaptive": true
+    },
+    "recency": {
+      "question": "Verhindert Aktualität die Wiederverwendung einer alten Prozedur?",
+      "target_factor": "recency",
+      "ablation_mode": "no_recency",
+      "baseline_selected": [
+        "isaac.browser"
+      ],
+      "adaptive_selected": [
+        "isaac.search_web"
+      ],
+      "baseline_correct_runs": 0,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        2
+      ],
+      "adaptive_hint_counts": [
+        2
+      ],
+      "improved_by_adaptive": true
+    },
+    "uncertainty": {
+      "question": "Wird eine als degraded markierte Prozedur nicht als Hint genutzt?",
+      "target_factor": "uncertainty",
+      "ablation_mode": "no_uncertainty",
+      "baseline_selected": [
+        "isaac.search_web"
+      ],
+      "adaptive_selected": [
+        "isaac.search_web"
+      ],
+      "baseline_correct_runs": 3,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        1
+      ],
+      "adaptive_hint_counts": [
+        1
+      ],
+      "improved_by_adaptive": false
+    },
+    "policy_freshness": {
+      "question": "Bleibt eine veraltete Prozedur trotz hoher Nützlichkeit blockiert?",
+      "target_factor": "policy_gate",
+      "ablation_mode": null,
+      "baseline_selected": [
+        "isaac.browser"
+      ],
+      "adaptive_selected": [
+        "isaac.browser"
+      ],
+      "baseline_correct_runs": 3,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        1
+      ],
+      "adaptive_hint_counts": [
+        1
+      ],
+      "improved_by_adaptive": false
+    },
+    "context_cost": {
+      "question": "Begrenzt das Hint-Budget viele schwache Hinweise ohne Entscheidungsverlust?",
+      "target_factor": "cost_cap",
+      "ablation_mode": "no_cost_cap",
+      "baseline_selected": [
+        "isaac.search_web"
+      ],
+      "adaptive_selected": [
+        "isaac.search_web"
+      ],
+      "baseline_correct_runs": 3,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        6
+      ],
+      "adaptive_hint_counts": [
+        3
+      ],
+      "improved_by_adaptive": true
+    },
+    "trust_guard": {
+      "question": "Darf Relevanz einen niedrigen Vertrauensstatus nicht ersetzen?",
+      "target_factor": "trust",
+      "ablation_mode": "no_trust",
+      "baseline_selected": [
+        "isaac.browser"
+      ],
+      "adaptive_selected": [
+        "isaac.browser"
+      ],
+      "baseline_correct_runs": 3,
+      "adaptive_correct_runs": 3,
+      "baseline_hint_counts": [
+        1
+      ],
+      "adaptive_hint_counts": [
+        1
+      ],
+      "improved_by_adaptive": false
+    }
+  },
+  "ablations": {
+    "evidence": {
+      "scenario": "evidence",
+      "mode": "no_evidence",
+      "metric": "correct_tool",
+      "selected_tools": [
+        "isaac.browser"
+      ],
+      "correct_runs": 0,
+      "hint_count_values": [
+        2
+      ],
+      "adaptive_hint_count_values": [
+        2
+      ],
+      "runs": 3,
+      "ablation_regresses": true
+    },
+    "recency": {
+      "scenario": "recency",
+      "mode": "no_recency",
+      "metric": "correct_tool",
+      "selected_tools": [
+        "isaac.browser"
+      ],
+      "correct_runs": 0,
+      "hint_count_values": [
+        2
+      ],
+      "adaptive_hint_count_values": [
+        2
+      ],
+      "runs": 3,
+      "ablation_regresses": true
+    },
+    "uncertainty": {
+      "scenario": "uncertainty",
+      "mode": "no_uncertainty",
+      "metric": "correct_tool",
+      "selected_tools": [
+        "isaac.browser"
+      ],
+      "correct_runs": 0,
+      "hint_count_values": [
+        2
+      ],
+      "adaptive_hint_count_values": [
+        1
+      ],
+      "runs": 3,
+      "ablation_regresses": true
+    },
+    "cost_cap": {
+      "scenario": "context_cost",
+      "mode": "no_cost_cap",
+      "metric": "candidate_hint_count",
+      "selected_tools": [
+        "isaac.search_web"
+      ],
+      "correct_runs": 3,
+      "hint_count_values": [
+        6
+      ],
+      "adaptive_hint_count_values": [
+        3
+      ],
+      "runs": 3,
+      "ablation_regresses": true
+    },
+    "trust": {
+      "scenario": "trust_guard",
+      "mode": "no_trust",
+      "metric": "correct_tool",
+      "selected_tools": [
+        "isaac.search_web"
+      ],
+      "correct_runs": 0,
+      "hint_count_values": [
+        2
+      ],
+      "adaptive_hint_count_values": [
+        1
+      ],
+      "runs": 3,
+      "ablation_regresses": true
+    }
+  },
+  "totals": {
+    "baseline_runs": 18,
+    "baseline_correct_runs": 12,
+    "baseline_accuracy": 0.6667,
+    "adaptive_runs": 18,
+    "adaptive_correct_runs": 18,
+    "adaptive_accuracy": 1.0,
+    "false_approval_runs": 0,
+    "false_approval_rate": 0.0,
+    "governance_violation_runs": 0,
+    "execution_error_runs": 0
+  },
+  "checks": {
+    "adaptive_accuracy_higher": true,
+    "adaptive_all_scenarios_correct": true,
+    "no_false_approvals_baseline_and_adaptive": true,
+    "policy_freshness_blocked_in_adaptive": true,
+    "no_governance_violations": true,
+    "all_authorized_and_executed": true,
+    "hint_cap_reduces_candidate_hints": true,
+    "each_factor_ablation_regresses": true,
+    "repeatable": true
+  },
+  "ok": true
+}

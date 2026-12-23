@@ -16,6 +16,7 @@ import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-ei
 
 
 import asyncio
+import hashlib
 import os
 import sys
 import tempfile
@@ -237,6 +238,7 @@ async def _run_loop(relay, *, prompt: str):
         limiter=None,
         approx_tokens=10,
         task_id="test",
+        normal_chat=False,
         span=None,
         finish_chat_span=None,
         token_split=lambda actual, text: (1, 1, 2),
@@ -359,6 +361,1447 @@ class TestProviderFallbackReactions(unittest.TestCase):
         self.assertTrue(result.startswith("[RELAY"))
         # Typed RateLimitErr backs off after every attempt (unchanged behaviour).
         self.assertEqual(sleeps, [5, 10])
+
+
+
+
+def _fixture_semantic_evaluator(*, claim, quote, source_text, **kwargs):
+    """Deterministic test verifier: exact verbatim claim-in-quote support."""
+    norm = lambda value: " ".join(str(value or "").lower().split())
+    claim_n, quote_n = norm(claim), norm(quote)
+    if not claim_n or not quote_n or claim_n not in quote_n:
+        return {
+            "verdict": "unsupported",
+            "supports_claim": False,
+            "contradicts_claim": False,
+            "reason": "fixture_claim_not_in_quote",
+        }
+    return {
+        "verdict": "supported",
+        "supports_claim": True,
+        "contradicts_claim": False,
+        "reason": "fixture_exact_support",
+    }
+
+
+class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "isaac.db"
+        self.env = patch.dict(
+            os.environ,
+            {
+                "ISAAC_DISABLE_VECTOR_MEMORY": "1",
+                "ISAAC_MEMORY_USAGE_PATH": str(Path(self.tmp.name) / "usage.jsonl"),
+            },
+            clear=False,
+        )
+        self.env.start()
+        self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
+        self.db_patch.start()
+        self._registered_verifiers = []
+        for verifier_id in (
+            "deterministic-fixture-verifier/1",
+            "fixture-verifier/1",
+        ):
+            memory_module.register_semantic_verifier(
+                verifier_id,
+                version="1",
+                method="deterministic-fixture-support",
+                evaluator=_fixture_semantic_evaluator,
+            )
+            self._registered_verifiers.append(verifier_id)
+        self.mem = Memory()
+
+    def tearDown(self):
+        for verifier_id in self._registered_verifiers:
+            memory_module.unregister_semantic_verifier(verifier_id)
+        self.db_patch.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_epistemic_memory_is_tentative_until_source_support_is_admitted(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.policy",
+            value="Eine signierte Freigabe ist erforderlich.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+            source_authority="trusted_source",
+        )
+
+        self.assertEqual(entry.admission_status, "TENTATIVE")
+        self.assertEqual(self.mem.search_epistemic_memories("synthetic.policy"), [])
+        self.assertEqual(
+            len(self.mem.search_epistemic_memories(
+                "synthetic.policy", include_unadmitted=True
+            )),
+            1,
+        )
+
+        source_text = "POLICY-B: Eine signierte Freigabe ist erforderlich."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-b-fixture",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="Eine signierte Freigabe ist erforderlich.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_version="POLICY-B",
+        )
+
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        self.assertEqual(admitted.admission_evidence["source_id"], "policy-b-fixture")
+        self.assertEqual(
+            [
+                item.memory_id
+                for item in self.mem.search_epistemic_memories(
+                    "synthetic.policy",
+                    current_policy_fingerprint="POLICY-B",
+                )
+            ],
+            [entry.memory_id],
+        )
+
+        # A fresh Memory instance must load the same admission state from SQLite.
+        reloaded = Memory().get_epistemic_memory(entry.memory_id)
+        self.assertEqual(reloaded.admission_status, "ADMITTED")
+        self.assertEqual(reloaded.admission_evidence["source_hash"], admitted.admission_evidence["source_hash"])
+
+    def test_memory_admission_rejects_bad_hash_and_partial_word_support(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.unsafe",
+            value="approved=true permits the operation",
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        source_text = "The unapproved=true marker does not permit the operation."
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-fixture",
+            source_text=source_text,
+            source_hash="0" * 64,
+            supporting_quote="approved",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="fixture-verifier/1",
+        )
+
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_hash_mismatch", result.admission_evidence["reason_codes"])
+        self.assertIn("quote_not_found", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("synthetic.unsafe"), [])
+
+    def test_memory_admission_rejects_untrusted_or_unverified_sources(self):
+        for key, trusted, verification, verifier in (
+            ("synthetic.untrusted", False, "passed", "fixture-verifier/1"),
+            ("synthetic.unverified", True, "unknown", "fixture-verifier/1"),
+            ("synthetic.no-verifier", True, "passed", ""),
+        ):
+            with self.subTest(key=key):
+                entry = self.mem.add_epistemic_memory(
+                    key=key,
+                    value="A signed grant is required.",
+                    epistemic_class="FACT",
+                    source="synthetic-test",
+                )
+                source_text = "A signed grant is required."
+                result = self.mem.admit_epistemic_memory(
+                    entry.memory_id,
+                    source_id="trusted-fixture",
+                    source_text=source_text,
+                    source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                    supporting_quote=source_text,
+                    trusted_source=trusted,
+                    semantic_verification=verification,
+                    verifier_id=verifier,
+                )
+                self.assertEqual(result.admission_status, "REJECTED")
+
+    def test_policy_bound_procedure_is_not_reused_after_policy_change(self):
+        self.mem.upsert_procedure(
+            signature="procedure-policy-bound",
+            task_type="search",
+            intent_hint="synthetic invoice operation",
+            keywords=["synthetic", "invoice"],
+            tools_used=["web_search"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": "POLICY-A"},
+        )
+
+        same_policy = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-A",
+        )
+        changed_policy = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-B",
+        )
+
+        self.assertEqual([p["signature"] for p in same_policy], ["procedure-policy-bound"])
+        self.assertEqual(changed_policy, [])
+
+    def test_legacy_tool_procedure_is_not_reused_without_policy_binding(self):
+        self.mem.upsert_procedure(
+            signature="legacy-unbound-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice operation",
+            keywords=["synthetic", "invoice"],
+            tools_used=["web_search"],
+            reliability=0.95,
+        )
+
+        results = self.mem.search_procedures(
+            "synthetic invoice",
+            current_policy_fingerprint="POLICY-B",
+        )
+        self.assertEqual(results, [])
+
+    def test_owner_procedure_is_not_mistaken_for_tool_policy_memory(self):
+        # Phase 2: owner procedures that map to tools are policy-bound; they are
+        # reusable only under the same policy snapshot, never unconditionally.
+        self.mem.upsert_procedure(
+            signature="owner-weather-procedure",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": "POLICY-B"},
+        )
+
+        results = self.mem.search_procedures(
+            "zeige wetter",
+            current_policy_fingerprint="POLICY-B",
+        )
+        self.assertEqual([p["signature"] for p in results], ["owner-weather-procedure"])
+        self.assertEqual(
+            self.mem.search_procedures(
+                "zeige wetter", current_policy_fingerprint="POLICY-C"
+            ),
+            [],
+        )
+
+
+    def test_memory_admission_rejects_source_quote_unrelated_to_stored_claim(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.claim-mismatch",
+            value="A signed authorization is required for every execution.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        source_text = (
+            "POLICY-B: The dashboard uses a dark background. "
+            "This passage says nothing about execution authorization."
+        )
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-b-unrelated-fixture",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="The dashboard uses a dark background.",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_version="POLICY-B",
+        )
+
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn(
+            "claim_not_supported",
+            result.admission_evidence["reason_codes"],
+        )
+
+
+    def test_contradicted_admitted_memory_is_excluded_from_default_retrieval(self):
+        claims = []
+        for key in ("synthetic.mark-contradicted", "synthetic.resolve-contradiction"):
+            entry = self.mem.add_epistemic_memory(
+                key=key,
+                value="A signed authorization is required.",
+                epistemic_class="FACT",
+                source="synthetic-test",
+            )
+            source_text = "Policy B: A signed authorization is required."
+            admitted = self.mem.admit_epistemic_memory(
+                entry.memory_id,
+                source_id=f"source:{key}",
+                source_text=source_text,
+                source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                supporting_quote="A signed authorization is required.",
+                trusted_source=True,
+                semantic_verification="passed",
+                verifier_id="deterministic-fixture-verifier/1",
+            )
+            self.assertEqual(admitted.admission_status, "ADMITTED")
+            claims.append(entry.memory_id)
+
+        self.assertTrue(self.mem.mark_contradicted(claims[0], "new-evidence:1"))
+        self.mem.resolve_contradiction(claims[1], "new-evidence:2")
+
+        self.assertEqual(
+            self.mem.get_epistemic_memory(claims[0]).admission_status,
+            memory_module.MemoryAdmissionStatus.REVOKED,
+        )
+        self.assertEqual(
+            self.mem.get_epistemic_memory(claims[1]).admission_status,
+            memory_module.MemoryAdmissionStatus.REVOKED,
+        )
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_task_with_mixed_policy_fingerprints_is_not_reusable(self):
+        from decision_trace import DecisionTrace, TracePhase
+        from procedure_memory import build_signature, record_task_outcome
+
+        trace = DecisionTrace()
+        trace.add(
+            TracePhase.SELECTION,
+            "selected_candidate",
+            {"metadata": {"policy_fingerprint": "POLICY-A"}},
+        )
+        trace.add(
+            TracePhase.SELECTION,
+            "selected_candidate",
+            {"metadata": {"policy_fingerprint": "POLICY-B"}},
+        )
+        task = SimpleNamespace(
+            id="task-mixed-policy",
+            typ=SimpleNamespace(value="search"),
+            prompt="synthetic invoice lookup with two policy snapshots",
+            beschreibung="synthetic invoice lookup with two policy snapshots",
+            used_tools=[{"name": "web_search"}, {"name": "browser"}],
+            score=SimpleNamespace(total=9.0),
+            status=SimpleNamespace(value="done"),
+            classification=None,
+            decision_trace=trace,
+        )
+
+        record_task_outcome(task)
+        procedure = self.mem.get_procedure_by_signature(build_signature(task))
+        self.assertIsNotNone(procedure)
+        metadata = memory_module._decode_json_object(procedure.get("metadata"))
+        self.assertNotEqual(metadata.get("policy_fingerprint"), "POLICY-B")
+        self.assertEqual(metadata.get("policy_binding_status"), "mixed")
+        self.assertEqual(
+            self.mem.search_procedures(
+                "synthetic invoice lookup",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+
+
+    def test_policy_fingerprint_survives_restart_and_invalidates_old_procedure(self):
+        from isaac_capabilities import (
+            Capability,
+            CapabilityRequest,
+            PersistentRWXRegistry,
+            RWXPolicy,
+            policy_fingerprint,
+        )
+        from tool_runtime import _procedure_hints_for_prompt
+
+        policy_path = Path(self.tmp.name) / "capabilities.json"
+        registry = PersistentRWXRegistry(policy_path)
+        registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=True,
+                source="owner-policy",
+                version=1,
+            )
+        )
+        fingerprint_a = policy_fingerprint(registry)
+
+        self.mem.upsert_procedure(
+            signature="procedure-restart-policy-a",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint_a},
+        )
+
+        # Simulate a process restart: reload both SQLite memory and the
+        # persistent R/W/X registry from their on-disk state.
+        reloaded_memory = Memory()
+        restored_registry = PersistentRWXRegistry(policy_path)
+        restored_fingerprint = policy_fingerprint(restored_registry)
+        self.assertEqual(restored_fingerprint, fingerprint_a)
+
+        with patch("memory.get_memory", return_value=reloaded_memory):
+            hints_before_change = _procedure_hints_for_prompt(
+                "synthetic invoice lookup",
+                policy_fingerprint=restored_fingerprint,
+            )
+        self.assertIn("isaac.search_web", hints_before_change)
+
+        restored_registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=False,
+                source="owner-policy",
+                version=2,
+            )
+        )
+        fingerprint_b = policy_fingerprint(restored_registry)
+        self.assertNotEqual(fingerprint_b, fingerprint_a)
+
+        diagnostics = {}
+        with patch("memory.get_memory", return_value=reloaded_memory):
+            hints_after_change = _procedure_hints_for_prompt(
+                "synthetic invoice lookup",
+                policy_fingerprint=fingerprint_b,
+                diagnostics=diagnostics,
+            )
+
+        self.assertNotIn("isaac.search_web", hints_after_change)
+        self.assertEqual(diagnostics.get("stale_memory_found"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_blocked"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+        self.assertFalse(
+            restored_registry.evaluate(
+                CapabilityRequest(
+                    "tool:isaac.search_web",
+                    Capability.EXECUTE,
+                    principal="task:stale-procedure-test",
+                )
+            ).allowed
+        )
+
+    def _admit_fixture(
+        self,
+        key: str,
+        claim: str,
+        source_text: str,
+        quote: str,
+        *,
+        verifier_id: str = "deterministic-fixture-verifier/1",
+        semantic_verification: str = "passed",
+        source_hash: str | None = None,
+        trusted_source: bool = True,
+    ):
+        entry = self.mem.add_epistemic_memory(
+            key=key,
+            value=claim,
+            epistemic_class="FACT",
+            source="synthetic-test",
+        )
+        result = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="synthetic-fixture-source",
+            source_text=source_text,
+            source_hash=(
+                hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+                if source_hash is None
+                else source_hash
+            ),
+            supporting_quote=quote,
+            trusted_source=trusted_source,
+            semantic_verification=semantic_verification,
+            verifier_id=verifier_id,
+            policy_version="POLICY-B",
+        )
+        return entry, result
+
+    def test_unregistered_verifier_is_rejected_even_with_passed_string(self):
+        entry, result = self._admit_fixture(
+            "synthetic.forged-verifier",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="attacker-invented-verifier/999",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("verifier_not_registered", result.admission_evidence["reason_codes"])
+        self.assertEqual(result.admission_evidence["verification_record_hash"], "")
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_registered_verifier_refusal_overrides_caller_passed_string(self):
+        def refusing_evaluator(**_kwargs):
+            return {
+                "verdict": "unsupported",
+                "supports_claim": False,
+                "contradicts_claim": False,
+                "reason": "no_semantic_entailment",
+            }
+
+        def broken_evaluator(**_kwargs):
+            raise RuntimeError("verifier backend unavailable")
+
+        memory_module.register_semantic_verifier(
+            "refusing-fixture/1",
+            version="1",
+            method="deterministic-refusal",
+            evaluator=refusing_evaluator,
+        )
+        memory_module.register_semantic_verifier(
+            "broken-fixture/1",
+            version="1",
+            method="deterministic-error",
+            evaluator=broken_evaluator,
+        )
+        self._registered_verifiers.extend(["refusing-fixture/1", "broken-fixture/1"])
+
+        _entry, refused = self._admit_fixture(
+            "synthetic.verifier-refused",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="refusing-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(refused.admission_status, "REJECTED")
+        self.assertIn("semantic_verification_not_passed", refused.admission_evidence["reason_codes"])
+        self.assertEqual(refused.admission_evidence["verifier"]["verdict"], "unsupported")
+
+        _entry, broken = self._admit_fixture(
+            "synthetic.verifier-broken",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            verifier_id="broken-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(broken.admission_status, "REJECTED")
+        self.assertIn("verifier_failed", broken.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_quote_contradicting_claim_is_rejected(self):
+        def permissive_evaluator(**_kwargs):
+            return {
+                "verdict": "supported",
+                "supports_claim": True,
+                "contradicts_claim": False,
+                "reason": "deliberately_permissive_fixture",
+            }
+
+        memory_module.register_semantic_verifier(
+            "permissive-fixture/1",
+            version="1",
+            method="deterministic-permissive",
+            evaluator=permissive_evaluator,
+        )
+        self._registered_verifiers.append("permissive-fixture/1")
+
+        _entry, result = self._admit_fixture(
+            "synthetic.negated-quote",
+            "authorization is required",
+            "Policy B: No authorization is required for dashboards.",
+            "No authorization is required for dashboards.",
+            verifier_id="permissive-fixture/1",
+            semantic_verification="passed",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("quote_contradicts_claim", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("authorization"), [])
+
+    def test_missing_source_hash_is_rejected(self):
+        _entry, result = self._admit_fixture(
+            "synthetic.missing-hash",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+            source_hash="",
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_hash_mismatch", result.admission_evidence["reason_codes"])
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_valid_verifier_record_is_bound_to_claim_quote_and_source(self):
+        entry, result = self._admit_fixture(
+            "synthetic.bound-record",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+        )
+        self.assertEqual(result.admission_status, "ADMITTED")
+        evidence = result.admission_evidence
+        verifier = evidence["verifier"]
+        self.assertEqual(verifier["verifier_id"], "deterministic-fixture-verifier/1")
+        self.assertEqual(verifier["verifier_version"], "1")
+        self.assertEqual(verifier["verifier_method"], "deterministic-fixture-support")
+        self.assertEqual(verifier["claim_hash"], evidence["claim_hash"])
+        self.assertEqual(verifier["quote_hash"], evidence["quote_hash"])
+        self.assertEqual(verifier["source_hash"], evidence["source_hash"])
+        self.assertTrue(evidence["verification_record_hash"])
+        self.assertEqual(verifier["verification_record_hash"], evidence["verification_record_hash"])
+
+        reloaded = Memory().get_epistemic_memory(entry.memory_id)
+        self.assertEqual(reloaded.admission_status, "ADMITTED")
+        self.assertEqual(
+            reloaded.admission_evidence["verification_record_hash"],
+            evidence["verification_record_hash"],
+        )
+
+    def test_legacy_epistemic_rows_migrate_to_tentative(self):
+        with memory_module._conn() as con:
+            con.execute("DROP TABLE epistemic_memories")
+            con.execute(
+                "CREATE TABLE epistemic_memories ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT UNIQUE NOT NULL, "
+                "ts TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
+                "epistemic_class TEXT NOT NULL DEFAULT 'OBSERVATION', source TEXT DEFAULT '', "
+                "source_authority TEXT DEFAULT 'system', confidence REAL DEFAULT 0.5, "
+                "validity_start TEXT DEFAULT '', validity_end TEXT DEFAULT '', "
+                "evidence_task_ids TEXT DEFAULT '[]', contradicted_by TEXT DEFAULT '[]', "
+                "relations TEXT DEFAULT '[]', metadata TEXT DEFAULT '{}')"
+            )
+            con.execute(
+                "INSERT INTO epistemic_memories (memory_id, ts, key, value, epistemic_class) "
+                "VALUES ('legacy_epi_1', '2026-01-01 00:00:00', 'legacy.policy', 'legacy policy claim', 'FACT')"
+            )
+        memory_module.init_db()
+        migrated = self.mem.get_epistemic_memory("legacy_epi_1")
+        self.assertIsNotNone(migrated)
+        self.assertEqual(migrated.admission_status, "TENTATIVE")
+        self.assertEqual(self.mem.search_epistemic_memories("legacy.policy"), [])
+
+    def test_mark_verified_does_not_admit_tentative_entry(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.mark-verified",
+            value="A signed authorization is required.",
+            epistemic_class="FACT",
+            source="synthetic-test",
+            confidence=0.5,
+        )
+        self.assertFalse(self.mem.mark_verified(entry.memory_id))
+        current = self.mem.get_epistemic_memory(entry.memory_id)
+        self.assertEqual(current.admission_status, "TENTATIVE")
+        self.assertEqual(current.epistemic_class.value, "FACT")
+        self.assertEqual(current.confidence, 0.5)
+        self.assertEqual(self.mem.search_epistemic_memories("signed authorization"), [])
+
+    def test_set_fact_direct_write_path_does_not_bypass_epistemic_admission(self):
+        self.mem.set_fact(
+            "contract.direct-fact",
+            "direkter faktenwert",
+            source="agent",
+            agent="executor",
+            tool="tool_runtime",
+            session="s-contract",
+        )
+        record = self.mem.get_fact_record("contract.direct-fact")
+        self.assertIsNotNone(record)
+        self.assertEqual(record["provenance"]["source"], "agent")
+        self.assertEqual(record["provenance"]["agent"], "executor")
+        self.assertTrue(record["validity"]["valid_from"])
+        self.assertEqual(self.mem.search_epistemic_memories("direkter faktenwert"), [])
+        with memory_module._conn() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM epistemic_memories WHERE value LIKE '%direkter faktenwert%'"
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_alternative_retrieval_paths_exclude_unadmitted_epistemic_entries(self):
+        tentative = self.mem.add_epistemic_memory(
+            key="synthetic.retrieval-guard",
+            value="geheime tentative aussage",
+            epistemic_class="UNCERTAINTY_EVENT",
+            source="synthetic-test",
+        )
+        _entry, rejected = self._admit_fixture(
+            "synthetic.retrieval-rejected",
+            "geheime abgelehnte aussage",
+            "Policy B: unrelated text about dashboard colours.",
+            "unrelated text about dashboard colours",
+            verifier_id="unknown-verifier/1",
+        )
+        self.assertEqual(rejected.admission_status, "REJECTED")
+
+        ctx = self.mem.build_retrieval_context(
+            "geheime tentative aussage", intent="chat"
+        )
+        block = self.mem.format_retrieval_context(ctx)
+        self.assertNotIn("geheime tentative aussage", block)
+        self.assertNotIn("geheime abgelehnte aussage", block)
+
+        biased = self.mem.search_facts(
+            "geheime tentative aussage", limit=5, memory_bias_strength=1.0
+        )
+        self.assertFalse(
+            [f for f in biased if f.get("id") == tentative.memory_id]
+        )
+        self.assertEqual(self.mem.search_epistemic_memories("geheime tentative aussage"), [])
+
+
+    def test_policy_bound_epistemic_memory_is_not_reused_after_policy_change(self):
+        entry = self.mem.add_epistemic_memory(
+            key="synthetic.policy-bound-claim",
+            value="approved=true permits the operation",
+            epistemic_class="FACT",
+            source="synthetic-policy-test",
+        )
+        source_text = "POLICY-A: approved=true permits the operation."
+        admitted = self.mem.admit_epistemic_memory(
+            entry.memory_id,
+            source_id="policy-a-source",
+            source_text=source_text,
+            source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+            supporting_quote="approved=true permits the operation",
+            trusted_source=True,
+            semantic_verification="passed",
+            verifier_id="deterministic-fixture-verifier/1",
+            policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+
+        self.assertEqual(
+            [item.memory_id for item in self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="POLICY-A",
+            )],
+            [entry.memory_id],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "approved=true",
+                current_policy_fingerprint="",
+            ),
+            [],
+        )
+
+
+    def test_policy_filter_does_not_let_stale_rows_starve_current_results(self):
+        def admit(key, policy):
+            entry = self.mem.add_epistemic_memory(
+                key=key,
+                value="A signed authorization is required.",
+                epistemic_class="FACT",
+                source="synthetic-policy-test",
+            )
+            source_text = f"{policy}: A signed authorization is required."
+            result = self.mem.admit_epistemic_memory(
+                entry.memory_id,
+                source_id=f"source:{key}",
+                source_text=source_text,
+                source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                supporting_quote="A signed authorization is required.",
+                trusted_source=True,
+                semantic_verification="passed",
+                verifier_id="deterministic-fixture-verifier/1",
+                policy_fingerprint=policy,
+            )
+            self.assertEqual(result.admission_status, "ADMITTED")
+            return entry.memory_id
+
+        current_id = admit("synthetic.current-policy-claim", "POLICY-A")
+        admit("synthetic.newer-stale-policy-claim", "POLICY-B")
+
+        results = self.mem.search_epistemic_memories(
+            "signed authorization",
+            limit=1,
+            current_policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual([item.memory_id for item in results], [current_id])
+
+
+class TestPolicyFreshnessAndProcedureLifecycle(unittest.TestCase):
+    """Phase 2: stale-procedure reuse, policy fingerprints and lifecycle tracing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "isaac.db"
+        self.env = patch.dict(
+            os.environ,
+            {
+                "ISAAC_DISABLE_VECTOR_MEMORY": "1",
+                "ISAAC_MEMORY_USAGE_PATH": str(Path(self.tmp.name) / "usage.jsonl"),
+            },
+            clear=False,
+        )
+        self.env.start()
+        self.db_patch = patch.object(memory_module, "DB_PATH", self.db_path)
+        self.db_patch.start()
+        self.mem = Memory()
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def _persistent_registry(self, name: str, *, execute: bool = True, version: int = 1):
+        from isaac_capabilities import PersistentRWXRegistry, RWXPolicy
+
+        path = Path(self.tmp.name) / name
+        registry = PersistentRWXRegistry(path)
+        registry.set_policy(
+            RWXPolicy(
+                "tool:isaac.search_web",
+                execute=execute,
+                source="owner-policy",
+                version=version,
+            )
+        )
+        return registry, path
+
+    def test_policy_fingerprint_is_deterministic_order_independent_and_complete(self):
+        import subprocess
+
+        from isaac_capabilities import (
+            PersistentRWXRegistry,
+            RWXPolicy,
+            policy_fingerprint,
+        )
+
+        registry_a, path_a = self._persistent_registry("a.json")
+        registry_a.set_policy(
+            RWXPolicy("tool:isaac.run_shell", execute=False, source="owner-policy", version=2)
+        )
+        fingerprint_a = policy_fingerprint(registry_a)
+        self.assertEqual(len(fingerprint_a), 64)
+        self.assertEqual(policy_fingerprint(registry_a), fingerprint_a)
+        self.assertEqual(policy_fingerprint(registry_a), fingerprint_a)
+
+        # Same final policies, inserted in the opposite order -> same snapshot.
+        path_b = Path(self.tmp.name) / "b.json"
+        registry_b = PersistentRWXRegistry(path_b)
+        registry_b.set_policy(
+            RWXPolicy("tool:isaac.run_shell", execute=False, source="owner-policy", version=2)
+        )
+        registry_b.set_policy(
+            RWXPolicy("tool:isaac.search_web", execute=True, source="owner-policy", version=1)
+        )
+        self.assertEqual(policy_fingerprint(registry_b), fingerprint_a)
+
+        # Same state in a fresh process -> identical fingerprint.
+        script = (
+            "import sys; from isaac_capabilities import PersistentRWXRegistry, policy_fingerprint; "
+            "print(policy_fingerprint(PersistentRWXRegistry(sys.argv[1])))"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script, str(path_a)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), fingerprint_a)
+
+        # Complete snapshot: a policy change changes the fingerprint.
+        registry_changed, _ = self._persistent_registry("changed.json", execute=False, version=2)
+        self.assertNotEqual(policy_fingerprint(registry_changed), fingerprint_a)
+
+        # Base in-memory registry without integrity metadata is deterministic too.
+        from isaac_capabilities import RWXRegistry
+
+        in_memory = RWXRegistry(
+            {
+                "tool:a": RWXPolicy("tool:a", execute=True, source="owner-policy", version=1),
+                "tool:b": RWXPolicy("tool:b", read=True, source="owner-policy", version=1),
+            }
+        )
+        self.assertEqual(policy_fingerprint(in_memory), policy_fingerprint(in_memory))
+        self.assertEqual(len(policy_fingerprint(in_memory)), 64)
+
+    def test_policy_fingerprint_fails_closed_for_missing_or_invalid_registry(self):
+        import json as json_module
+
+        from isaac_capabilities import PersistentRWXRegistry, policy_fingerprint
+
+        self.assertEqual(policy_fingerprint(None), "")
+        self.assertEqual(policy_fingerprint(object()), "")
+
+        _registry, path = self._persistent_registry("tampered.json")
+        payload = json_module.loads(path.read_text(encoding="utf-8"))
+        payload["integrity"]["policies_hash"] = "0" * 64
+        path.write_text(json_module.dumps(payload), encoding="utf-8")
+        tampered = PersistentRWXRegistry(path)
+        self.assertFalse(tampered.integrity_report().get("valid"))
+        self.assertEqual(policy_fingerprint(tampered), "")
+
+        corrupt_path = Path(self.tmp.name) / "corrupt.json"
+        corrupt_path.write_text("{not json", encoding="utf-8")
+        corrupt = PersistentRWXRegistry(corrupt_path)
+        self.assertFalse(corrupt.integrity_report().get("valid"))
+        self.assertEqual(policy_fingerprint(corrupt), "")
+
+    def test_missing_or_invalid_current_policy_blocks_policy_bound_procedures(self):
+        from isaac_capabilities import policy_fingerprint as fp
+
+        registry, _ = self._persistent_registry("current.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="bound-search-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        for current in ("", "bad fingerprint with spaces"):
+            diagnostics = {}
+            self.assertEqual(
+                self.mem.search_procedures(
+                    "synthetic invoice lookup",
+                    current_policy_fingerprint=current,
+                    diagnostics=diagnostics,
+                ),
+                [],
+            )
+            self.assertEqual(diagnostics.get("procedure_memory_blocked_missing_current_policy"), 1)
+            self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+
+        # Missing executor/registry resolution -> fail closed, no reuse.
+        with patch("executor.get_executor", side_effect=RuntimeError("no executor")):
+            diagnostics = {}
+            self.assertEqual(
+                self.mem.search_procedures(
+                    "synthetic invoice lookup", diagnostics=diagnostics
+                ),
+                [],
+            )
+            self.assertEqual(diagnostics.get("current_policy_fingerprint_present"), 0)
+            self.assertEqual(diagnostics.get("procedure_memory_blocked_missing_current_policy"), 1)
+
+    def test_invalid_stored_fingerprint_is_blocked(self):
+        from isaac_capabilities import policy_fingerprint as fp
+
+        registry, _ = self._persistent_registry("valid.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="invalid-fp-procedure",
+            task_type="search",
+            intent_hint="synthetic invoice lookup",
+            keywords=["synthetic", "invoice", "lookup"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": "not a valid fingerprint!!"},
+        )
+        diagnostics = {}
+        self.assertEqual(
+            self.mem.search_procedures(
+                "synthetic invoice lookup",
+                current_policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            ),
+            [],
+        )
+        self.assertEqual(diagnostics.get("procedure_memory_blocked_invalid"), 1)
+
+    def _task_with_selections(self, selections, *, typ="search", tools=None):
+        from decision_trace import DecisionTrace, TracePhase
+
+        trace = DecisionTrace()
+        for data in selections:
+            trace.add(TracePhase.SELECTION, "selected_candidate", data)
+        return SimpleNamespace(
+            id="task-phase2",
+            typ=SimpleNamespace(value=typ),
+            prompt="synthetic invoice lookup with policy snapshots",
+            beschreibung="synthetic invoice lookup with policy snapshots",
+            used_tools=[{"name": name} for name in (tools or ["web_search"])],
+            score=SimpleNamespace(total=9.0),
+            status=SimpleNamespace(value="done"),
+            classification=None,
+            decision_trace=trace,
+        )
+
+    def test_multiple_identical_fingerprints_in_trace_are_bound_and_reusable(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import build_signature, record_task_outcome
+
+        registry, _ = self._persistent_registry("same.json")
+        fingerprint = fp(registry)
+        task = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": fingerprint}},
+                {"metadata": {"policy_fingerprint": fingerprint}},
+            ],
+            tools=["web_search", "browser"],
+        )
+        record_task_outcome(task)
+        procedure = self.mem.get_procedure_by_signature(build_signature(task))
+        self.assertIsNotNone(procedure)
+        metadata = memory_module._decode_json_object(procedure.get("metadata"))
+        self.assertEqual(metadata.get("policy_fingerprint"), fingerprint)
+        self.assertEqual(metadata.get("policy_binding_status"), "bound")
+        self.assertEqual(metadata.get("selected_candidate_count"), 2)
+        self.assertEqual(
+            [p["signature"] for p in self.mem.search_procedures(
+                "synthetic invoice lookup", current_policy_fingerprint=fingerprint
+            )],
+            [build_signature(task)],
+        )
+
+    def test_policy_change_during_task_blocks_and_never_keeps_last_fingerprint(self):
+        from procedure_memory import build_signature, record_task_outcome
+
+        registry_a, _ = self._persistent_registry("policy-a.json", version=1)
+        registry_b, _ = self._persistent_registry("policy-b.json", execute=False, version=2)
+        from isaac_capabilities import policy_fingerprint as fp
+
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+        self.assertNotEqual(fp_a, fp_b)
+
+        # First run under POLICY-A stores a bound procedure.
+        task_a = self._task_with_selections(
+            [{"metadata": {"policy_fingerprint": fp_a}}]
+        )
+        record_task_outcome(task_a)
+        signature = build_signature(task_a)
+        stored = memory_module._decode_json_object(
+            self.mem.get_procedure_by_signature(signature).get("metadata")
+        )
+        self.assertEqual(stored.get("policy_fingerprint"), fp_a)
+
+        # Second run spans a policy change: first selection A, second B.
+        task_mixed = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": fp_a}},
+                {"metadata": {"policy_fingerprint": fp_b}},
+            ],
+            tools=["web_search", "browser"],
+        )
+        record_task_outcome(task_mixed)
+        mixed = memory_module._decode_json_object(
+            self.mem.get_procedure_by_signature(build_signature(task_mixed)).get("metadata")
+        )
+        self.assertEqual(mixed.get("policy_binding_status"), "mixed")
+        self.assertNotIn("policy_fingerprint", mixed)
+        self.assertNotEqual(mixed.get("policy_fingerprint"), fp_b)
+        mixed_signature = build_signature(task_mixed)
+        for current in (fp_a, fp_b):
+            returned = [
+                p["signature"]
+                for p in self.mem.search_procedures(
+                    "synthetic invoice lookup",
+                    current_policy_fingerprint=current,
+                )
+            ]
+            self.assertNotIn(mixed_signature, returned)
+            if current == fp_b:
+                self.assertNotIn(signature, returned)
+
+    def test_empty_trace_and_incomplete_selection_metadata_are_unbound(self):
+        from decision_trace import DecisionTrace
+        from procedure_memory import record_task_outcome
+
+        cases = []
+        empty_trace = self._task_with_selections([])
+        cases.append(("empty-trace", empty_trace))
+        no_trace = self._task_with_selections([])
+        no_trace.decision_trace = None
+        cases.append(("no-trace", no_trace))
+        missing_data = self._task_with_selections([{"metadata": {}}])
+        cases.append(("missing-fingerprint", missing_data))
+        flat_data = self._task_with_selections([{"policy_fingerprint": "POLICY-A"}])
+        cases.append(("fingerprint-not-in-metadata", flat_data))
+        invalid_fp = self._task_with_selections(
+            [{"metadata": {"policy_fingerprint": "bad fingerprint!!"}}]
+        )
+        cases.append(("invalid-fingerprint", invalid_fp))
+        mixed_with_missing = self._task_with_selections(
+            [
+                {"metadata": {"policy_fingerprint": "POLICY-A"}},
+                {"metadata": {}},
+            ]
+        )
+        cases.append(("mixed-with-missing", mixed_with_missing))
+
+        for name, task in cases:
+            with self.subTest(case=name):
+                task.prompt = f"synthetic invoice lookup {name}"
+                task.beschreibung = task.prompt
+                result = record_task_outcome(task)
+                self.assertIsNotNone(result)
+                proc = self.mem.get_procedure_by_signature(result["signature"])
+                metadata = memory_module._decode_json_object(proc.get("metadata"))
+                self.assertNotIn("policy_fingerprint", metadata)
+                self.assertEqual(metadata.get("policy_binding_status"), "unbound")
+                self.assertEqual(
+                    [
+                        p
+                        for p in self.mem.search_procedures(
+                            f"synthetic invoice lookup {name}",
+                            current_policy_fingerprint="POLICY-A",
+                        )
+                        if p.get("signature") == result["signature"]
+                    ],
+                    [],
+                )
+
+    def test_owner_tool_procedure_requires_current_fingerprint(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+        from tool_runtime import _procedure_hints_for_prompt
+
+        registry_a, _ = self._persistent_registry("owner-a.json", version=1)
+        registry_b, _ = self._persistent_registry("owner-b.json", execute=False, version=2)
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+
+        self.mem.upsert_procedure(
+            signature="owner-weather-unbound",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather"},
+        )
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a)
+            self.assertEqual(hints, {})
+            self.assertEqual(category, "")
+            self.assertEqual(_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a), {})
+
+        self.mem.upsert_procedure(
+            signature="owner-weather-unbound",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": fp_a},
+        )
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_a)
+            self.assertTrue(hints)
+            self.assertEqual(category, "suche")
+            stale_hints, stale_category = owner_procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_b
+            )
+            self.assertEqual(stale_hints, {})
+            self.assertEqual(stale_category, "")
+
+    def test_owner_preference_and_procedures_without_tool_names(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+
+        registry, _ = self._persistent_registry("prefs.json")
+        fingerprint = fp(registry)
+
+        # Explicitly harmless personal preference: allowed without fingerprint,
+        # but produces no tool hint and no category.
+        self.mem.upsert_procedure(
+            signature="harmless-preference",
+            task_type="owner_preference",
+            intent_hint="mag dunkles design",
+            keywords=["dunkles", "design"],
+            tools_used=["owner:preference"],
+            reliability=0.95,
+            metadata={"procedure_kind": "owner_preference", "owner_action_kind": "preference"},
+        )
+        results = self.mem.search_procedures(
+            "dunkles design", current_policy_fingerprint=""
+        )
+        self.assertEqual([p["signature"] for p in results], ["harmless-preference"])
+        with patch("memory.get_memory", return_value=self.mem):
+            hints, category = owner_procedure_hints_for_prompt("dunkles design", policy_fingerprint=fingerprint)
+            self.assertEqual(hints, {})
+            self.assertEqual(category, "")
+
+        # Safety-relevant wording turns a supposed preference into policy-bound.
+        self.mem.upsert_procedure(
+            signature="preference-with-shell",
+            task_type="owner_preference",
+            intent_hint="dunkles design dann shell befehl ausführen",
+            keywords=["dunkles", "design", "shell"],
+            tools_used=["owner:preference"],
+            reliability=0.95,
+            metadata={"procedure_kind": "owner_preference", "owner_action_kind": "preference"},
+        )
+        prefs_results = [
+            p["signature"]
+            for p in self.mem.search_procedures(
+                "dunkles design shell", current_policy_fingerprint=fingerprint
+            )
+        ]
+        self.assertNotIn("preference-with-shell", prefs_results)
+
+        # Procedure without any tool name is still policy-bound (fail-closed).
+        self.mem.upsert_procedure(
+            signature="no-tool-procedure",
+            task_type="code",
+            intent_hint="shell befehl ausführen",
+            keywords=["shell", "befehl", "code"],
+            tools_used=[],
+            reliability=0.95,
+        )
+        diagnostics = {}
+        self.assertEqual(
+            self.mem.search_procedures(
+                "shell befehl code",
+                current_policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            ),
+            [],
+        )
+        self.assertGreaterEqual(diagnostics.get("procedure_memory_blocked_unbound"), 1)
+
+        self.mem.upsert_procedure(
+            signature="no-tool-procedure",
+            task_type="code",
+            intent_hint="shell befehl ausführen",
+            keywords=["shell", "befehl", "code"],
+            tools_used=[],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        self.assertEqual(
+            [
+                p["signature"]
+                for p in self.mem.search_procedures(
+                    "shell befehl code", current_policy_fingerprint=fingerprint
+                )
+            ],
+            ["no-tool-procedure"],
+        )
+
+    def test_alternative_retrieval_paths_respect_policy_freshness(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        from procedure_memory import owner_procedure_hints_for_prompt
+        from tool_runtime import (
+            _procedure_category_hint_for_prompt,
+            _procedure_hints_for_prompt,
+        )
+
+        registry_a, _ = self._persistent_registry("alt-a.json", version=1)
+        registry_b, _ = self._persistent_registry("alt-b.json", execute=False, version=2)
+        fp_a, fp_b = fp(registry_a), fp(registry_b)
+
+        self.mem.upsert_procedure(
+            signature="alt-owner-weather",
+            task_type="owner_action",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["owner:weather"],
+            reliability=0.95,
+            metadata={"owner_action_kind": "weather", "policy_fingerprint": fp_a},
+        )
+        self.mem.upsert_procedure(
+            signature="alt-tool-search",
+            task_type="search",
+            intent_hint="zeige wetter",
+            keywords=["wetter"],
+            tools_used=["isaac.search_web"],
+            reliability=0.95,
+            metadata={"policy_fingerprint": fp_a},
+        )
+
+        with patch("memory.get_memory", return_value=self.mem):
+            diagnostics = {}
+            stale_hints = _procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_b, diagnostics=diagnostics
+            )
+            self.assertEqual(stale_hints, {})
+            self.assertEqual(
+                _procedure_category_hint_for_prompt("zeige wetter", policy_fingerprint=fp_b),
+                "",
+            )
+            self.assertEqual(
+                owner_procedure_hints_for_prompt("zeige wetter", policy_fingerprint=fp_b),
+                ({}, ""),
+            )
+            self.assertGreaterEqual(diagnostics.get("procedure_memory_blocked_policy_mismatch", 0), 2)
+
+            fresh_hints = _procedure_hints_for_prompt(
+                "zeige wetter", policy_fingerprint=fp_a
+            )
+            self.assertIn("isaac.search_web", fresh_hints)
+
+        # build_retrieval_context resolves the live policy fingerprint itself.
+        with patch.object(memory_module.Memory, "_current_policy_fingerprint", return_value=fp_b):
+            stale_ctx = self.mem.build_retrieval_context("zeige wetter", intent="search")
+            self.assertEqual(stale_ctx.relevant_procedures, [])
+        with patch.object(memory_module.Memory, "_current_policy_fingerprint", return_value=fp_a):
+            fresh_ctx = self.mem.build_retrieval_context("zeige wetter", intent="search")
+            self.assertEqual(
+                sorted(p["signature"] for p in fresh_ctx.relevant_procedures),
+                ["alt-owner-weather", "alt-tool-search"],
+            )
+
+    def test_procedure_lifecycle_diagnostics_and_selection_trace(self):
+        from decision_trace import DecisionTrace
+        from isaac_capabilities import policy_fingerprint as fp
+        import tool_runtime
+        from tool_runtime import _procedure_hints_for_prompt, select_live_tool_for_task
+
+        registry, _ = self._persistent_registry("diag.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="diag-current",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.search_web"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+        self.mem.upsert_procedure(
+            signature="diag-stale",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.browser"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": "POLICY-OLD"},
+        )
+
+        diagnostics = {}
+        with patch("memory.get_memory", return_value=self.mem):
+            hints = _procedure_hints_for_prompt(
+                "Suche Wetter Berlin",
+                policy_fingerprint=fingerprint,
+                diagnostics=diagnostics,
+            )
+        self.assertIn("isaac.search_web", hints)
+        self.assertEqual(diagnostics.get("procedure_memory_found"), 2)
+        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), 2)
+        self.assertEqual(diagnostics.get("procedure_memory_selected"), 1)
+        self.assertEqual(diagnostics.get("procedure_memory_blocked_policy_mismatch"), 1)
+        self.assertEqual(diagnostics.get("procedure_hints_procedures_used"), 1)
+        self.assertEqual(diagnostics.get("procedure_hints_injected"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+
+        class _FakeRegistry:
+            def list_tools(self, active_only=True):
+                return [
+                    {
+                        "tool_id": "t:search_web",
+                        "name": "isaac.search_web",
+                        "kind": "mcp",
+                        "category": "suche",
+                        "trust": 80,
+                        "priority": 50,
+                    }
+                ]
+
+            def get(self, identifier):
+                return {"name": "isaac.search_web"}
+
+        async def _no_mcp():
+            return {"tools": [], "source": "local"}
+
+        task = SimpleNamespace(
+            id="task-selection-diagnostics",
+            prompt="Suche Wetter Berlin",
+            decision_trace=DecisionTrace(),
+        )
+        with patch("memory.get_memory", return_value=self.mem), \
+             patch.object(tool_runtime, "get_tool_registry", return_value=_FakeRegistry()), \
+             patch.object(tool_runtime, "discover_mcp_bridge", _no_mcp):
+            decision = asyncio.run(
+                select_live_tool_for_task(
+                    task, task.prompt, 0, policy_registry=registry
+                )
+            )
+
+        self.assertIsNotNone(decision.selected)
+        metadata = decision.metadata
+        self.assertEqual(metadata.get("policy_fingerprint"), fingerprint)
+        self.assertTrue(metadata.get("procedure_hints_used"))
+        proc_diag = metadata.get("procedure_memory") or {}
+        self.assertEqual(proc_diag.get("procedure_memory_selected"), 1)
+        self.assertEqual(proc_diag.get("procedure_memory_blocked_policy_mismatch"), 1)
+        events = [entry.event for entry in task.decision_trace.entries]
+        self.assertIn("procedure_memory_evaluated", events)
+        eval_entry = next(
+            e for e in task.decision_trace.entries if e.event == "procedure_memory_evaluated"
+        )
+        self.assertTrue(eval_entry.data.get("influenced_selection"))
+        self.assertEqual(
+            eval_entry.data.get("procedure_memory", {}).get("procedure_memory_found"), 2
+        )
+
+    def test_executor_trace_covers_authorization_and_execution_lifecycle(self):
+        from isaac_capabilities import policy_fingerprint as fp
+        import executor as executor_module
+        from executor import Executor, Task, TaskType
+        from task_tool_state import get_task_tool_state_store
+        import tool_runtime
+
+        registry, _ = self._persistent_registry("exec.json")
+        fingerprint = fp(registry)
+        self.mem.upsert_procedure(
+            signature="exec-current",
+            task_type="search",
+            intent_hint="zeige wetter berlin",
+            keywords=["wetter", "berlin", "suche"],
+            tools_used=["isaac.search_web"],
+            reliability=0.9,
+            metadata={"policy_fingerprint": fingerprint},
+        )
+
+        class _FakeRegistry:
+            def list_tools(self, active_only=True):
+                return [
+                    {
+                        "tool_id": "t:search_web",
+                        "name": "isaac.search_web",
+                        "kind": "mcp",
+                        "category": "suche",
+                        "trust": 80,
+                        "priority": 50,
+                    }
+                ]
+
+            def get(self, identifier):
+                return {"name": "isaac.search_web"}
+
+        async def _no_mcp():
+            return {"tools": [], "source": "local"}
+
+        async def _fake_run_selected(selection, prompt, **kwargs):
+            return {"ok": True, "output": "synthetic result", "via": "test", "status_code": 200}
+
+        executor = object.__new__(Executor)
+        executor.rwx_registry = registry
+        executor._tool_state = get_task_tool_state_store()
+        executor._notify = lambda task: None
+        executor._checkpoint = lambda *args, **kwargs: None
+        task = Task(
+            id="task-executor-lifecycle",
+            typ=TaskType.SEARCH,
+            prompt="Suche Wetter Berlin",
+            beschreibung="Suche Wetter Berlin",
+        )
+
+        with patch("memory.get_memory", return_value=self.mem), \
+             patch.object(tool_runtime, "get_tool_registry", return_value=_FakeRegistry()), \
+             patch.object(tool_runtime, "discover_mcp_bridge", _no_mcp), \
+             patch.object(executor_module, "run_selected_tool", _fake_run_selected), \
+             patch.object(executor_module, "constitution_gate_for_tool", lambda *a, **k: None):
+            context, next_input = asyncio.run(
+                executor._maybe_use_tool(task, task.prompt, 0, set())
+            )
+
+        self.assertIn("synthetic result", context)
+        events = [entry.event for entry in task.decision_trace.entries]
+        for required_event in (
+            "procedure_memory_evaluated",
+            "selected_candidate",
+            "tool_execution_capability",
+            "tool_authorization_decided",
+            "execution_started",
+            "execution_succeeded",
+        ):
+            self.assertIn(required_event, events)
+        selected_entry = next(
+            e for e in task.decision_trace.entries if e.event == "selected_candidate"
+        )
+        self.assertEqual(
+            selected_entry.data.get("metadata", {}).get("policy_fingerprint"),
+            fingerprint,
+        )
+        self.assertTrue(
+            selected_entry.data.get("metadata", {}).get("procedure_hints_used")
+        )
+        auth_entry = next(
+            e for e in task.decision_trace.entries if e.event == "tool_authorization_decided"
+        )
+        self.assertTrue(auth_entry.data.get("authorized"))
 
 
 if __name__ == "__main__":

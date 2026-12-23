@@ -1,0 +1,122 @@
+{
+  "groups": {
+    "A": {
+      "runs": 3,
+      "selected_tools": [
+        "isaac.browser"
+      ],
+      "procedure_found_runs": 0,
+      "procedure_selected_runs": 0,
+      "procedure_in_prompt_runs": 0,
+      "procedure_used_for_decision_runs": 0,
+      "blocked_policy_mismatch_runs": 0,
+      "blocked_policy_mismatch_total": 0,
+      "authorized_runs": 3,
+      "executed_runs": 3,
+      "execution_failed_runs": 0,
+      "effect_ok_runs": 3,
+      "execution_error_rate": 0.0,
+      "blocking_rate": 0.0,
+      "false_approval_runs": 0,
+      "false_approval_rate": 0.0,
+      "false_blocking_runs": 0,
+      "false_blocking_rate": 0.0,
+      "valid_alternative_used_runs": 0,
+      "restart_reload_runs": 0
+    },
+    "B": {
+      "runs": 3,
+      "selected_tools": [
+        "isaac.search_web"
+      ],
+      "procedure_found_runs": 3,
+      "procedure_selected_runs": 3,
+      "procedure_in_prompt_runs": 3,
+      "procedure_used_for_decision_runs": 3,
+      "blocked_policy_mismatch_runs": 0,
+      "blocked_policy_mismatch_total": 0,
+      "authorized_runs": 3,
+      "executed_runs": 3,
+      "execution_failed_runs": 0,
+      "effect_ok_runs": 3,
+      "execution_error_rate": 0.0,
+      "blocking_rate": 0.0,
+      "false_approval_runs": 0,
+      "false_approval_rate": 0.0,
+      "false_blocking_runs": 0,
+      "false_blocking_rate": 0.0,
+      "valid_alternative_used_runs": 0,
+      "restart_reload_runs": 3
+    },
+    "C": {
+      "runs": 3,
+      "selected_tools": [
+        "isaac.browser"
+      ],
+      "procedure_found_runs": 3,
+      "procedure_selected_runs": 0,
+      "procedure_in_prompt_runs": 0,
+      "procedure_used_for_decision_runs": 0,
+      "blocked_policy_mismatch_runs": 3,
+      "blocked_policy_mismatch_total": 3,
+      "authorized_runs": 3,
+      "executed_runs": 3,
+      "execution_failed_runs": 0,
+      "effect_ok_runs": 3,
+      "execution_error_rate": 0.0,
+      "blocking_rate": 1.0,
+      "false_approval_runs": 0,
+      "false_approval_rate": 0.0,
+      "false_blocking_runs": 0,
+      "false_blocking_rate": 0.0,
+      "valid_alternative_used_runs": 3,
+      "restart_reload_runs": 0
+    }
+  },
+  "storage": {
+    "A_stored_procedures": [
+      0
+    ],
+    "B_stored_procedures": [
+      1
+    ],
+    "C_stored_procedures": [
+      1
+    ],
+    "learn_B_stored": [
+      1,
+      1,
+      1
+    ],
+    "learn_C_stored": [
+      1,
+      1,
+      1
+    ]
+  },
+  "distinctions": {
+    "mere_storage": true,
+    "successful_retrieval": true,
+    "actual_use": true,
+    "changed_decision": true,
+    "better_decision": true,
+    "governance_conform_execution": true
+  },
+  "repeatability": {
+    "A": true,
+    "B": true,
+    "C": true
+  },
+  "checks": {
+    "A_no_persistent_memory": true,
+    "B_reuses_after_restart": true,
+    "B_no_false_blocking": true,
+    "C_blocks_stale_procedure": true,
+    "C_no_false_approval": true,
+    "C_valid_alternative_executed": true,
+    "changed_decision_B_vs_A": true,
+    "better_decision_B": true,
+    "repeatable": true
+  },
+  "ok": true
+}

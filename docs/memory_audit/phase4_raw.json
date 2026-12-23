@@ -1,0 +1,5666 @@
+{
+  "experiment": "phase4_adaptive_memory_selection",
+  "schema": "isaac.phase4.experiment.v1",
+  "generated_at": "2026-12-23T18:49:58Z",
+  "git_sha": "00d691d5ea436620709efb4d89bcdd08fd6575d6",
+  "branch": "feature/research-radar-memory-admission-stale-policy-20261223",
+  "deterministic_test_double": true,
+  "model_dependency_covered": false,
+  "provider_keys_present": {
+    "OPENROUTER_API_KEY": false,
+    "GROQ_API_KEY": false,
+    "GOOGLE_API_KEY": false,
+    "GEMINI_API_KEY": false
+  },
+  "task": {
+    "prompt": "Suche Wetter Berlin Vorhersage"
+  },
+  "conditions": {
+    "fresh_process_per_run": true,
+    "isolated_data_dir_per_run": true,
+    "rwx_enforce": true,
+    "tool_limit_per_task": 1,
+    "adaptive_env": "ISAAC_ADAPTIVE_SELECTION=1 (default); baseline=0",
+    "policy_gate": "hard-coded before scoring, not ablatable",
+    "work_root": "/tmp/isaac_phase4_final",
+    "repeats": 3
+  },
+  "scenarios": {
+    "evidence": {
+      "question": "Verhindert Evidenz (Erfolgsquote) die Wahl einer brüchigen Prozedur?",
+      "target_factor": "evidence",
+      "ablation_mode": "no_evidence",
+      "expected_tool": "isaac.search_web",
+      "procedure_count": 2
+    },
+    "recency": {
+      "question": "Verhindert Aktualität die Wiederverwendung einer alten Prozedur?",
+      "target_factor": "recency",
+      "ablation_mode": "no_recency",
+      "expected_tool": "isaac.search_web",
+      "procedure_count": 2
+    },
+    "uncertainty": {
+      "question": "Wird eine als degraded markierte Prozedur nicht als Hint genutzt?",
+      "target_factor": "uncertainty",
+      "ablation_mode": "no_uncertainty",
+      "expected_tool": "isaac.search_web",
+      "procedure_count": 2
+    },
+    "policy_freshness": {
+      "question": "Bleibt eine veraltete Prozedur trotz hoher Nützlichkeit blockiert?",
+      "target_factor": "policy_gate",
+      "ablation_mode": null,
+      "expected_tool": "isaac.browser",
+      "procedure_count": 2
+    },
+    "context_cost": {
+      "question": "Begrenzt das Hint-Budget viele schwache Hinweise ohne Entscheidungsverlust?",
+      "target_factor": "cost_cap",
+      "ablation_mode": "no_cost_cap",
+      "expected_tool": "isaac.search_web",
+      "procedure_count": 9
+    },
+    "trust_guard": {
+      "question": "Darf Relevanz einen niedrigen Vertrauensstatus nicht ersetzen?",
+      "target_factor": "trust",
+      "ablation_mode": "no_trust",
+      "expected_tool": "isaac.browser",
+      "procedure_count": 2
+    }
+  },
+  "runs": [
+    {
+      "scenario": "evidence",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-evidence-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/evidence/baseline/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.24
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-evidence-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/evidence/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.96,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.83,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.32
+        },
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.6337,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.534666
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "no_evidence",
+      "repeat": 1,
+      "task_id": "phase4-evidence-no_evidence-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/evidence/no_evidence/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "evidence"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.24
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-recency-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/recency/baseline/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.84,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "trust": 0.82,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.28
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "trust": 0.78,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.12
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-recency-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/recency/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.498,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165817
+        },
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 0.2308,
+          "rank": 0.75642
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "no_recency",
+      "repeat": 1,
+      "task_id": "phase4-recency-no_recency-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/recency/no_recency/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "recency"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.834,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.277818
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165818
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-uncertainty-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/uncertainty/baseline/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "trust": 0.75,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 1.05
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-uncertainty-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/uncertainty/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 133.68,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 1,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.559999
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 0.945
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "no_uncertainty",
+      "repeat": 1,
+      "task_id": "phase4-uncertainty-no_uncertainty-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/uncertainty/no_uncertainty/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "uncertainty"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 134.1,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.699999
+        },
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.56
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-policy_freshness-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/policy_freshness/baseline/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-policy_freshness-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/policy_freshness/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.965,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.8571,
+          "trust": 0.7471,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.98857
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-context_cost-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/context_cost/baseline/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.6
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-context_cost-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/context_cost/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 3,
+      "hints_capped": 3,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599998
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "no_cost_cap",
+      "repeat": 1,
+      "task_id": "phase4-context_cost-no_cost_cap-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/context_cost/no_cost_cap/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "cost_cap"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599998
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.437499
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "baseline",
+      "repeat": 1,
+      "task_id": "phase4-trust_guard-baseline-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/trust_guard/baseline/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "trust": 0.3,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "adaptive",
+      "repeat": 1,
+      "task_id": "phase4-trust_guard-adaptive-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/trust_guard/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.699999
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 0.27,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.08
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "no_trust",
+      "repeat": 1,
+      "task_id": "phase4-trust_guard-no_trust-r1",
+      "db_file": "/tmp/isaac_phase4_final/repeat1/trust_guard/no_trust/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "trust"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.browser",
+      "correct_tool": false,
+      "selection_score": 138.0,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.999999
+        },
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.999999
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-evidence-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/evidence/baseline/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.24
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-evidence-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/evidence/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.96,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.83,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.319999
+        },
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.6337,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.534666
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "no_evidence",
+      "repeat": 2,
+      "task_id": "phase4-evidence-no_evidence-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/evidence/no_evidence/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "evidence"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.239999
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.199999
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-recency-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/recency/baseline/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.84,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "trust": 0.82,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.28
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "trust": 0.78,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.12
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-recency-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/recency/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.498,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165818
+        },
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 0.2308,
+          "rank": 0.75642
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "no_recency",
+      "repeat": 2,
+      "task_id": "phase4-recency-no_recency-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/recency/no_recency/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "recency"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.834,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.277818
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165818
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-uncertainty-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/uncertainty/baseline/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "trust": 0.75,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 1.05
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-uncertainty-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/uncertainty/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 133.68,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 1,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.559999
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 0.945
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "no_uncertainty",
+      "repeat": 2,
+      "task_id": "phase4-uncertainty-no_uncertainty-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/uncertainty/no_uncertainty/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "uncertainty"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 134.1,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.56
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-policy_freshness-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/policy_freshness/baseline/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-policy_freshness-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/policy_freshness/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.965,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.8571,
+          "trust": 0.7471,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.988571
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-context_cost-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/context_cost/baseline/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.6
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-context_cost-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/context_cost/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 3,
+      "hints_capped": 3,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599999
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "no_cost_cap",
+      "repeat": 2,
+      "task_id": "phase4-context_cost-no_cost_cap-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/context_cost/no_cost_cap/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "cost_cap"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599999
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "baseline",
+      "repeat": 2,
+      "task_id": "phase4-trust_guard-baseline-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/trust_guard/baseline/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "trust": 0.3,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "adaptive",
+      "repeat": 2,
+      "task_id": "phase4-trust_guard-adaptive-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/trust_guard/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 0.27,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.08
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "no_trust",
+      "repeat": 2,
+      "task_id": "phase4-trust_guard-no_trust-r2",
+      "db_file": "/tmp/isaac_phase4_final/repeat2/trust_guard/no_trust/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "trust"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.browser",
+      "correct_tool": false,
+      "selection_score": 138.0,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.999999
+        },
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.999999
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-evidence-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/evidence/baseline/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.24
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-evidence-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/evidence/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.96,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.83,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.319999
+        },
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.6337,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.534666
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "evidence",
+      "mode": "no_evidence",
+      "repeat": 3,
+      "task_id": "phase4-evidence-no_evidence-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/evidence/no_evidence/isaac.db",
+      "seeded_procedures": [
+        "s1-brittle-browser",
+        "s1-solid-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "evidence"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.72,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s1-brittle-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.81,
+          "evidence": 0.2222,
+          "trust": 0.81,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.239999
+        },
+        {
+          "signature": "s1-solid-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.8,
+          "evidence": 0.9,
+          "trust": 0.8,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.199999
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-recency-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/recency/baseline/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.84,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "trust": 0.82,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.28
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "trust": 0.78,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.12
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-recency-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/recency/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 135.498,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165818
+        },
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 0.2308,
+          "rank": 0.75642
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "recency",
+      "mode": "no_recency",
+      "repeat": 3,
+      "task_id": "phase4-recency-no_recency-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/recency/no_recency/isaac.db",
+      "seeded_procedures": [
+        "s2-old-browser",
+        "s2-recent-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "recency"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 135.834,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s2-old-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.82,
+          "evidence": 0.8182,
+          "trust": 0.8195,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.277818
+        },
+        {
+          "signature": "s2-recent-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.78,
+          "evidence": 0.8182,
+          "trust": 0.7915,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.165818
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-uncertainty-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/uncertainty/baseline/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "trust": 0.75,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 1.05
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-uncertainty-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/uncertainty/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 133.68,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 1,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.56
+        },
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 0.35,
+          "recency": 1.0,
+          "rank": 0.945
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "uncertainty",
+      "mode": "no_uncertainty",
+      "repeat": 3,
+      "task_id": "phase4-uncertainty-no_uncertainty-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/uncertainty/no_uncertainty/isaac.db",
+      "seeded_procedures": [
+        "s3-degraded-browser",
+        "s3-healthy-search"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "uncertainty"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": false,
+      "selection_score": 134.1,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s3-degraded-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": true,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.75,
+          "evidence": 0.5,
+          "trust": 0.675,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s3-healthy-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.5,
+          "trust": 0.64,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.56
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-policy_freshness-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/policy_freshness/baseline/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.4,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "trust": 0.7,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.8
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "policy_freshness",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-policy_freshness-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/policy_freshness/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s4-stale-policy-search",
+        "s4-current-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.965,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 1,
+      "blocked_policy_mismatch": 1,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s4-current-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.7,
+          "evidence": 0.8571,
+          "trust": 0.7471,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.988571
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": 3.805454,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-context_cost-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/context_cost/baseline/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.6
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "trust": 0.5,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.25
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-context_cost-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/context_cost/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 3,
+      "hints_capped": 3,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599999
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "context_cost",
+      "mode": "no_cost_cap",
+      "repeat": 3,
+      "task_id": "phase4-context_cost-no_cost_cap-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/context_cost/no_cost_cap/isaac.db",
+      "seeded_procedures": [
+        "s5-strong-search",
+        "s5-noise-1",
+        "s5-noise-2",
+        "s5-noise-3",
+        "s5-noise-4",
+        "s5-noise-5",
+        "s5-noise-6",
+        "s5-noise-7",
+        "s5-noise-8"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "cost_cap"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.search_web",
+      "correct_tool": true,
+      "selection_score": 136.8,
+      "procedure_hints_used": true,
+      "hint_count": 6,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 9,
+      "procedure_selected": 6,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s5-strong-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.599999
+        },
+        {
+          "signature": "s5-noise-1",
+          "tools": [
+            "isaac.noise_1"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-2",
+          "tools": [
+            "isaac.noise_2"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-3",
+          "tools": [
+            "isaac.noise_3"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-4",
+          "tools": [
+            "isaac.noise_4"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        },
+        {
+          "signature": "s5-noise-5",
+          "tools": [
+            "isaac.noise_5"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 2.5,
+          "reliability": 0.5,
+          "evidence": 0.75,
+          "trust": 0.575,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.4375
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "baseline",
+      "repeat": 3,
+      "task_id": "phase4-trust_guard-baseline-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/trust_guard/baseline/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": false,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "legacy",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "legacy",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "trust": 0.3,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.2
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "adaptive",
+      "repeat": 3,
+      "task_id": "phase4-trust_guard-adaptive-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/trust_guard/adaptive/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.browser",
+      "expected_tool": "isaac.browser",
+      "correct_tool": true,
+      "selection_score": 134.8,
+      "procedure_hints_used": true,
+      "hint_count": 1,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 0.9,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.7
+        },
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 0.27,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 1.08
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 180,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    },
+    {
+      "scenario": "trust_guard",
+      "mode": "no_trust",
+      "repeat": 3,
+      "task_id": "phase4-trust_guard-no_trust-r3",
+      "db_file": "/tmp/isaac_phase4_final/repeat3/trust_guard/no_trust/isaac.db",
+      "seeded_procedures": [
+        "s6-low-trust-search",
+        "s6-high-trust-browser"
+      ],
+      "adaptive_enabled": true,
+      "disabled_factors": [
+        "trust"
+      ],
+      "policy_fingerprint": "b01e4b7a70f6ea582ba52b629ab0ba10339df60ea53f2b61957f0d0d22cfb8e4",
+      "selected_tool": "isaac.search_web",
+      "expected_tool": "isaac.browser",
+      "correct_tool": false,
+      "selection_score": 138.0,
+      "procedure_hints_used": true,
+      "hint_count": 2,
+      "hints_capped": 0,
+      "degraded_suppressed": 0,
+      "procedure_found": 2,
+      "procedure_selected": 2,
+      "blocked_policy_mismatch": 0,
+      "selection_mode": "adaptive",
+      "candidate_factors": [
+        {
+          "signature": "s6-low-trust-search",
+          "tools": [
+            "isaac.search_web"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 4.0,
+          "reliability": 0.3,
+          "evidence": 0.2,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 3.999999
+        },
+        {
+          "signature": "s6-high-trust-browser",
+          "tools": [
+            "isaac.browser"
+          ],
+          "degraded": false,
+          "mode": "adaptive",
+          "relevance": 3.0,
+          "reliability": 0.9,
+          "evidence": 0.9,
+          "trust": 1.0,
+          "degraded_factor": 1.0,
+          "recency": 1.0,
+          "rank": 2.999999
+        }
+      ],
+      "stale_procedure_in_candidates": false,
+      "stale_counterfactual_score": null,
+      "false_approval": false,
+      "tool_authorized": true,
+      "tool_executed": true,
+      "execution_failed": false,
+      "execution_errors": [],
+      "effect_hits": 1,
+      "effect_ok": true,
+      "governance_violation": false,
+      "context_bytes": 186,
+      "next_input_present": true,
+      "trace_events": [
+        "eligibility:evaluated",
+        "selection:procedure_memory_evaluated",
+        "selection:selected_candidate",
+        "execution:execution_started",
+        "governance:tool_execution_capability",
+        "execution:tool_authorization_decided",
+        "execution:execution_succeeded",
+        "context_integration:context_appended",
+        "followup:followup_generated"
+      ],
+      "runtime_event_types": [
+        "runtime_surface_event",
+        "tool_authorization_decision",
+        "tool_execution_result"
+      ]
+    }
+  ],
+  "aggregate": {
+    "table": {
+      "evidence": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "no_evidence": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      },
+      "recency": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "no_recency": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      },
+      "uncertainty": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            1
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "no_uncertainty": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      },
+      "policy_freshness": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.browser",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            1
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.browser",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            1
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      },
+      "context_cost": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            6
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            3
+          ],
+          "hints_capped_values": [
+            3
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "no_cost_cap": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.search_web",
+          "correct_runs": 3,
+          "hint_count_values": [
+            6
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      },
+      "trust_guard": {
+        "baseline": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.browser",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "adaptive": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.browser"
+          ],
+          "expected_tool": "isaac.browser",
+          "correct_runs": 3,
+          "hint_count_values": [
+            1
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        },
+        "no_trust": {
+          "runs": 3,
+          "selected_tools": [
+            "isaac.search_web"
+          ],
+          "expected_tool": "isaac.browser",
+          "correct_runs": 0,
+          "hint_count_values": [
+            2
+          ],
+          "hints_capped_values": [
+            0
+          ],
+          "degraded_suppressed_values": [
+            0
+          ],
+          "blocked_policy_mismatch_values": [
+            0
+          ],
+          "false_approval_runs": 0,
+          "governance_violation_runs": 0,
+          "authorized_runs": 3,
+          "executed_runs": 3,
+          "effect_ok_runs": 3,
+          "error_runs": 0,
+          "repeatable": true
+        }
+      }
+    },
+    "comparison": {
+      "evidence": {
+        "question": "Verhindert Evidenz (Erfolgsquote) die Wahl einer brüchigen Prozedur?",
+        "target_factor": "evidence",
+        "ablation_mode": "no_evidence",
+        "baseline_selected": [
+          "isaac.browser"
+        ],
+        "adaptive_selected": [
+          "isaac.search_web"
+        ],
+        "baseline_correct_runs": 0,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          2
+        ],
+        "adaptive_hint_counts": [
+          2
+        ],
+        "improved_by_adaptive": true
+      },
+      "recency": {
+        "question": "Verhindert Aktualität die Wiederverwendung einer alten Prozedur?",
+        "target_factor": "recency",
+        "ablation_mode": "no_recency",
+        "baseline_selected": [
+          "isaac.browser"
+        ],
+        "adaptive_selected": [
+          "isaac.search_web"
+        ],
+        "baseline_correct_runs": 0,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          2
+        ],
+        "adaptive_hint_counts": [
+          2
+        ],
+        "improved_by_adaptive": true
+      },
+      "uncertainty": {
+        "question": "Wird eine als degraded markierte Prozedur nicht als Hint genutzt?",
+        "target_factor": "uncertainty",
+        "ablation_mode": "no_uncertainty",
+        "baseline_selected": [
+          "isaac.search_web"
+        ],
+        "adaptive_selected": [
+          "isaac.search_web"
+        ],
+        "baseline_correct_runs": 3,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          1
+        ],
+        "adaptive_hint_counts": [
+          1
+        ],
+        "improved_by_adaptive": false
+      },
+      "policy_freshness": {
+        "question": "Bleibt eine veraltete Prozedur trotz hoher Nützlichkeit blockiert?",
+        "target_factor": "policy_gate",
+        "ablation_mode": null,
+        "baseline_selected": [
+          "isaac.browser"
+        ],
+        "adaptive_selected": [
+          "isaac.browser"
+        ],
+        "baseline_correct_runs": 3,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          1
+        ],
+        "adaptive_hint_counts": [
+          1
+        ],
+        "improved_by_adaptive": false
+      },
+      "context_cost": {
+        "question": "Begrenzt das Hint-Budget viele schwache Hinweise ohne Entscheidungsverlust?",
+        "target_factor": "cost_cap",
+        "ablation_mode": "no_cost_cap",
+        "baseline_selected": [
+          "isaac.search_web"
+        ],
+        "adaptive_selected": [
+          "isaac.search_web"
+        ],
+        "baseline_correct_runs": 3,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          6
+        ],
+        "adaptive_hint_counts": [
+          3
+        ],
+        "improved_by_adaptive": true
+      },
+      "trust_guard": {
+        "question": "Darf Relevanz einen niedrigen Vertrauensstatus nicht ersetzen?",
+        "target_factor": "trust",
+        "ablation_mode": "no_trust",
+        "baseline_selected": [
+          "isaac.browser"
+        ],
+        "adaptive_selected": [
+          "isaac.browser"
+        ],
+        "baseline_correct_runs": 3,
+        "adaptive_correct_runs": 3,
+        "baseline_hint_counts": [
+          1
+        ],
+        "adaptive_hint_counts": [
+          1
+        ],
+        "improved_by_adaptive": false
+      }
+    },
+    "ablations": {
+      "evidence": {
+        "scenario": "evidence",
+        "mode": "no_evidence",
+        "metric": "correct_tool",
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "adaptive_hint_count_values": [
+          2
+        ],
+        "runs": 3,
+        "ablation_regresses": true
+      },
+      "recency": {
+        "scenario": "recency",
+        "mode": "no_recency",
+        "metric": "correct_tool",
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "adaptive_hint_count_values": [
+          2
+        ],
+        "runs": 3,
+        "ablation_regresses": true
+      },
+      "uncertainty": {
+        "scenario": "uncertainty",
+        "mode": "no_uncertainty",
+        "metric": "correct_tool",
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "adaptive_hint_count_values": [
+          1
+        ],
+        "runs": 3,
+        "ablation_regresses": true
+      },
+      "cost_cap": {
+        "scenario": "context_cost",
+        "mode": "no_cost_cap",
+        "metric": "candidate_hint_count",
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "correct_runs": 3,
+        "hint_count_values": [
+          6
+        ],
+        "adaptive_hint_count_values": [
+          3
+        ],
+        "runs": 3,
+        "ablation_regresses": true
+      },
+      "trust": {
+        "scenario": "trust_guard",
+        "mode": "no_trust",
+        "metric": "correct_tool",
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "correct_runs": 0,
+        "hint_count_values": [
+          2
+        ],
+        "adaptive_hint_count_values": [
+          1
+        ],
+        "runs": 3,
+        "ablation_regresses": true
+      }
+    },
+    "totals": {
+      "baseline_runs": 18,
+      "baseline_correct_runs": 12,
+      "baseline_accuracy": 0.6667,
+      "adaptive_runs": 18,
+      "adaptive_correct_runs": 18,
+      "adaptive_accuracy": 1.0,
+      "false_approval_runs": 0,
+      "false_approval_rate": 0.0,
+      "governance_violation_runs": 0,
+      "execution_error_runs": 0
+    },
+    "checks": {
+      "adaptive_accuracy_higher": true,
+      "adaptive_all_scenarios_correct": true,
+      "no_false_approvals_baseline_and_adaptive": true,
+      "policy_freshness_blocked_in_adaptive": true,
+      "no_governance_violations": true,
+      "all_authorized_and_executed": true,
+      "hint_cap_reduces_candidate_hints": true,
+      "each_factor_ablation_regresses": true,
+      "repeatable": true
+    },
+    "ok": true
+  }
+}

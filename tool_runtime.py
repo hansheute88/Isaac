@@ -472,69 +472,213 @@ async def list_live_tool_interfaces() -> dict:
     }
 
 
-def _procedure_hints_for_prompt(prompt: str) -> dict[str, float]:
-    """Bounded Procedure→Selection: Reliability + leichte Keyword-Überlappung.
-
-    Inspiriert von lokalen Memory-Systemen (z. B. Letta-Blocks / Mem0-Retrieval),
-    aber ohne neuen Layer: nutzt nur vorhandene Procedure-Memory-Signaturen.
-    """
+def _procedure_hints_and_category_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> tuple[dict[str, float], str]:
+    """Bounded Procedure→Selection with ONE policy-filtered search per prompt."""
     try:
         from memory import get_memory
-        from procedure_memory import owner_procedure_hints_for_prompt, _extract_keywords
+        from procedure_memory import (
+            ADAPTIVE_MIN_RELIABILITY,
+            DISABLED_ADAPTIVE_FACTORS,
+            PROCEDURE_HINT_TOP_K,
+            _extract_keywords,
+            _owner_hints_from_procedures,
+            adaptive_selection_enabled,
+        )
 
+        procedures = get_memory().search_procedures(
+            prompt,
+            limit=6,
+            current_policy_fingerprint=policy_fingerprint,
+            diagnostics=diagnostics,
+        )
+        adaptive = adaptive_selection_enabled()
         hints: dict[str, float] = {}
         prompt_terms = set(_extract_keywords(prompt, limit=8))
-        for proc in get_memory().search_procedures(prompt, limit=6):
-            if proc.get("degraded"):
-                continue
+        used_procedures = 0
+        candidate_factors: list[dict] = []
+        for proc in procedures:
             rel = float(proc.get("reliability") or 0.0)
-            if rel < 0.45:
+            selection = proc.get("selection") or {}
+            if selection:
+                candidate_factors.append({
+                    "signature": proc.get("signature", ""),
+                    "tools": list(proc.get("tools_used") or []),
+                    "degraded": bool(proc.get("degraded")),
+                    **{k: selection.get(k) for k in (
+                        "mode", "relevance", "reliability", "evidence",
+                        "trust", "degraded_factor", "recency", "rank",
+                    ) if k in selection},
+                })
+            if proc.get("degraded"):
+                if adaptive:
+                    if "uncertainty" not in DISABLED_ADAPTIVE_FACTORS:
+                        if diagnostics is not None:
+                            diagnostics["procedure_hints_degraded_suppressed"] = int(
+                                diagnostics.get("procedure_hints_degraded_suppressed", 0) or 0
+                            ) + 1
+                        continue
+                else:
+                    continue
+            if adaptive:
+                if (
+                    "trust" not in DISABLED_ADAPTIVE_FACTORS
+                    and rel < ADAPTIVE_MIN_RELIABILITY
+                ):
+                    continue
+            elif rel < 0.45:
                 continue
-            boost = min(18.0, rel * 12.0)
-            # Keyword-Overlap: etwas höhere Priorität bei thematischer Nähe
+            if proc.get("policy_requirement") != "harmless_preference":
+                stored = str(proc.get("policy_fingerprint") or "").strip()
+                if not stored:
+                    continue
             proc_terms = {
                 str(k).lower()
                 for k in (proc.get("keywords") or [])
                 if k
             }
+            overlap_ratio = 0.0
             if prompt_terms and proc_terms:
-                overlap = len(prompt_terms & proc_terms) / max(1, len(prompt_terms))
-                boost += min(6.0, overlap * 8.0)
+                overlap_ratio = len(prompt_terms & proc_terms) / max(1, len(prompt_terms))
+            if adaptive:
+                trust = float(selection.get("trust") or rel)
+                recency = float(selection.get("recency") or 1.0)
+                degraded_factor = float(selection.get("degraded_factor") or 1.0)
+                boost = min(18.0, 12.0 * trust * recency * degraded_factor)
+                boost += min(6.0, overlap_ratio * 8.0)
+            else:
+                boost = min(18.0, rel * 12.0)
+                boost += min(6.0, overlap_ratio * 8.0)
+            injected_any = False
             for tool_name in proc.get("tools_used") or []:
                 name = str(tool_name).strip().lower()
                 if name.startswith("owner:"):
                     continue
                 if name:
                     hints[name] = max(hints.get(name, 0.0), boost)
-        owner_hints, _category = owner_procedure_hints_for_prompt(prompt)
+                    injected_any = True
+            if injected_any:
+                used_procedures += 1
+        owner_hints, category = _owner_hints_from_procedures(procedures, diagnostics)
         for name, boost in owner_hints.items():
             hints[name] = max(hints.get(name, 0.0), boost)
-        return hints
+        capped = 0
+        if (
+            adaptive
+            and "cost_cap" not in DISABLED_ADAPTIVE_FACTORS
+            and len(hints) > PROCEDURE_HINT_TOP_K
+        ):
+            kept = sorted(hints.items(), key=lambda item: item[1], reverse=True)[:PROCEDURE_HINT_TOP_K]
+            capped = len(hints) - len(kept)
+            hints = dict(kept)
+        if diagnostics is not None:
+            diagnostics["procedure_hints_procedures_used"] = int(
+                diagnostics.get("procedure_hints_procedures_used", 0) or 0
+            ) + used_procedures
+            diagnostics["procedure_hints_tools"] = len(hints)
+            diagnostics["procedure_hints_injected"] = int(bool(hints))
+            diagnostics["procedure_hints_capped"] = int(
+                diagnostics.get("procedure_hints_capped", 0) or 0
+            ) + capped
+            diagnostics["procedure_selection_mode"] = "adaptive" if adaptive else "legacy"
+            diagnostics["procedure_candidate_factors"] = candidate_factors
+        return hints, category
     except Exception:
-        return {}
+        return {}, ""
 
 
-def _procedure_category_hint_for_prompt(prompt: str) -> str:
+def _procedure_hints_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> dict[str, float]:
+    """Bounded Procedure→Selection: only current-policy procedures may boost tools."""
+    hints, _category = _procedure_hints_and_category_for_prompt(
+        prompt,
+        policy_fingerprint=policy_fingerprint,
+        diagnostics=diagnostics,
+    )
+    return hints
+
+
+def _procedure_category_hint_for_prompt(
+    prompt: str,
+    policy_fingerprint: str | None = None,
+    diagnostics: dict | None = None,
+) -> str:
     try:
         from procedure_memory import owner_procedure_hints_for_prompt
 
-        _hints, category = owner_procedure_hints_for_prompt(prompt)
+        _hints, category = owner_procedure_hints_for_prompt(
+            prompt,
+            policy_fingerprint=policy_fingerprint,
+            diagnostics=diagnostics,
+        )
         return category
     except Exception:
         return ""
 
 
-async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: ToolPolicy | None = None) -> ToolSelectionDecision:
+async def select_live_tool_for_task(
+    task,
+    prompt: str,
+    iteration: int,
+    policy: ToolPolicy | None = None,
+    policy_registry=None,
+) -> ToolSelectionDecision:
     del policy
     store = get_task_tool_state_store()
     state = store.get_or_create(task.id, task.prompt)
     reg = get_tool_registry()
+    if policy_registry is None:
+        try:
+            from executor import get_executor
+            policy_registry = get_executor()._rwx_registry()
+        except Exception:
+            policy_registry = None
+    if policy_registry is not None:
+        from isaac_capabilities import policy_fingerprint as fingerprint_policy
+
+        current_policy_fingerprint = fingerprint_policy(policy_registry)
+    else:
+        # Missing policy context is not permission to reuse legacy procedures.
+        current_policy_fingerprint = ""
+    procedure_diagnostics: dict[str, int] = {}
     category_pref = state.preferred_categories or [infer_category(prompt)]
     kind_pref = state.preferred_kinds or ["mcp", "api", "search"]
-    procedure_hints = _procedure_hints_for_prompt(prompt)
-    owner_category = _procedure_category_hint_for_prompt(prompt)
+    procedure_hints, owner_category = _procedure_hints_and_category_for_prompt(
+        prompt,
+        policy_fingerprint=current_policy_fingerprint,
+        diagnostics=procedure_diagnostics,
+    )
     if owner_category and owner_category not in category_pref:
         category_pref = [owner_category] + list(category_pref)
+
+    # Lifecycle-Diagnostik: gefunden/bewertet/blockiert/ausgewählt und ob die
+    # Procedure-Hinweise in die Kandidaten-/Kategorie-Auswahl eingeflossen sind.
+    procedure_influenced_selection = bool(procedure_hints) or bool(owner_category)
+    diagnostics_snapshot = dict(procedure_diagnostics)
+    try:
+        decision_trace = getattr(task, "decision_trace", None)
+        if decision_trace is not None and hasattr(decision_trace, "add"):
+            from decision_trace import TracePhase
+
+            decision_trace.add(
+                TracePhase.SELECTION,
+                "procedure_memory_evaluated",
+                {
+                    "policy_fingerprint": current_policy_fingerprint,
+                    "procedure_memory": diagnostics_snapshot,
+                    "hints_count": len(procedure_hints),
+                    "category_hint": owner_category,
+                    "influenced_selection": procedure_influenced_selection,
+                },
+            )
+    except Exception:
+        pass
 
     candidates: list[tuple[float, dict]] = []
     for row in reg.list_tools(active_only=True):
@@ -594,6 +738,9 @@ async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: T
                 "category_pref": list(category_pref),
                 "kind_pref": list(kind_pref),
                 "iteration": iteration,
+                "policy_fingerprint": current_policy_fingerprint,
+                "procedure_memory": dict(procedure_diagnostics),
+                "procedure_hints_used": procedure_influenced_selection,
             },
         )
     candidates.sort(key=lambda x: x[0], reverse=True)
@@ -610,6 +757,9 @@ async def select_live_tool_for_task(task, prompt: str, iteration: int, policy: T
             "kind_pref": list(kind_pref),
             "iteration": iteration,
             "procedure_hints": len(procedure_hints),
+            "procedure_hints_used": procedure_influenced_selection,
+            "policy_fingerprint": current_policy_fingerprint,
+            "procedure_memory": dict(procedure_diagnostics),
         },
     )
 

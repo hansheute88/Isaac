@@ -1048,7 +1048,13 @@ class Executor:
         tool_runs = 0
 
         while tool_runs < self._tool_limit():
-            selection_decision = await select_live_tool_for_task(task, prompt, iteration, task.tool_policy)
+            selection_decision = await select_live_tool_for_task(
+                task,
+                prompt,
+                iteration,
+                task.tool_policy,
+                policy_registry=self._rwx_registry(),
+            )
             task.tool_selection_reason = selection_decision.reason.value
             selection = selection_decision.selected
             if not selection:
@@ -1130,6 +1136,17 @@ class Executor:
             name = selection.get("name", identifier)
             action_id = "%s:%s" % (task.id, execution_started.event_id)
             authorized = not bool(capability_block) and not bool(blocked)
+            task.decision_trace.add(
+                TracePhase.EXECUTION,
+                "tool_authorization_decided",
+                {
+                    "identifier": identifier,
+                    "name": name,
+                    "authorized": bool(authorized),
+                    "capability_blocked": bool(capability_block),
+                    "constitution_blocked": bool(blocked),
+                },
+            )
             from isaac_30day_evidence import emit_runtime_event
             emit_runtime_event("tool_authorization_decision", {
                 "action_id": action_id,
