@@ -17,6 +17,7 @@ import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-ei
 
 import asyncio
 import hashlib
+import json
 import os
 import sys
 import tempfile
