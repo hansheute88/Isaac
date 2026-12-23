@@ -775,5 +775,39 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         )
 
 
+    def test_policy_filter_does_not_let_stale_rows_starve_current_results(self):
+        def admit(key, policy):
+            entry = self.mem.add_epistemic_memory(
+                key=key,
+                value="A signed authorization is required.",
+                epistemic_class="FACT",
+                source="synthetic-policy-test",
+            )
+            source_text = f"{policy}: A signed authorization is required."
+            result = self.mem.admit_epistemic_memory(
+                entry.memory_id,
+                source_id=f"source:{key}",
+                source_text=source_text,
+                source_hash=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                supporting_quote="A signed authorization is required.",
+                trusted_source=True,
+                semantic_verification="passed",
+                verifier_id="deterministic-fixture-verifier/1",
+                policy_fingerprint=policy,
+            )
+            self.assertEqual(result.admission_status, "ADMITTED")
+            return entry.memory_id
+
+        current_id = admit("synthetic.current-policy-claim", "POLICY-A")
+        admit("synthetic.newer-stale-policy-claim", "POLICY-B")
+
+        results = self.mem.search_epistemic_memories(
+            "signed authorization",
+            limit=1,
+            current_policy_fingerprint="POLICY-A",
+        )
+        self.assertEqual([item.memory_id for item in results], [current_id])
+
+
 if __name__ == "__main__":
     unittest.main()
