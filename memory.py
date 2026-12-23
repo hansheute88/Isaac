@@ -1543,9 +1543,10 @@ class Memory:
         current_fp = _normalize_policy_fingerprint(current_policy_fingerprint)
         terms = [t for t in re.findall(r"\w+", (query or "").lower()) if len(t) >= 3]
         with _conn() as con:
+            # Apply policy freshness before the caller's result limit. A SQL
+            # LIMIT here lets high-reliability stale rows starve valid candidates.
             rows = con.execute(
-                "SELECT * FROM task_procedures "
-                "ORDER BY reliability DESC, ts DESC LIMIT 80"
+                "SELECT * FROM task_procedures ORDER BY reliability DESC, ts DESC"
             ).fetchall()
         from procedure_memory import (
             adaptive_selection_enabled,
