@@ -1,6 +1,6 @@
 # Memory Trust Contracts (Phase 1 — Memory Admission)
 
-Gilt fuer den Stand auf `feature/research-radar-memory-admission-stale-policy-20261223`.
+Gilt fuer den Stand auf `fix/memory-admission-stale-reuse-validation-20261224`.
 Nicht jede Speicherart nutzt epistemische Admission; jede Ausnahme braucht einen
 dokumentierten Vertrag.
 
@@ -11,9 +11,9 @@ dokumentierten Vertrag.
 | Welche Daten? | `key`, `value`, `epistemic_class`, `source`, `confidence`, `admission_status`, `admission_evidence` |
 | Wer darf schreiben? | `add_epistemic_memory()` (immer `TENTATIVE`), `admit_epistemic_memory()` (Statuswechsel), `mark_contradicted()` / `resolve_contradiction()` (→ `REVOKED`), `mark_verified()` (nur `ADMITTED`), `link_evidence_to_memory()` |
 | Vertrauensstatus | Standard `TENTATIVE`. `ADMITTED` nur nach bestandener Admission. `REJECTED` bei jedem fehlgeschlagenen Gate. `REVOKED` nach Widerspruch. |
-| Validierung | Admission-Gates: Source-ID vorhanden, SHA-256 des Quelltexts stimmt, Zitat wörtlich in Quelle, Claim wörtlich im Zitat, kein negierender Widerspruch, `trusted_source is True`, registrierter Semantik-Verifier liefert `supported`. |
+| Validierung | Admission-Gates: Source-ID vorhanden, SHA-256 des Quelltexts stimmt, Zitat wörtlich in Quelle, Claim wörtlich im Zitat, kein negierender Widerspruch, expliziter gültiger `policy_fingerprint`, `trusted_source is True`, registrierter Semantik-Verifier liefert `supported`. |
 | Verifier-Vertrag | `register_semantic_verifier(verifier_id, version=, method=, evaluator=)` registriert eine Prüfinstanz im Prozess. Der Aufrufer liefert nur `verifier_id` und eine Behauptung (`semantic_verification`); das Urteil kommt ausschließlich vom registrierten Evaluator. Das Ergebnis wird mit `verifier_id`, Version, Methode, Claim-/Quote-/Source-Hash und `verification_record_hash` in `admission_evidence` gebunden. Fehlender, unbekannter, abstürzender oder ablehnender Verifier ⇒ `REJECTED` (fail-closed). Ohne registrierten Verifier bleibt Admission zu. |
-| Abruf | `search_epistemic_memories()` liefert nur `ADMITTED` (Default `include_unadmitted=False`). `build_retrieval_context()` / `format_retrieval_context()` und der DIVA-Bias-Pfad in `search_facts()` nutzen nur diesen Default. `get_epistemic_memory(id|key)` ist ein direkter Einzel-Lookup (Admin/Test) und kein Retrieval-Pfad. |
+| Abruf | `search_epistemic_memories()` liefert standardmäßig nur `ADMITTED`; diese benötigen einen gültigen gespeicherten Fingerprint und einen gültigen, identischen aktuellen Fingerprint. Fehlende/ungültige Werte blockieren die Wiederverwendung (fail-closed). `policy_version` ist kein Ersatz für den Fingerprint. `build_retrieval_context()` / `format_retrieval_context()` und der DIVA-Bias-Pfad in `search_facts()` nutzen nur diesen Default. `get_epistemic_memory(id|key)` ist ein direkter Einzel-Lookup (Admin/Test) und kein Retrieval-Pfad. |
 | Migration | Alte Zeilen ohne Admission-Spalten erhalten per `_migrate_epistemic_memories()` `admission_status='TENTATIVE'`; keine automatische Privilegierung. |
 
 ## 2. Facts (`facts`) — `set_fact()`
