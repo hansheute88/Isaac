@@ -89,6 +89,7 @@ class MemoryAdmissionStatus(str, Enum):
     TENTATIVE = "TENTATIVE"
     ADMITTED = "ADMITTED"
     REJECTED = "REJECTED"
+    REVOKED = "REVOKED"
 
 
 _TS_FORMATS = (
@@ -1498,14 +1499,24 @@ class Memory:
         relevant_facts = []
         for fact in facts:
             value = (fact.get("value") or "").strip()
-            observed_at, age_days, stale = evidence_recency(
+            observed_at, age_days, recency_stale = evidence_recency(
                 fact.get("updated") or fact.get("ts")
+            )
+            validity = fact.get("validity") or {}
+            stale = bool(
+                fact.get("stale")
+                or validity.get("expired")
+                or recency_stale
             )
             normalized = {
                 "key": fact.get("key", ""),
                 "value": value[:180],
                 "confidence": fact.get("confidence", 0.0),
                 "source": fact.get("source", ""),
+                "provenance": fact.get("provenance") or {},
+                "valid_from": fact.get("valid_from") or validity.get("valid_from", ""),
+                "valid_until": fact.get("valid_until") or validity.get("valid_until", ""),
+                "conflict": fact.get("conflict") or {},
                 "observed_at": observed_at,
                 "age_days": age_days,
                 "stale": stale,
@@ -1937,6 +1948,8 @@ class Memory:
             reason_codes.append("source_hash_mismatch")
         if not _contains_verbatim_quote(raw_source, quote):
             reason_codes.append("quote_not_found")
+        if not _contains_verbatim_quote(quote, entry.value):
+            reason_codes.append("claim_not_supported")
         if trusted_source is not True:
             reason_codes.append("source_not_trusted")
         if str(semantic_verification or "").strip().lower() != "passed":
@@ -1948,6 +1961,7 @@ class Memory:
             "source_id": str(source_id or "").strip(),
             "source_hash": computed_hash,
             "quote_hash": hashlib.sha256(quote.encode("utf-8")).hexdigest() if quote else "",
+            "claim_hash": hashlib.sha256(str(entry.value or "").encode("utf-8")).hexdigest(),
             "trusted_source": trusted_source is True,
             "semantic_verification": str(semantic_verification or ""),
             "verifier_id": str(verifier_id or "").strip(),
@@ -2019,7 +2033,7 @@ class Memory:
 
         with _conn() as con:
             con.execute(
-                "UPDATE epistemic_memories SET epistemic_class=?, confidence=?, contradicted_by=? WHERE memory_id=?",
+                "UPDATE epistemic_memories SET epistemic_class=?, confidence=?, contradicted_by=?, admission_status='REVOKED' WHERE memory_id=?",
                 (eclass_val, max(0.0, min(1.0, new_confidence)), json.dumps(contradicted_list), entry.memory_id),
             )
         return self.get_epistemic_memory(entry.memory_id)
@@ -2112,7 +2126,7 @@ class Memory:
         contra_json = json.dumps(list(contra))
         with _conn() as con:
             con.execute(
-                "UPDATE epistemic_memories SET epistemic_class='CONTRADICTED', contradicted_by=? WHERE memory_id=?",
+                "UPDATE epistemic_memories SET epistemic_class='CONTRADICTED', contradicted_by=?, admission_status='REVOKED' WHERE memory_id=?",
                 (contra_json, entry.memory_id),
             )
         return True
