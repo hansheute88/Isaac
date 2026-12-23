@@ -497,6 +497,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             "Policy B: A signed authorization is required.",
             "A signed authorization is required.",
             trusted_source=True,
+            register_source=False,
         )
         self.assertEqual(result.admission_status, "REJECTED")
         self.assertIn(
@@ -863,6 +864,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         semantic_verification: str = "passed",
         source_hash: str | None = None,
         trusted_source: bool = True,
+        register_source: bool = True,
     ):
         entry = self.mem.add_epistemic_memory(
             key=key,
@@ -870,7 +872,8 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             epistemic_class="FACT",
             source="synthetic-test",
         )
-        self._trust_fixture_source("synthetic-fixture-source", source_text)
+        if register_source:
+            self._trust_fixture_source("synthetic-fixture-source", source_text)
         result = self.mem.admit_epistemic_memory(
             entry.memory_id,
             source_id="synthetic-fixture-source",
