@@ -1,78 +1,38 @@
 {
-  "generated_at": "2026-12-23T09:31:31.622395+00:00",
-  "count": 7,
+  "generated_at": "2026-12-23T17:01:02.444404+00:00",
+  "count": 3,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.36815v1",
-      "title": "Long-Term Memory as a Database Workload: Foundations, Systems, and Research Frontiers",
-      "url": "http://arxiv.org/abs/2612.36815v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7253962693",
+      "title": "Epistemic Reliability and Normative Compliance in Tool-Using Large Language Model Agents: A Review",
+      "url": "https://doi.org/10.14293/pr2199.005182.v1",
       "published": "2026-12-22",
-      "summary": "Long-running AI agents and large language model (LLM) based systems require persistent, evolving memory that spans sessions and interactions over time. This tutorial proposes and reviews the current long-term memory systems as a workload for multiple database systems (i.e. polyglot persistence systems). In particular, ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.36217v1",
-      "title": "BeliefGraph: Query-Independent Conflict Detection and Resolution for Long-Term Agent Memory",
-      "url": "http://arxiv.org/abs/2612.36217v1",
-      "published": "2026-12-22",
-      "summary": "AI coworkers in a team's chat channels need one shared memory for many people over many months. The hard problem for that memory is conflict, not recall. A new fact on one topic can silently invalidate an older judgment on another, and two people can disagree. We present BeliefGraph, a memory layer that detects such cr",
-      "meta": {}
-    },
-    {
-      "source": "lobsters",
-      "id": "lzueys",
-      "title": "Bloom: a (wip) design language for agentic development",
-      "url": "https://lobste.rs/s/lzueys/bloom_wip_design_language_for_agentic",
-      "published": "2026-12-22",
-      "summary": "",
+      "summary": "Large language model (LLM) agents that call external tools, such as retrievers, application programming interfaces (APIs), code interpreters, and enterprise software, have moved from answering questions to changing the state of the world. This shift reframes two long-standing concerns. Epistemic reliability concerns wh",
       "meta": {
-        "score": 3,
-        "comments": 0,
-        "tags": [
-          "building-ai-tooling",
-          "plt"
-        ],
-        "article_url": "https://smallcultfollowing.com/babysteps/blog/2026/12/22/bloom/"
+        "cited_by": 0
       }
     },
     {
-      "source": "arxiv",
-      "id": "2612.36963v1",
-      "title": "Who Thinks What About Whom? Recursive Mental Models of Other Agents in Human-Agent Interaction",
-      "url": "http://arxiv.org/abs/2612.36963v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7253982063",
+      "title": "From Best-Effort Throttling to RTOS- Grade Control Planes: Applying ST- T1024, DTAL, and Paper A5 Case 14 to Multi-Tenant LLM Providers",
+      "url": "https://doi.org/10.5281/zenodo.25529591",
       "published": "2026-12-22",
-      "summary": "Mental model research in HCI has largely asked how people understand what a system is and how it works. We argue that this framing is insufficient once AI systems are designed, and perceived, as social agents, because such agents hold internal states concerning other humans and agents. Mental models of social agents ar",
-      "meta": {}
+      "summary": "From Best-Effort Throttling to RTOS-Grade Control Planes: Applying ST-T1024, DTAL, and Paper A5 Case 14 to Multi-Tenant LLM Providers Authors: M. Taalabi & LLM-DIPLOMAT Team Description Contemporary LLM providers govern multi-tenant inference and tool-calling workloads primarily through best-effort rate limits, static ",
+      "meta": {
+        "cited_by": 0
+      }
     },
     {
-      "source": "arxiv",
-      "id": "2612.36294v1",
-      "title": "Aligning Rule-Governed Agents and Their Evaluation",
-      "url": "http://arxiv.org/abs/2612.36294v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7253999579",
+      "title": "From untrusted content to privileged action: A critical survey of security defenses for LLM agents",
+      "url": "https://doi.org/10.1016/j.jisa.2026.104759",
       "published": "2026-12-22",
-      "summary": "We study rule-governed agents, whose valid behavior depends on domain rules but whose responses may be judged against the wrong standard. An agent may follow the current rule yet fail because its evaluation case, automated evaluator, or human reviewer uses a different version; conversely, an evaluator may accept an inv",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.36316v1",
-      "title": "AquaPIC: Boosting On-device LLM Quantization via Prefetching Input-wise Compensation",
-      "url": "http://arxiv.org/abs/2612.36316v1",
-      "published": "2026-12-22",
-      "summary": "Post-training quantization (PTQ) enables efficient local LLM inference, but aggressive quantization can substantially degrade accuracy. Recovering this lost accuracy typically requires additional correction data, but the gains are constrained by limited device memory budget. Prefetching correction data from second-tier",
-      "meta": {}
-    },
-    {
-      "source": "github",
-      "id": "local-inference-lab/rtx6kpro",
-      "title": "local-inference-lab/rtx6kpro — RTX 6000 Pro Wiki — Running Large LLMs (Qwen3.5-397B, Kimi-K2.5, GLM-5) on PCIe GPUs without NVLink",
-      "url": "https://github.com/local-inference-lab/rtx6kpro",
-      "published": "2026-12-23",
       "summary": "",
       "meta": {
-        "stars": 1263
+        "cited_by": 0
       }
     }
   ],
@@ -84,12 +44,7 @@
     },
     {
       "source": "openalex",
-      "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "agent evaluation",
+      "topic": "model context protocol",
       "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
