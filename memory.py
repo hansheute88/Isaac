@@ -1461,6 +1461,7 @@ class Memory:
         metadata = _decode_json_object(proc.get("metadata"))
         return {
             "signature": proc.get("signature", ""),
+            "ts": proc.get("ts", ""),
             "task_type": proc.get("task_type", ""),
             "intent_hint": (proc.get("intent_hint") or "")[:120],
             "keywords": _decode_json_list(proc.get("keywords")),
@@ -1501,6 +1502,12 @@ class Memory:
                 "SELECT * FROM task_procedures "
                 "ORDER BY reliability DESC, ts DESC LIMIT 80"
             ).fetchall()
+        from procedure_memory import (
+            adaptive_selection_enabled,
+            procedure_selection_factors,
+        )
+
+        adaptive = adaptive_selection_enabled()
         scored: list[tuple[float, dict]] = []
         found = 0
         stale_found = 0
@@ -1554,16 +1561,32 @@ class Memory:
                 harmless_allowed += 1
 
             reliability = float(proc.get("reliability") or 0.0)
-            rank = overlap * reliability
-            if proc.get("degraded"):
-                rank *= 0.35
+            if adaptive:
+                factors = procedure_selection_factors(proc, overlap=overlap)
+                rank = float(factors["rank"])
+                proc["_selection"] = {"mode": "adaptive", **factors}
+            else:
+                rank = overlap * reliability
+                if proc.get("degraded"):
+                    rank *= 0.35
+                proc["_selection"] = {
+                    "mode": "legacy",
+                    "relevance": round(float(overlap), 4),
+                    "reliability": round(reliability, 4),
+                    "trust": round(reliability, 4),
+                    "degraded_factor": 0.35 if proc.get("degraded") else 1.0,
+                    "recency": 1.0,
+                    "rank": round(float(rank), 6),
+                }
             scored.append((rank, proc))
         scored.sort(key=lambda item: item[0], reverse=True)
-        results = [
-            self._normalize_procedure(proc)
-            for rank, proc in scored[: max(1, int(limit))]
-            if rank > 0 or not terms
-        ]
+        results = []
+        for rank, proc in scored[: max(1, int(limit))]:
+            if not (rank > 0 or not terms):
+                continue
+            normalized = self._normalize_procedure(proc)
+            normalized["selection"] = proc.get("_selection", {})
+            results.append(normalized)
         stale_selected = sum(
             1
             for proc in results

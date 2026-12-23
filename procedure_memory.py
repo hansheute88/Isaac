@@ -6,7 +6,9 @@ Erfolgreiche und fehlerhafte Task-Pfade als wiederverwendbare Verfahren speicher
 
 import hashlib
 import logging
+import os
 import re
+from datetime import datetime
 from typing import Any
 
 from learning_policy import bounded_update
@@ -87,6 +89,132 @@ def _extract_keywords(text: str, limit: int = 6) -> list[str]:
         if term not in seen:
             seen.append(term)
     return seen[:limit]
+
+
+# ── Adaptive Memory Selection (Phase 4, Abschnitt 19) ─────────────────────────
+# Nur Faktoren, die im Bestand messbar sind und per Regressionstest belegt
+# werden. Policy-Freshness bleibt ein hartes Gate VOR dieser Bewertung und ist
+# nicht abschaltbar. ``DISABLED_ADAPTIVE_FACTORS`` dient ausschließlich der
+# Ablationsmessung in Tests/Experiment, nie dem Produktionspfad.
+ADAPTIVE_MIN_RELIABILITY = 0.45
+PROCEDURE_HINT_TOP_K = 3
+PROCEDURE_RECENCY_HALF_LIFE_DAYS = 90.0
+DISABLED_ADAPTIVE_FACTORS: set[str] = set()
+
+
+def adaptive_selection_enabled() -> bool:
+    raw = str(os.environ.get("ISAAC_ADAPTIVE_SELECTION", "1")).strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def _clamp01(value: Any) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def procedure_evidence_ratio(success_count: Any, failure_count: Any) -> float:
+    """Laplace-geglättete Erfolgsquote: kleine Stichproben bleiben unsicher."""
+    try:
+        success = max(0.0, float(success_count or 0))
+        failure = max(0.0, float(failure_count or 0))
+    except (TypeError, ValueError):
+        success, failure = 0.0, 0.0
+    return (success + 1.0) / (success + failure + 2.0)
+
+
+def procedure_recency_factor(ts: Any, *, now: datetime | None = None) -> float:
+    """Milder Altersfaktor der letzten Evidenz; fehlender Stempel = neutral."""
+    if "recency" in DISABLED_ADAPTIVE_FACTORS:
+        return 1.0
+    raw = str(ts or "").strip()
+    if not raw:
+        return 1.0
+    parsed: datetime | None = None
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+    ):
+        try:
+            parsed = datetime.strptime(raw, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        return 1.0
+    ref = now or datetime.now()
+    age_days = max(0.0, (ref - parsed).total_seconds() / 86400.0)
+    return 1.0 / (1.0 + age_days / PROCEDURE_RECENCY_HALF_LIFE_DAYS)
+
+
+def procedure_relevance_overlap(
+    keywords: Any, intent_hint: str, terms: list[str]
+) -> float:
+    """Bestehende Aufgabenrelevanz: Keyword-Treffer voll, Hinweis-Treffer halb."""
+    if isinstance(keywords, str):
+        try:
+            import json
+
+            keywords = json.loads(keywords)
+        except (ValueError, TypeError):
+            keywords = []
+    kw_list = [str(k).lower() for k in (keywords or []) if str(k).strip()]
+    hint = str(intent_hint or "").lower()
+    overlap = 0.0
+    for term in terms:
+        if any(term in kw or kw in term for kw in kw_list):
+            overlap += 1.0
+        elif term in hint:
+            overlap += 0.5
+    if not terms:
+        overlap = 0.5
+    return overlap
+
+
+def procedure_selection_factors(
+    proc: dict,
+    *,
+    overlap: float | None = None,
+    terms: list[str] | None = None,
+    now: datetime | None = None,
+) -> dict[str, float]:
+    """Bewertet einen bereits policy-geprüften Prozedur-Kandidaten.
+
+    Faktoren: Relevanz (Aufgabenbezug), Vertrauen (Reliabilität + gewichtete
+    Evidenz), Unsicherheit (degraded), Aktualität (Alter der Evidenz).
+    """
+    disabled = DISABLED_ADAPTIVE_FACTORS
+    if overlap is None:
+        overlap = procedure_relevance_overlap(
+            proc.get("keywords"), proc.get("intent_hint", ""), terms or []
+        )
+    reliability = _clamp01(proc.get("reliability"))
+    evidence = procedure_evidence_ratio(
+        proc.get("success_count"), proc.get("failure_count")
+    )
+    if "evidence" in disabled:
+        evidence_component = reliability
+    else:
+        evidence_component = 0.7 * reliability + 0.3 * evidence
+    trust = 1.0 if "trust" in disabled else _clamp01(evidence_component)
+    degraded_factor = 1.0
+    if proc.get("degraded") and "uncertainty" not in disabled:
+        degraded_factor = 0.35
+    recency = procedure_recency_factor(proc.get("ts"), now=now)
+    relevance = 0.5 if "relevance" in disabled else float(overlap)
+    rank = relevance * trust * degraded_factor * recency
+    return {
+        "relevance": round(float(overlap), 4),
+        "reliability": round(reliability, 4),
+        "evidence": round(evidence, 4),
+        "trust": round(trust, 4),
+        "degraded_factor": round(degraded_factor, 4),
+        "recency": round(recency, 4),
+        "rank": round(rank, 6),
+    }
 
 
 def _tool_names(task: Any) -> list[str]:
@@ -178,9 +306,22 @@ def _owner_hints_from_procedures(
                 continue
 
         rel = float(proc.get("reliability") or 0.0)
-        if rel < 0.45:
-            continue
-        boost = min(20.0, rel * 14.0)
+        adaptive = adaptive_selection_enabled()
+        if adaptive:
+            if "trust" not in DISABLED_ADAPTIVE_FACTORS and rel < ADAPTIVE_MIN_RELIABILITY:
+                continue
+            if proc.get("degraded") and "uncertainty" not in DISABLED_ADAPTIVE_FACTORS:
+                if diagnostics is not None:
+                    diagnostics["procedure_hints_degraded_suppressed"] = int(
+                        diagnostics.get("procedure_hints_degraded_suppressed", 0) or 0
+                    ) + 1
+                continue
+            factors = procedure_selection_factors(proc)
+            boost = min(20.0, 14.0 * factors["trust"] * factors["recency"])
+        else:
+            if rel < 0.45:
+                continue
+            boost = min(20.0, rel * 14.0)
         injected_any = False
         for tool_name in OWNER_KIND_TOOL_HINTS.get(owner_kind, []):
             key = str(tool_name).strip().lower()

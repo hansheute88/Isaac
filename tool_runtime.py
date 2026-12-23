@@ -480,7 +480,14 @@ def _procedure_hints_and_category_for_prompt(
     """Bounded Procedure→Selection with ONE policy-filtered search per prompt."""
     try:
         from memory import get_memory
-        from procedure_memory import _extract_keywords, _owner_hints_from_procedures
+        from procedure_memory import (
+            ADAPTIVE_MIN_RELIABILITY,
+            DISABLED_ADAPTIVE_FACTORS,
+            PROCEDURE_HINT_TOP_K,
+            _extract_keywords,
+            _owner_hints_from_procedures,
+            adaptive_selection_enabled,
+        )
 
         procedures = get_memory().search_procedures(
             prompt,
@@ -488,28 +495,63 @@ def _procedure_hints_and_category_for_prompt(
             current_policy_fingerprint=policy_fingerprint,
             diagnostics=diagnostics,
         )
+        adaptive = adaptive_selection_enabled()
         hints: dict[str, float] = {}
         prompt_terms = set(_extract_keywords(prompt, limit=8))
         used_procedures = 0
+        candidate_factors: list[dict] = []
         for proc in procedures:
-            if proc.get("degraded"):
-                continue
             rel = float(proc.get("reliability") or 0.0)
-            if rel < 0.45:
+            selection = proc.get("selection") or {}
+            if selection:
+                candidate_factors.append({
+                    "signature": proc.get("signature", ""),
+                    "tools": list(proc.get("tools_used") or []),
+                    "degraded": bool(proc.get("degraded")),
+                    **{k: selection.get(k) for k in (
+                        "mode", "relevance", "reliability", "evidence",
+                        "trust", "degraded_factor", "recency", "rank",
+                    ) if k in selection},
+                })
+            if proc.get("degraded"):
+                if adaptive:
+                    if "uncertainty" not in DISABLED_ADAPTIVE_FACTORS:
+                        if diagnostics is not None:
+                            diagnostics["procedure_hints_degraded_suppressed"] = int(
+                                diagnostics.get("procedure_hints_degraded_suppressed", 0) or 0
+                            ) + 1
+                        continue
+                else:
+                    continue
+            if adaptive:
+                if (
+                    "trust" not in DISABLED_ADAPTIVE_FACTORS
+                    and rel < ADAPTIVE_MIN_RELIABILITY
+                ):
+                    continue
+            elif rel < 0.45:
                 continue
             if proc.get("policy_requirement") != "harmless_preference":
                 stored = str(proc.get("policy_fingerprint") or "").strip()
                 if not stored:
                     continue
-            boost = min(18.0, rel * 12.0)
             proc_terms = {
                 str(k).lower()
                 for k in (proc.get("keywords") or [])
                 if k
             }
+            overlap_ratio = 0.0
             if prompt_terms and proc_terms:
-                overlap = len(prompt_terms & proc_terms) / max(1, len(prompt_terms))
-                boost += min(6.0, overlap * 8.0)
+                overlap_ratio = len(prompt_terms & proc_terms) / max(1, len(prompt_terms))
+            if adaptive:
+                trust = float(selection.get("trust") or rel)
+                recency = float(selection.get("recency") or 1.0)
+                degraded_factor = float(selection.get("degraded_factor") or 1.0)
+                boost = min(18.0, 12.0 * trust * recency * degraded_factor)
+                boost += min(6.0, overlap_ratio * 8.0)
+            else:
+                boost = min(18.0, rel * 12.0)
+                boost += min(6.0, overlap_ratio * 8.0)
             injected_any = False
             for tool_name in proc.get("tools_used") or []:
                 name = str(tool_name).strip().lower()
@@ -523,12 +565,26 @@ def _procedure_hints_and_category_for_prompt(
         owner_hints, category = _owner_hints_from_procedures(procedures, diagnostics)
         for name, boost in owner_hints.items():
             hints[name] = max(hints.get(name, 0.0), boost)
+        capped = 0
+        if (
+            adaptive
+            and "cost_cap" not in DISABLED_ADAPTIVE_FACTORS
+            and len(hints) > PROCEDURE_HINT_TOP_K
+        ):
+            kept = sorted(hints.items(), key=lambda item: item[1], reverse=True)[:PROCEDURE_HINT_TOP_K]
+            capped = len(hints) - len(kept)
+            hints = dict(kept)
         if diagnostics is not None:
             diagnostics["procedure_hints_procedures_used"] = int(
                 diagnostics.get("procedure_hints_procedures_used", 0) or 0
             ) + used_procedures
             diagnostics["procedure_hints_tools"] = len(hints)
             diagnostics["procedure_hints_injected"] = int(bool(hints))
+            diagnostics["procedure_hints_capped"] = int(
+                diagnostics.get("procedure_hints_capped", 0) or 0
+            ) + capped
+            diagnostics["procedure_selection_mode"] = "adaptive" if adaptive else "legacy"
+            diagnostics["procedure_candidate_factors"] = candidate_factors
         return hints, category
     except Exception:
         return {}, ""

@@ -55,6 +55,29 @@ dokumentierten Vertrag.
 
 `search_procedures()` und die Hint-Pfade füllen ein `diagnostics`-Dict mit: `procedure_memory_found`, `procedure_memory_evaluated`, `procedure_memory_selected`, `procedure_memory_blocked_policy_mismatch`, `procedure_memory_blocked_unbound`, `procedure_memory_blocked_invalid`, `procedure_memory_blocked_missing_current_policy`, `procedure_memory_harmless_preference_allowed`, `stale_memory_found`, `stale_memory_blocked`, `stale_memory_selected`, `unbound_memory_blocked`, `procedure_hints_procedures_used`, `procedure_hints_tools`, `procedure_hints_injected`, `procedure_hints_owner_procedures_used`, `procedure_hints_category_from_owner`. `select_live_tool_for_task()` schreibt `procedure_memory_evaluated` in den Decision Trace und `policy_fingerprint`/`procedure_memory`/`procedure_hints_used` in die Auswahlmetadaten (`selected_candidate`). Der Executor schreibt `tool_authorization_decided`, `execution_started` und `execution_succeeded`/`execution_failed`/`constitution_blocked`.
 
+### 3.4 Adaptive Auswahl (Phase 4, Abschnitt 19)
+
+`search_procedures()` und die Hint-Pfade bewerten policy-geprüfte Kandidaten mit
+`procedure_selection_factors()` (`procedure_memory.py`):
+
+| Faktor | Messgröße | Begründung / Weglassen (Ablation) |
+|---|---|---|
+| Relevanz | Keyword-/Hinweis-Überlappung mit der Aufgabe | Bestehender Faktor; ohne ihn gewinnt ein unpassender Hochvertrauens-Eintrag (`test_relevance_factor_is_necessary`). |
+| Vertrauensstatus | 0,7 × `reliability` + 0,3 × Evidenz, Mindest-Reliabilität 0,45 für Hints | Darf nicht durch Relevanz ersetzt werden; ohne Vertrauen gewinnt ein relevanter Niedrigvertrauens-Eintrag (`test_trust_cannot_be_replaced_by_relevance`, Szenario `trust_guard`). |
+| Nachgewiesene Erfolgsquote | Laplace-geglättete Quote `(success+1)/(success+failure+2)` | Bestraft brüchige Evidenz; häufige Nutzung allein ist kein Wahrheitsbeweis (`test_success_evidence_beats_raw_reliability`, `test_frequent_use_is_not_truth`, Szenario `evidence`). |
+| Aktualität | `1/(1+Alter_Tage/90)` der letzten Evidenz | Alte Verfahren verlieren gegen aktuelle Evidenz; ohne Faktor gewinnt die alte Prozedur (`test_recency_factor_is_necessary`, Szenario `recency`). |
+| Unsicherheit | `degraded` ⇒ Faktor 0,35 und kein Tool-Hint | Unsicherheit bleibt sichtbar (Risiko im Retrieval-Kontext, Diagnose `procedure_hints_degraded_suppressed`); ohne Faktor wird die degradierte Prozedur genutzt (Szenario `uncertainty`). |
+| Kontextkosten | Höchstens `PROCEDURE_HINT_TOP_K=3` Tool-Hints | Kostendeckel ohne Entscheidungsverlust; ohne Deckel 6 statt 3 Hinweise (Szenario `context_cost`). |
+| Policy-Freshness | Hartes Gate vor jeder Bewertung | Nicht abschaltbar, nicht durch Score überstimmbar; veraltete Prozedur bleibt blockiert (`test_policy_freshness_is_a_hard_gate_not_a_score`, Szenario `policy_freshness`). |
+
+Nicht neu eingeführt: Quellenqualität und Widerspruchsstatus bleiben im Facts-Pfad
+(`source`/`confidence`/`conflict` in `build_retrieval_context()`); Prozeduren
+führen dafür keine belastbaren Daten und erhalten keinen künstlichen Faktor.
+Retrieval-Auswahl und Ausführungsautorisierung bleiben getrennt: die Auswahl
+emittiert nur `procedure_memory_evaluated`/`selected_candidate`, die Autorisierung
+`tool_authorization_decided` im Executor. Standard ist adaptiv; `ISAAC_ADAPTIVE_SELECTION=0`
+stellt die bisherige Baseline für Vergleiche wieder her.
+
 ## 4. Preferences / Directives / Context
 
 | Pfad | Vertrag |
