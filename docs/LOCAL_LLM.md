@@ -30,6 +30,10 @@ classify → retrieve → strategy → task → execute → evaluate → memory
 | `LOCAL_LLM_TIMEOUT` | Default 180s (größere Modelle brauchen oft länger) |
 | `LOCAL_LLM_MAX_TOKENS` | Antwort-Deckel für Loopback-Modelle (Default 320) |
 | `LOCAL_LLM_CONTEXT_MAX_CHARS` | Kontext-Budget im Prompt (Default 480 Zeichen) |
+| `LOCAL_LLM_TEMPERATURE` | Optional; überschreibt 0.3 (z. B. `1.0` für Loyal 6GB) |
+| `LOCAL_LLM_PRESENCE_PENALTY` | Optional; z. B. `1.5` (Loyal 6GB) |
+| `LOCAL_LLM_DISABLE_THINKING` | `1` = sendet `chat_template_kwargs.enable_thinking=false` (Qwen3/Loyal) |
+| `LOCAL_LLM_STOP` | Optional; `none` = keine Standard-Stopps (mehrzeilige Antworten) |
 
 ### Kleine CPU-Modelle (Qwen 1.5B, 2 Threads)
 
@@ -252,6 +256,68 @@ Fallback-Läufe.
 Hinweis: Wheel, Modell und Server-Prozess liegen **außerhalb** des Repos und
 überleben kein Archiv/Restore — nach dem Wiederherstellen Schritte 1–3 wiederholen.
 
+## Rezept: Loyal 6GB (`LoyalAI/loyal-6gb`, 27B ternary, 6,16 GB)
+
+Loyal 6GB ist ein 27B-Modell (Basis Qwen3.8-27B) in einem 6,16-GB-GGUF
+(Apache 2.0, erster Checkpoint — der Anbieter trainiert weiter). Die Gewichte
+liegen rotiert (Hadamard-Basis, `explicit-post`). Deshalb braucht es einen
+**gepatchten** llama.cpp-Build (Commit `1f1e6cb` +
+`runtime/llama-cpp-explicit-post.patch`):
+
+- **Docker Model Runner (`docker model run hf.co/LoyalAI/loyal-6gb`) funktioniert nicht:**
+  Docker nutzt ungepatchtes `llama-server`; das Laden bricht ab mit
+  `unsupported prism.hadamard.sign_mode: explicit-post`.
+- **Ollama, LM Studio und Standard-llama.cpp funktionieren nicht** (gleicher Fehler).
+
+### Einrichten und starten
+
+`scripts/start_loyal_local.sh` lädt GGUF + Patch von Hugging Face, baut
+llama.cpp am gepinnten Commit mit Patch und startet `llama-server` auf
+`127.0.0.1:8080` (Alias `loyal`, empfohlene Sampling-Werte des Modell-Cards):
+
+```bash
+bash scripts/start_loyal_local.sh
+# bereit: http://127.0.0.1:8080/v1/chat/completions
+```
+
+Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl`, ~7 GB
+frei (6,16 GB GGUF + Build), ~8 GB RAM (6,16 GB Gewichte + KV-Cache;
+`--ctx-size 8192` ≈ 0,5 GiB KV, die vollen 262144 ≈ 16 GiB). `LOYAL_GPU=1`
+baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`); `LOYAL_LLAMA_SERVER`
+überspringt den Build mit einem fertigen gepatchten `llama-server`.
+Weitere Knöpfe: `LOYAL_MODEL_DIR`, `LOYAL_LLAMA_DIR`, `LOYAL_CTX`, `LOYAL_PORT`,
+`LOYAL_THREADS`, `LOYAL_WAIT`, `LOYAL_DOWNLOAD=0` (nichts laden).
+
+### Isaac-Env
+
+```bash
+ACTIVE_PROVIDER=local
+LOCAL_LLM_ENABLED=1
+LOCAL_LLM_BASE_URL=http://127.0.0.1:8080/v1/chat/completions
+LOCAL_LLM_MODEL=loyal
+LOCAL_LLM_TIMEOUT=600
+LOCAL_LLM_MAX_TOKENS=512
+LOCAL_LLM_CONTEXT_MAX_CHARS=2000
+LOCAL_LLM_TEMPERATURE=1.0
+LOCAL_LLM_PRESENCE_PENALTY=1.5
+LOCAL_LLM_DISABLE_THINKING=1
+```
+
+- `LOCAL_LLM_DISABLE_THINKING=1`: Loyal denkt sonst vor der Antwort
+  (`enable_thinking` ist Standard). Bei Isaacs lokalem Budget (`max_tokens`)
+  bliebe sonst keine sichtbare Antwort übrig. Wer Thinking will, setzt den
+  Schalter auf `0`, `LOCAL_LLM_MAX_TOKENS` auf ~2048 und `LOCAL_LLM_TIMEOUT`
+  höher.
+- `LOCAL_LLM_TEMPERATURE=1.0` und `LOCAL_LLM_PRESENCE_PENALTY=1.5` sind die
+  Werte des Modell-Cards. Ohne Env bleiben die Defaults (0.3, kein Penalty).
+- `LOCAL_LLM_STOP`: Standard stoppt am Absatzende
+  (`\n\n`, `\nUser:`, `<|im_end|>`). Für mehrzeilige/Markdown-Antworten
+  `LOCAL_LLM_STOP=none` setzen.
+- Tempo: Auf CPU (keine GPU) läuft das Modell mit wenigen Tokens/s
+  (Richtwerte Dritter: ~2–7 Tokens/s je nach Kernen); Prompt-Eval ist dort
+  teuer, deshalb `LOCAL_LLM_CONTEXT_MAX_CHARS` niedrig halten (Default 480)
+  und `LOCAL_LLM_TIMEOUT` groß genug. Mit GPU deutlich schneller.
+
 ## Typische Fehler
 
 | Symptom | Ursache | Fix |
@@ -277,4 +343,7 @@ Hinweis: Wheel, Modell und Server-Prozess liegen **außerhalb** des Repos und
 | `relay.py` | `_openai_compat` |
 | `.env.example` | Beispiel-Env |
 | `docs/FREE_HOSTING.md` | Free Cloud vs. Gerät |
+| `scripts/start_local_llm.sh` | Kleines lokales Modell (Qwen2.5-1.5B) starten |
+| `scripts/start_loyal_local.sh` | Loyal 6GB (gepatchtes llama.cpp) laden, bauen, starten |
 | `tests_provider_configuration.py` | Regression für `local` / Env-Overrides |
+| `tests_local_llm_start.py`, `tests_loyal_local_start.py` | Fehlerpfade der Startskripte |

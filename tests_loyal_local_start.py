@@ -1,0 +1,149 @@
+"""Startskript-Fehlerpfade für Loyal 6GB (nicht-destruktiv).
+
+Prüft scripts/start_loyal_local.sh, ohne Modell, llama.cpp, venv oder Kernel
+zu verändern:
+
+- Syntax (bash -n)
+- fehlendes cmake            → klare deutsche FEHLER-Meldung, Exit 1
+- fehlendes Modell           → klare deutsche FEHLER-Meldung + Download-Hinweis, Exit 1
+- unvollständige GGUF-Datei  → klare deutsche FEHLER-Meldung, Exit 1
+- laufender Loyal-Server     → Exit 0 ohne Download/Build
+"""
+from __future__ import annotations
+
+import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis (Zyklus 17)
+
+import http.server
+import json
+import os
+import pathlib
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent
+SCRIPT = ROOT / "scripts" / "start_loyal_local.sh"
+TRUE_BIN = shutil.which("true") or "/bin/true"
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class _ModelsHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 — http.server-API
+        body = json.dumps({"data": [{"id": "loyal"}]}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class LoyalLocalStartScript(unittest.TestCase):
+    def _run(self, env_extra: dict[str, str]) -> subprocess.CompletedProcess:
+        env = dict(os.environ)
+        env.update(env_extra)
+        return subprocess.run(
+            ["bash", str(SCRIPT)],
+            cwd=str(ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+
+    def test_script_syntax(self):
+        result = subprocess.run(
+            ["bash", "-n", str(SCRIPT)], capture_output=True, text=True, timeout=30
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_cmake_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_LLAMA_DIR": str(pathlib.Path(tmp) / "llama.cpp"),
+                    "LOYAL_LLAMA_SERVER": str(pathlib.Path(tmp) / "missing-llama-server"),
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_GIT": TRUE_BIN,
+                    "LOYAL_CMAKE": str(pathlib.Path(tmp) / "missing-cmake"),
+                    "LOYAL_CXX": TRUE_BIN,
+                }
+            )
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("cmake fehlt", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_missing_model_without_download_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_LLAMA_SERVER": TRUE_BIN,
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                }
+            )
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("Modell fehlt", out)
+        self.assertIn("curl -L --fail", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_incomplete_model_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gguf = pathlib.Path(tmp) / "loyal-6gb.gguf"
+            gguf.write_bytes(b"0" * 10)
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_SERVER": TRUE_BIN,
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                }
+            )
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("unvollständig", out)
+        self.assertIn("6163839520", out)
+
+    def test_running_loyal_server_exits_zero(self):
+        port = _free_port()
+        server = http.server.HTTPServer(("127.0.0.1", port), _ModelsHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                result = self._run(
+                    {
+                        "LOYAL_MODEL_DIR": tmp,
+                        "LOYAL_PORT": str(port),
+                        "LOYAL_DOWNLOAD": "0",
+                    }
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, out)
+        self.assertIn("läuft bereits", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

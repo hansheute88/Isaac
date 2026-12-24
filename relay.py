@@ -63,6 +63,35 @@ def _local_compact_system(system: str) -> str:
     )
 
 
+def _apply_local_sampling_options(payload: dict[str, Any]) -> dict[str, Any]:
+    """Optionale Sampling-/Denk-Optionen für lokale Modelle (LOCAL_LLM_*).
+
+    Defaults bleiben unverändert (temperature 0.3, Standard-Stopps, kein
+    presence_penalty). Modelle mit eigenen Empfehlungen (z. B. Loyal 6GB:
+    temperature 1.0, presence_penalty 1.5, Thinking aus) werden per Env gesetzt.
+    """
+    for env_name, key, low, high in (
+        ("LOCAL_LLM_TEMPERATURE", "temperature", 0.0, 2.0),
+        ("LOCAL_LLM_PRESENCE_PENALTY", "presence_penalty", -2.0, 2.0),
+    ):
+        raw = (os.getenv(env_name) or "").strip()
+        if not raw:
+            continue
+        try:
+            payload[key] = max(low, min(high, float(raw)))
+        except ValueError:
+            log.warning("%s ungültig (%r) — Default bleibt", env_name, raw)
+    disable_thinking = (os.getenv("LOCAL_LLM_DISABLE_THINKING") or "").strip().lower()
+    if disable_thinking in {"1", "true", "yes", "on"}:
+        # Qwen3/Loyal: Thinking ist sonst standardmäßig an und frisst max_tokens.
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
+    if (os.getenv("LOCAL_LLM_STOP") or "").strip().lower() == "none":
+        payload.pop("stop", None)
+    else:
+        payload["stop"] = ["\n\n", "\nUser:", "\n\nUser:", "<|im_end|>"]
+    return payload
+
+
 class RateLimiter:
     def __init__(self, rpm: int, tpm: int):
         self.rpm = max(1, rpm)
@@ -722,8 +751,9 @@ class AsyncRelay:
         if allows_missing_api_key(cfg):
             # Lokale CPU-Modelle generieren ~1 Token/s und hören von selbst
             # nicht auf: 200 Tokens = 200 s → Isaac lief ins Zeitlimit.
-            # Stopp am Absatzende hält Antworten kurz (1–3 Sätze).
-            payload["stop"] = ["\n\n", "\nUser:", "\n\nUser:", "<|im_end|>"]
+            # Standard-Stopps am Absatzende halten Antworten kurz (1–3 Sätze);
+            # Sampling/Thinking für starke lokale Modelle über LOCAL_LLM_*.
+            _apply_local_sampling_options(payload)
         headers = {"Content-Type": "application/json"}
         if (cfg.api_key or "").strip():
             headers["Authorization"] = f"Bearer {cfg.api_key.strip()}"
