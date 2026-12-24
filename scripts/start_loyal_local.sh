@@ -132,6 +132,10 @@ if [ "$NEEDS_BUILD" = "1" ]; then
     "$GIT_BIN" -C "$LLAMA_DIR" init -q
     "$GIT_BIN" -C "$LLAMA_DIR" remote add origin "https://github.com/ggml-org/llama.cpp.git"
   fi
+  llama_status="$("$GIT_BIN" -C "$LLAMA_DIR" status --porcelain)" \
+    || fail "git status fehlgeschlagen: $LLAMA_DIR"
+  [ -z "$llama_status" ] \
+    || fail "llama.cpp-Checkout hat lokale Änderungen: $LLAMA_DIR — bitte Änderungen sichern/entfernen oder frisches LOYAL_LLAMA_DIR setzen"
   if [ ! -f "$LLAMA_DIR/.loyal-patched" ] || [ ! -x "$LLAMA_SERVER" ]; then
     info "Hole llama.cpp @ $BASE_COMMIT"
     "$GIT_BIN" -C "$LLAMA_DIR" fetch --depth 1 origin "$BASE_COMMIT" \

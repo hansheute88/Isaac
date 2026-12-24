@@ -7,6 +7,7 @@ zu verändern:
 - fehlendes cmake            → klare deutsche FEHLER-Meldung, Exit 1
 - fehlendes Modell           → klare deutsche FEHLER-Meldung + Download-Hinweis, Exit 1
 - unvollständige GGUF-Datei  → klare deutsche FEHLER-Meldung, Exit 1
+- schmutziger llama.cpp-Checkout → Ablehnung ohne Änderungsverlust, Exit 1
 - laufender Loyal-Server     → Exit 0 ohne Download/Build
 """
 from __future__ import annotations
@@ -121,6 +122,49 @@ class LoyalLocalStartScript(unittest.TestCase):
         self.assertIn("FEHLER", out)
         self.assertIn("unvollständig", out)
         self.assertIn("6163839520", out)
+
+    def test_dirty_llama_checkout_is_rejected_without_changes(self):
+        git_bin = shutil.which("git")
+        if not git_bin:
+            self.skipTest("git fehlt")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            gguf = tmp_path / "loyal-6gb.gguf"
+            with open(gguf, "wb") as handle:
+                handle.truncate(6163839520)
+            runtime = tmp_path / "runtime"
+            runtime.mkdir()
+            (runtime / "llama-cpp-base-commit.txt").write_text(
+                "1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c\n", encoding="utf-8"
+            )
+            (runtime / "llama-cpp-explicit-post.patch").write_text("", encoding="utf-8")
+            llama_dir = tmp_path / "llama.cpp"
+            llama_dir.mkdir()
+            subprocess.run([git_bin, "-C", str(llama_dir), "init", "-q"], check=True)
+            local_file = llama_dir / "local-edit.txt"
+            local_file.write_text("bleibt erhalten\n", encoding="utf-8")
+            subprocess.run(
+                [git_bin, "-C", str(llama_dir), "add", "local-edit.txt"], check=True
+            )
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_DIR": str(llama_dir),
+                    "LOYAL_LLAMA_SERVER": str(llama_dir / "build" / "bin" / "llama-server"),
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                    "LOYAL_GIT": git_bin,
+                    "LOYAL_CMAKE": TRUE_BIN,
+                    "LOYAL_CXX": TRUE_BIN,
+                }
+            )
+            out = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, out)
+            self.assertIn("FEHLER", out)
+            self.assertIn("lokale Änderungen", out)
+            self.assertNotIn("Traceback", out)
+            self.assertEqual(local_file.read_text(encoding="utf-8"), "bleibt erhalten\n")
 
     def test_running_loyal_server_exits_zero(self):
         port = _free_port()
