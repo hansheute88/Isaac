@@ -452,22 +452,18 @@ def _load_trusted_memory_sources_registry() -> dict[str, Any]:
             )
         effective_uid = os.geteuid()
         if not stat.S_ISDIR(directory_stat.st_mode):
+            data_dir_problem = "not_a_directory"
+        elif directory_stat.st_uid != effective_uid:
+            data_dir_problem = "owner_mismatch"
+        elif directory_stat.st_mode & 0o022:
+            data_dir_problem = "group_or_world_writable"
+        else:
+            data_dir_problem = ""
+        if data_dir_problem:
             return _registry_fail_closed(
                 "data_dir_insecure",
                 path=path,
-                detail="not_a_directory",
-            )
-        if directory_stat.st_uid != effective_uid:
-            return _registry_fail_closed(
-                "data_dir_insecure",
-                path=path,
-                detail="owner_mismatch",
-            )
-        if directory_stat.st_mode & 0o022:
-            return _registry_fail_closed(
-                "data_dir_insecure",
-                path=path,
-                detail="group_or_world_writable",
+                detail=data_dir_problem,
             )
 
         flags = (
@@ -487,34 +483,22 @@ def _load_trusted_memory_sources_registry() -> dict[str, Any]:
         try:
             file_stat = os.fstat(fd)
             if not stat.S_ISREG(file_stat.st_mode):
+                file_problem = "not_regular_file"
+            elif file_stat.st_uid != effective_uid:
+                file_problem = "owner_mismatch"
+            elif file_stat.st_mode & 0o077:
+                file_problem = "group_or_world_access"
+            elif file_stat.st_nlink != 1:
+                file_problem = "hardlink_count"
+            elif file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES:
+                file_problem = "too_large"
+            else:
+                file_problem = ""
+            if file_problem:
                 return _registry_fail_closed(
                     "registry_file_insecure",
                     path=path,
-                    detail="not_regular_file",
-                )
-            if file_stat.st_uid != effective_uid:
-                return _registry_fail_closed(
-                    "registry_file_insecure",
-                    path=path,
-                    detail="owner_mismatch",
-                )
-            if file_stat.st_mode & 0o077:
-                return _registry_fail_closed(
-                    "registry_file_insecure",
-                    path=path,
-                    detail="group_or_world_access",
-                )
-            if file_stat.st_nlink != 1:
-                return _registry_fail_closed(
-                    "registry_file_insecure",
-                    path=path,
-                    detail="hardlink_count",
-                )
-            if file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES:
-                return _registry_fail_closed(
-                    "registry_file_insecure",
-                    path=path,
-                    detail="too_large",
+                    detail=file_problem,
                 )
             with os.fdopen(fd, "r", encoding="utf-8") as registry_file:
                 fd = -1
@@ -600,10 +584,8 @@ def _trusted_memory_source_record(
     if not isinstance(registry, dict):
         return {}
     schema = registry.get("schema")
-    if schema != "isaac.trusted_memory_sources.v1":
-        return {}
     sources = registry.get("sources")
-    if not isinstance(sources, dict):
+    if schema != "isaac.trusted_memory_sources.v1" or not isinstance(sources, dict):
         return {}
     record = sources.get(sid)
     if not isinstance(record, dict):
@@ -1790,13 +1772,14 @@ class Memory:
             try:
                 remaining = PROCEDURE_SEARCH_MAX_SCAN_ROWS
                 while remaining > 0:
-                    request = min(PROCEDURE_SEARCH_PAGE_SIZE, remaining)
-                    page = cursor.fetchmany(request)
+                    page = cursor.fetchmany(
+                        min(PROCEDURE_SEARCH_PAGE_SIZE, remaining)
+                    )
                     if not page:
                         break
                     rows.extend(page)
                     remaining -= len(page)
-                    if len(page) < request:
+                    if len(page) < PROCEDURE_SEARCH_PAGE_SIZE:
                         break
             finally:
                 cursor.close()
@@ -2729,7 +2712,6 @@ class Memory:
         # One registry snapshot per search call: avoids reparsing the registry
         # for every admitted row while still reading it fresh on every call.
         registry_cache: dict[str, Any] | None = None
-        registry_loaded = False
         for row in rows:
             r = dict(row)
             admission_evidence = _decode_json_object(r.get("admission_evidence"))
@@ -2750,9 +2732,8 @@ class Memory:
                 source_id = str(admission_evidence.get("source_id") or "")
                 source_hash = str(admission_evidence.get("source_hash") or "")
                 stored_source_trust = admission_evidence.get("source_trust")
-                if not registry_loaded:
+                if registry_cache is None:
                     registry_cache = _load_trusted_memory_sources_registry()
-                    registry_loaded = True
                 current_source_trust = _trusted_memory_source_record(
                     source_id, source_hash, registry=registry_cache
                 )

@@ -1,0 +1,82 @@
+{
+  "benchmark": "procedure_search_paging",
+  "max_scan_rows": 1000,
+  "method": "search_procedures() on isolated seeded task_procedures rows; before raises the bounds for one full-table read in one fetch page, after caps the SQL query and fetches pages of page_size; both keep the per-row policy freshness gate",
+  "page_size": 50,
+  "repeats": 5,
+  "results": [
+    {
+      "after": {
+        "blocked_policy_mismatch": 499,
+        "max_ms": 6.382,
+        "median_ms": 5.763,
+        "min_ms": 5.671,
+        "pages_fetched": 10,
+        "queries": 1,
+        "rows_scanned": 500
+      },
+      "before": {
+        "blocked_policy_mismatch": 499,
+        "max_ms": 6.194,
+        "median_ms": 5.609,
+        "min_ms": 5.55,
+        "pages_fetched": 1,
+        "queries": 1,
+        "rows_scanned": 500
+      },
+      "median_speedup": 0.97,
+      "repeats": 5,
+      "rows_in_table": 500,
+      "scan_reduction_factor": 1.0
+    },
+    {
+      "after": {
+        "blocked_policy_mismatch": 999,
+        "max_ms": 11.681,
+        "median_ms": 11.039,
+        "min_ms": 10.928,
+        "pages_fetched": 20,
+        "queries": 1,
+        "rows_scanned": 1000
+      },
+      "before": {
+        "blocked_policy_mismatch": 999,
+        "max_ms": 11.356,
+        "median_ms": 11.013,
+        "min_ms": 10.82,
+        "pages_fetched": 1,
+        "queries": 1,
+        "rows_scanned": 1000
+      },
+      "median_speedup": 1.0,
+      "repeats": 5,
+      "rows_in_table": 1000,
+      "scan_reduction_factor": 1.0
+    },
+    {
+      "after": {
+        "blocked_policy_mismatch": 999,
+        "max_ms": 17.382,
+        "median_ms": 17.214,
+        "min_ms": 16.557,
+        "pages_fetched": 20,
+        "queries": 1,
+        "rows_scanned": 1000
+      },
+      "before": {
+        "blocked_policy_mismatch": 4999,
+        "max_ms": 56.126,
+        "median_ms": 53.24,
+        "min_ms": 52.444,
+        "pages_fetched": 1,
+        "queries": 1,
+        "rows_scanned": 5000
+      },
+      "median_speedup": 3.09,
+      "repeats": 5,
+      "rows_in_table": 5000,
+      "scan_reduction_factor": 5.0
+    }
+  ],
+  "warmups": 1
+}

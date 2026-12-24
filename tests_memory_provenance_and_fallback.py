@@ -729,38 +729,32 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(admitted_b.admission_status, "ADMITTED")
         expected_ids = {entry_a.memory_id, entry_b.memory_id}
 
+        def search():
+            return self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="POLICY-B",
+            )
+
         with patch.object(
             memory_module,
             "_load_trusted_memory_sources_registry",
             wraps=memory_module._load_trusted_memory_sources_registry,
         ) as load_registry:
             # Two admitted rows with different sources share one registry read.
-            results = self.mem.search_epistemic_memories(
-                "signed authorization",
-                current_policy_fingerprint="POLICY-B",
-            )
+            results = search()
             self.assertEqual({item.memory_id for item in results}, expected_ids)
             self.assertEqual(load_registry.call_count, 1)
 
             # Invalid registry JSON fails closed and does not reuse the cache.
             self.trusted_sources_path.write_text("{invalid", encoding="utf-8")
             os.chmod(self.trusted_sources_path, 0o600)
-            self.assertEqual(
-                self.mem.search_epistemic_memories(
-                    "signed authorization",
-                    current_policy_fingerprint="POLICY-B",
-                ),
-                [],
-            )
+            self.assertEqual(search(), [])
             self.assertEqual(load_registry.call_count, 2)
 
             # Restoring the registry makes both rows reusable again.
             self._trust_fixture_source(source_a, text_a)
             self._trust_fixture_source(source_b, text_b)
-            results = self.mem.search_epistemic_memories(
-                "signed authorization",
-                current_policy_fingerprint="POLICY-B",
-            )
+            results = search()
             self.assertEqual({item.memory_id for item in results}, expected_ids)
             self.assertEqual(load_registry.call_count, 3)
 
@@ -771,6 +765,57 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             self._trust_fixture_source(
                 source_b, "Policy B: A second changed authorization is required."
             )
+            self.assertEqual(search(), [])
+            self.assertEqual(load_registry.call_count, 4)
+
+    def test_platform_without_geteuid_or_o_nofollow_fails_closed_with_log(self):
+        source_text = "Policy B: A signed authorization is required."
+        for missing in ("geteuid", "O_NOFOLLOW"):
+            with self.subTest(missing=missing):
+                _entry, admitted = self._admit_fixture(
+                    f"synthetic.platform-missing-{missing.lower()}",
+                    "A signed authorization is required.",
+                    source_text,
+                    "A signed authorization is required.",
+                )
+                self.assertEqual(admitted.admission_status, "ADMITTED")
+                original = getattr(os, missing)
+                with patch.dict(os.__dict__, {}, clear=False):
+                    delattr(memory_module.os, missing)
+                    with self.assertLogs("Isaac.Memory", level="WARNING") as captured:
+                        results = self.mem.search_epistemic_memories(
+                            "signed authorization",
+                            current_policy_fingerprint="POLICY-B",
+                        )
+                        _rejected_entry, rejected = self._admit_fixture(
+                            f"synthetic.platform-rejected-{missing.lower()}",
+                            "A signed authorization is required.",
+                            source_text,
+                            "A signed authorization is required.",
+                        )
+                self.assertEqual(results, [])
+                self.assertEqual(rejected.admission_status, "REJECTED")
+                self.assertIn(
+                    "source_not_registered",
+                    rejected.admission_evidence["reason_codes"],
+                )
+                self.assertEqual(getattr(os, missing), original)
+                joined = "\n".join(captured.output)
+                self.assertIn("fail-closed", joined)
+                self.assertIn("unsupported_platform", joined)
+                self.assertIn(missing, joined)
+
+    def test_registry_and_data_dir_fail_closed_emit_diagnostic_log(self):
+        _entry, admitted = self._admit_fixture(
+            "synthetic.registry-log-fixture",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        self.trusted_sources_path.write_text("{invalid", encoding="utf-8")
+        os.chmod(self.trusted_sources_path, 0o600)
+        with self.assertLogs("Isaac.Memory", level="WARNING") as registry_logs:
             self.assertEqual(
                 self.mem.search_epistemic_memories(
                     "signed authorization",
@@ -778,7 +823,39 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 ),
                 [],
             )
-            self.assertEqual(load_registry.call_count, 4)
+        joined = "\n".join(registry_logs.output)
+        self.assertIn("fail-closed", joined)
+        self.assertIn("registry_invalid_json", joined)
+
+        source_text = "Policy B: A signed authorization is required."
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        registry_dir = Path(self.tmp.name) / "insecure-data-dir"
+        registry_dir.mkdir(mode=0o700)
+        registry_path = registry_dir / "trusted_memory_sources.json"
+        registry_path.write_text(
+            json.dumps({
+                "schema": "isaac.trusted_memory_sources.v1",
+                "sources": {"synthetic-fixture-source": {"sha256": digest}},
+            }),
+            encoding="utf-8",
+        )
+        os.chmod(registry_path, 0o600)
+        os.chmod(registry_dir, 0o770)
+        try:
+            with patch.object(
+                memory_module, "TRUSTED_MEMORY_SOURCES_PATH", registry_path
+            ):
+                with self.assertLogs("Isaac.Memory", level="WARNING") as dir_logs:
+                    self.assertEqual(
+                        memory_module._load_trusted_memory_sources_registry(),
+                        {},
+                    )
+        finally:
+            os.chmod(registry_dir, 0o700)
+        joined_dir = "\n".join(dir_logs.output)
+        self.assertIn("fail-closed", joined_dir)
+        self.assertIn("data_dir_insecure", joined_dir)
+        self.assertIn("DATA_DIR", joined_dir)
 
     def test_legacy_admitted_row_without_source_trust_is_not_retrieved(self):
         entry, admitted = self._admit_fixture(
@@ -926,23 +1003,14 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         reliability: float = 0.99,
     ) -> None:
         now = "2026-12-24 00:00:00"
+        keywords = json.dumps(["synthetic", "invoice", "lookup"])
+        tools = json.dumps(["web_search"])
+        metadata = json.dumps({"policy_fingerprint": policy_fingerprint})
         payload = [
             (
-                f"{prefix}-{index}",
-                now,
-                "search",
-                "synthetic invoice lookup",
-                json.dumps(["synthetic", "invoice", "lookup"]),
-                json.dumps(["web_search"]),
-                "",
-                float(reliability),
-                0,
-                0,
-                "",
-                0.0,
-                "",
-                0,
-                json.dumps({"policy_fingerprint": policy_fingerprint}),
+                f"{prefix}-{index}", now, "search", "synthetic invoice lookup",
+                keywords, tools, "", float(reliability), 0, 0, "", 0.0, "", 0,
+                metadata,
             )
             for index in range(count)
         ]
@@ -995,6 +1063,18 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
 
         with patch.object(memory_module, "_conn", proxied_conn):
             yield capture
+
+    def _assert_procedure_scan_query(self, capture, max_scan):
+        queries = [
+            (sql, params)
+            for sql, params in zip(capture.statements, capture.parameters)
+            if "FROM task_procedures" in sql
+        ]
+        self.assertEqual(len(queries), 1)
+        sql, params = queries[0]
+        self.assertIn(" LIMIT ?", sql)
+        self.assertNotIn(" OFFSET ", sql)
+        self.assertEqual(params, (max_scan,))
 
     def test_stale_procedure_rows_cannot_starve_current_candidate(self):
         for index in range(81):
@@ -1050,22 +1130,9 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             )
 
         self.assertEqual(results, [])
-        procedure_queries = [
-            (sql, params)
-            for sql, params in zip(capture.statements, capture.parameters)
-            if "FROM task_procedures" in sql
-        ]
-        self.assertEqual(len(procedure_queries), 1)
-        sql, params = procedure_queries[0]
-        self.assertIn(" LIMIT ?", sql)
-        self.assertNotIn(" OFFSET ", sql)
-        self.assertEqual(params, (max_scan,))
-        expected_requests = []
-        remaining = max_scan
-        while remaining > 0:
-            request = min(page_size, remaining)
-            expected_requests.append(request)
-            remaining -= request
+        self._assert_procedure_scan_query(capture, max_scan)
+        full_pages, tail = divmod(max_scan, page_size)
+        expected_requests = [page_size] * full_pages + ([tail] if tail else [])
         # The table has more than max_scan rows, so each page is full.
         self.assertEqual(capture.fetch_requests, expected_requests)
         self.assertEqual(capture.fetch_counts, expected_requests)
@@ -1112,18 +1179,8 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [p["signature"] for p in results],
             ["current-within-cap-0"],
         )
-        procedure_queries = [
-            (sql, params)
-            for sql, params in zip(capture.statements, capture.parameters)
-            if "FROM task_procedures" in sql
-        ]
-        self.assertEqual(len(procedure_queries), 1)
-        sql, params = procedure_queries[0]
-        self.assertIn(" LIMIT ?", sql)
-        self.assertNotIn(" OFFSET ", sql)
-        self.assertEqual(params, (max_scan,))
+        self._assert_procedure_scan_query(capture, max_scan)
         expected_pages = max_scan // page_size
-        self.assertEqual(expected_pages, 20)
         self.assertEqual(capture.fetch_requests, [page_size] * expected_pages)
         self.assertEqual(capture.fetch_counts, [page_size] * expected_pages)
         self.assertEqual(diagnostics.get("procedure_memory_evaluated"), max_scan)
@@ -1160,17 +1217,8 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [p["signature"] for p in results],
             ["current-later-page-0"],
         )
-        procedure_queries = [
-            (sql, params)
-            for sql, params in zip(capture.statements, capture.parameters)
-            if "FROM task_procedures" in sql
-        ]
-        self.assertEqual(len(procedure_queries), 1)
-        sql, params = procedure_queries[0]
-        self.assertIn(" LIMIT ?", sql)
-        self.assertNotIn(" OFFSET ", sql)
-        self.assertEqual(
-            params, (memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS,)
+        self._assert_procedure_scan_query(
+            capture, memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS
         )
         self.assertLess(total_rows, memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS)
         expected_requests = [page_size] * expected_pages
