@@ -164,7 +164,8 @@ if [ "$NEEDS_BUILD" = "1" ]; then
     info "Hole llama.cpp @ $BASE_COMMIT"
     "$GIT_BIN" -C "$LLAMA_DIR" fetch --depth 1 origin "$BASE_COMMIT" \
       || fail "git fetch fehlgeschlagen (Commit $BASE_COMMIT) — Netz/Repo prüfen"
-    "$GIT_BIN" -C "$LLAMA_DIR" checkout -q --force FETCH_HEAD \
+    # Ohne --force: der Status-Check oben darf lokale Änderungen nie überschreiben.
+    "$GIT_BIN" -C "$LLAMA_DIR" checkout -q FETCH_HEAD \
       || fail "git checkout fehlgeschlagen"
     info "Wende Loyal-Patch an: $PATCH_FILE"
     "$GIT_BIN" -C "$LLAMA_DIR" apply "$PATCH_FILE" \

@@ -176,10 +176,27 @@ class LoyalLocalStartScript(unittest.TestCase):
             llama_dir.mkdir()
             subprocess.run([git_bin, "-C", str(llama_dir), "init", "-q"], check=True)
             local_file = llama_dir / "local-edit.txt"
-            local_file.write_text("bleibt erhalten\n", encoding="utf-8")
+            local_file.write_text("original\n", encoding="utf-8")
             subprocess.run(
                 [git_bin, "-C", str(llama_dir), "add", "local-edit.txt"], check=True
             )
+            subprocess.run(
+                [
+                    git_bin,
+                    "-C",
+                    str(llama_dir),
+                    "-c",
+                    "user.name=Loyal Test",
+                    "-c",
+                    "user.email=loyal@example.invalid",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "init",
+                ],
+                check=True,
+            )
+            local_file.write_text("bleibt erhalten\n", encoding="utf-8")
             result = self._run(
                 {
                     "LOYAL_MODEL_DIR": tmp,
@@ -200,6 +217,54 @@ class LoyalLocalStartScript(unittest.TestCase):
             self.assertIn("lokale Änderungen", out)
             self.assertNotIn("Traceback", out)
             self.assertEqual(local_file.read_text(encoding="utf-8"), "bleibt erhalten\n")
+            self.assertFalse((llama_dir / ".loyal-patched").exists())
+
+    def test_clean_checkout_never_uses_force(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            gguf = tmp_path / "loyal-6gb.gguf"
+            with open(gguf, "wb") as handle:
+                handle.truncate(6163839520)
+            runtime = tmp_path / "runtime"
+            runtime.mkdir()
+            (runtime / "llama-cpp-base-commit.txt").write_text(
+                "1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c\n", encoding="utf-8"
+            )
+            (runtime / "llama-cpp-explicit-post.patch").write_text("", encoding="utf-8")
+            llama_dir = tmp_path / "llama.cpp"
+            (llama_dir / ".git").mkdir(parents=True)
+            git_log = tmp_path / "git.log"
+            fake_git = tmp_path / "fake-git"
+            fake_git.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' \"$*\" >> \"{git_log}\"\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_git.chmod(0o755)
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_DIR": str(llama_dir),
+                    "LOYAL_LLAMA_SERVER": str(llama_dir / "build" / "bin" / "llama-server"),
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                    "LOYAL_GIT": str(fake_git),
+                    "LOYAL_CMAKE": TRUE_BIN,
+                    "LOYAL_CXX": TRUE_BIN,
+                    "PATH": _fake_sha256_bin(tmp_path, LOYAL_SHA256),
+                }
+            )
+            out = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, out)
+            self.assertIn("llama-server nach Build nicht gefunden", out)
+            git_calls = git_log.read_text(encoding="utf-8").splitlines()
+            checkout_calls = [line for line in git_calls if "checkout" in line]
+            self.assertTrue(checkout_calls, git_calls)
+            for call in checkout_calls:
+                self.assertNotIn("--force", call)
+            self.assertTrue(any("FETCH_HEAD" in call for call in checkout_calls), git_calls)
 
     def test_running_loyal_server_exits_zero(self):
         port = _free_port()
