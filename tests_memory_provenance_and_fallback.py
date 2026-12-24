@@ -600,6 +600,139 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         self.assertEqual(result.admission_status, "REJECTED")
         self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
 
+    def test_registry_rejects_hardlinked_registry_file(self):
+        source_text = "Policy B: A signed authorization is required."
+        self._trust_fixture_source("synthetic-fixture-source", source_text)
+        hardlink = Path(self.tmp.name) / "trusted_memory_sources.hardlink.json"
+        os.link(self.trusted_sources_path, hardlink)
+
+        _entry, result = self._admit_fixture(
+            "synthetic.hardlinked-registry",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_registry_rejects_group_writable_parent_directory(self):
+        source_text = "Policy B: A signed authorization is required."
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        registry_dir = Path(self.tmp.name) / "group-writable-registry"
+        registry_dir.mkdir(mode=0o700)
+        registry_path = registry_dir / "trusted_memory_sources.json"
+        registry_path.write_text(
+            json.dumps({
+                "schema": "isaac.trusted_memory_sources.v1",
+                "sources": {"synthetic-fixture-source": {"sha256": digest}},
+            }),
+            encoding="utf-8",
+        )
+        os.chmod(registry_path, 0o600)
+        os.chmod(registry_dir, 0o770)
+        try:
+            with patch.object(
+                memory_module, "TRUSTED_MEMORY_SOURCES_PATH", registry_path
+            ):
+                _entry, result = self._admit_fixture(
+                    "synthetic.group-writable-registry-dir",
+                    "A signed authorization is required.",
+                    source_text,
+                    "A signed authorization is required.",
+                    register_source=False,
+                )
+        finally:
+            os.chmod(registry_dir, 0o700)
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_registry_rejects_file_larger_than_one_mib(self):
+        source_text = "Policy B: A signed authorization is required."
+        digest = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+        oversized = {
+            "schema": "isaac.trusted_memory_sources.v1",
+            "sources": {"synthetic-fixture-source": {"sha256": digest}},
+            "padding": "x" * (1024 * 1024),
+        }
+        self.trusted_sources_path.write_text(
+            json.dumps(oversized), encoding="utf-8"
+        )
+        os.chmod(self.trusted_sources_path, 0o600)
+        self.assertGreater(
+            self.trusted_sources_path.stat().st_size, 1024 * 1024
+        )
+
+        _entry, result = self._admit_fixture(
+            "synthetic.oversized-registry",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+            register_source=False,
+        )
+        self.assertEqual(result.admission_status, "REJECTED")
+        self.assertIn("source_not_registered", result.admission_evidence["reason_codes"])
+
+    def test_admitted_memory_is_not_retrieved_after_registry_hash_change(self):
+        source_text = "Policy B: A signed authorization is required."
+        entry, admitted = self._admit_fixture(
+            "synthetic.changed-registry-hash",
+            "A signed authorization is required.",
+            source_text,
+            "A signed authorization is required.",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        self.assertEqual(
+            [
+                item.memory_id
+                for item in self.mem.search_epistemic_memories(
+                    "synthetic.changed-registry-hash",
+                    current_policy_fingerprint="POLICY-B",
+                )
+            ],
+            [entry.memory_id],
+        )
+
+        self._trust_fixture_source(
+            "synthetic-fixture-source",
+            "Policy B: A different authorization is required.",
+        )
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "synthetic.changed-registry-hash",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+
+    def test_legacy_admitted_row_without_source_trust_is_not_retrieved(self):
+        entry, admitted = self._admit_fixture(
+            "synthetic.legacy-admitted-without-source-trust",
+            "A signed authorization is required.",
+            "Policy B: A signed authorization is required.",
+            "A signed authorization is required.",
+        )
+        self.assertEqual(admitted.admission_status, "ADMITTED")
+        legacy_evidence = dict(admitted.admission_evidence)
+        legacy_evidence.pop("source_trust", None)
+        self.assertNotIn("source_trust", legacy_evidence)
+        with memory_module._conn() as con:
+            con.execute(
+                "UPDATE epistemic_memories SET admission_evidence=? WHERE memory_id=?",
+                (
+                    json.dumps(legacy_evidence, ensure_ascii=False, sort_keys=True),
+                    entry.memory_id,
+                ),
+            )
+
+        self.assertEqual(
+            self.mem.search_epistemic_memories(
+                "synthetic.legacy-admitted-without-source-trust",
+                current_policy_fingerprint="POLICY-B",
+            ),
+            [],
+        )
+
     def test_caller_boolean_cannot_establish_source_trust(self):
         _entry, result = self._admit_fixture(
             "synthetic.caller-asserted-trust",
