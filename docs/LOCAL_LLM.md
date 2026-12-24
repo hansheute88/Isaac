@@ -284,8 +284,7 @@ bash scripts/start_loyal_local.sh
 
 Im Standard (SHA-256 aktiv) bricht eine geänderte oder beschädigte GGUF vor
 dem Build mit einer Fehlermeldung ab. `LOYAL_VERIFY_SHA256=0` überspringt nur
-den Hash; die Größenprüfung bleibt aktiv. `LOYAL_SHA256` setzt einen anderen
-erwarteten Hash.
+den Hash; die Größenprüfung bleibt aktiv.
 
 Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl` sowie für
 die Standardprüfung ein SHA-256-Werkzeug (`sha256sum`, `shasum` oder

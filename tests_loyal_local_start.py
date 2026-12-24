@@ -9,7 +9,7 @@ zu verändern:
 - unvollständige GGUF-Datei  → klare deutsche FEHLER-Meldung, Exit 1
 - falscher GGUF-SHA-256       → klare deutsche FEHLER-Meldung, Exit 1
 - optionaler SHA-256-Toggle   → LOYAL_VERIFY_SHA256=0 überspringt den Hash;
-  LOYAL_SHA256 setzt einen anderen erwarteten Hash
+  ungültige Werte oder kaputte Hash-Ausgaben brechen klar ab
 - schmutziger llama.cpp-Checkout → Ablehnung ohne Änderungsverlust, Exit 1
 - laufender Loyal-Server     → Exit 0 ohne Download/Build
 """
@@ -47,6 +47,13 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def _full_size_gguf(tmp_path: pathlib.Path) -> pathlib.Path:
+    gguf = tmp_path / "loyal-6gb.gguf"
+    with open(gguf, "wb") as handle:
+        handle.truncate(6163839520)
+    return gguf
 
 
 class _ModelsHandler(http.server.BaseHTTPRequestHandler):
@@ -128,6 +135,7 @@ class LoyalLocalStartScript(unittest.TestCase):
                     "LOYAL_LLAMA_SERVER": TRUE_BIN,
                     "LOYAL_PORT": str(_free_port()),
                     "LOYAL_DOWNLOAD": "0",
+                    "LOYAL_VERIFY_SHA256": "0",
                 }
             )
         out = result.stdout + result.stderr
@@ -139,9 +147,7 @@ class LoyalLocalStartScript(unittest.TestCase):
     def test_wrong_model_sha256_is_clear_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            gguf = tmp_path / "loyal-6gb.gguf"
-            with open(gguf, "wb") as handle:
-                handle.truncate(6163839520)
+            gguf = _full_size_gguf(tmp_path)
             result = self._run(
                 {
                     "LOYAL_MODEL_DIR": tmp,
@@ -162,9 +168,7 @@ class LoyalLocalStartScript(unittest.TestCase):
     def test_optional_sha256_check_can_be_skipped_explicitly(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            gguf = tmp_path / "loyal-6gb.gguf"
-            with open(gguf, "wb") as handle:
-                handle.truncate(6163839520)
+            gguf = _full_size_gguf(tmp_path)
             marker = tmp_path / "sha-called"
             fake_bin = tmp_path / "fake-sha-bin"
             fake_bin.mkdir()
@@ -196,33 +200,40 @@ class LoyalLocalStartScript(unittest.TestCase):
         self.assertNotIn("Traceback", out)
         self.assertFalse(marker.exists(), "Hash-Werkzeug darf bei Toggle 0 nicht laufen")
 
-    def test_optional_custom_sha256_is_accepted(self):
-        custom_hash = "a" * 64
+    def test_invalid_sha256_toggle_is_clear_error(self):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = pathlib.Path(tmp)
-            gguf = tmp_path / "loyal-6gb.gguf"
-            with open(gguf, "wb") as handle:
-                handle.truncate(6163839520)
             result = self._run(
                 {
                     "LOYAL_MODEL_DIR": tmp,
-                    "LOYAL_GGUF": str(gguf),
-                    "LOYAL_LLAMA_DIR": str(tmp_path / "llama.cpp"),
-                    "LOYAL_LLAMA_SERVER": str(tmp_path / "missing-llama-server"),
                     "LOYAL_PORT": str(_free_port()),
                     "LOYAL_DOWNLOAD": "0",
-                    "LOYAL_GIT": TRUE_BIN,
-                    "LOYAL_CMAKE": TRUE_BIN,
-                    "LOYAL_CXX": TRUE_BIN,
-                    "LOYAL_SHA256": custom_hash.upper(),
-                    "PATH": _fake_sha256_bin(tmp_path, custom_hash),
+                    "LOYAL_VERIFY_SHA256": "yes",
                 }
             )
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, out)
-        self.assertIn("Prüfe SHA-256 der GGUF", out)
-        self.assertIn("Runtime-Dateien fehlen", out)
-        self.assertNotIn("Modell-SHA-256 passt nicht", out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("LOYAL_VERIFY_SHA256 muss 0 oder 1 sein", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_corrupt_sha256_output_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            gguf = _full_size_gguf(tmp_path)
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_SERVER": TRUE_BIN,
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                    "PATH": _fake_sha256_bin(tmp_path, "kein-gueltiger-hash"),
+                }
+            )
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("lieferte ungültigen Wert", out)
         self.assertNotIn("Traceback", out)
 
     def test_dirty_llama_checkout_is_rejected_without_changes(self):
@@ -231,9 +242,7 @@ class LoyalLocalStartScript(unittest.TestCase):
             self.skipTest("git fehlt")
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            gguf = tmp_path / "loyal-6gb.gguf"
-            with open(gguf, "wb") as handle:
-                handle.truncate(6163839520)
+            gguf = _full_size_gguf(tmp_path)
             runtime = tmp_path / "runtime"
             runtime.mkdir()
             (runtime / "llama-cpp-base-commit.txt").write_text(
@@ -290,9 +299,7 @@ class LoyalLocalStartScript(unittest.TestCase):
     def test_clean_checkout_never_uses_force(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            gguf = tmp_path / "loyal-6gb.gguf"
-            with open(gguf, "wb") as handle:
-                handle.truncate(6163839520)
+            gguf = _full_size_gguf(tmp_path)
             runtime = tmp_path / "runtime"
             runtime.mkdir()
             (runtime / "llama-cpp-base-commit.txt").write_text(

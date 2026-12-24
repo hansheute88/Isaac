@@ -32,8 +32,7 @@
 #   LOYAL_THREADS       CPU-Threads (Default: nproc bzw. 4)
 #   LOYAL_BUILD_JOBS    parallele Build-Jobs (Default: wie LOYAL_THREADS)
 #   LOYAL_WAIT          Sekunden bis Server bereit (Default: 180)
-#   LOYAL_VERIFY_SHA256 1 = SHA-256 der GGUF prüfen (Default: 1), 0 = überspringen
-#   LOYAL_SHA256        optionaler erwarteter SHA-256 (Default: gepinnter Loyal-Hash)
+#   LOYAL_VERIFY_SHA256 1 = SHA-256 der GGUF prüfen (Default: 1), 0 = nur Größe prüfen
 #   LOYAL_GIT / LOYAL_CMAKE / LOYAL_CXX   Tool-Pfade (Default: git / cmake / c++)
 set -euo pipefail
 
@@ -56,8 +55,8 @@ DOWNLOAD="${LOYAL_DOWNLOAD:-1}"
 HF_BASE="https://huggingface.co/LoyalAI/loyal-6gb/resolve/main"
 MODEL_URL="$HF_BASE/loyal-6gb.gguf"
 EXPECTED_BYTES=6163839520
+EXPECTED_SHA256=fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079
 VERIFY_SHA256="${LOYAL_VERIFY_SHA256:-1}"
-EXPECTED_SHA256="${LOYAL_SHA256:-fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079}"
 LOG="${LOYAL_SERVER_LOG:-$ROOT/logs/loyal-local-server.log}"
 PIDFILE="$ROOT/logs/loyal-local-server.pid"
 GIT_BIN="${LOYAL_GIT:-git}"
@@ -78,13 +77,17 @@ case "$VERIFY_SHA256" in
   1|0) ;;
   *) fail "LOYAL_VERIFY_SHA256 muss 0 oder 1 sein (aktuell: $VERIFY_SHA256)" ;;
 esac
+# 1) Läuft der Loyal-Server schon?
+models_json="$(curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
+if [ -n "$models_json" ]; then
+  if printf '%s' "$models_json" | grep -q "\"$ALIAS\""; then
+    info "Loyal-Server läuft bereits auf 127.0.0.1:$PORT (Alias: $ALIAS)"
+    exit 0
+  fi
+  fail "Port $PORT ist belegt, aber Alias '$ALIAS' fehlt in /v1/models — anderen Server stoppen oder LOYAL_PORT setzen"
+fi
+
 if [ "$VERIFY_SHA256" = "1" ]; then
-  case "$EXPECTED_SHA256" in
-    ""|*[!0-9a-fA-F]*) fail "LOYAL_SHA256 muss aus 64 Hex-Zeichen bestehen" ;;
-  esac
-  [ "${#EXPECTED_SHA256}" -eq 64 ] \
-    || fail "LOYAL_SHA256 muss aus 64 Hex-Zeichen bestehen"
-  EXPECTED_SHA256="$(printf '%s' "$EXPECTED_SHA256" | tr 'A-F' 'a-f')"
   if command -v sha256sum >/dev/null 2>&1; then
     SHA256_CMD="sha256sum"
   elif command -v shasum >/dev/null 2>&1; then
@@ -94,18 +97,6 @@ if [ "$VERIFY_SHA256" = "1" ]; then
   else
     fail "SHA-256-Werkzeug fehlt — sha256sum, shasum oder openssl installieren (oder LOYAL_VERIFY_SHA256=0 setzen)"
   fi
-else
-  SHA256_CMD=""
-fi
-
-# 1) Läuft der Loyal-Server schon?
-models_json="$(curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
-if [ -n "$models_json" ]; then
-  if printf '%s' "$models_json" | grep -q "\"$ALIAS\""; then
-    info "Loyal-Server läuft bereits auf 127.0.0.1:$PORT (Alias: $ALIAS)"
-    exit 0
-  fi
-  fail "Port $PORT ist belegt, aber Alias '$ALIAS' fehlt in /v1/models — anderen Server stoppen oder LOYAL_PORT setzen"
 fi
 
 # 2) Build nötig? Dann Toolchain früh prüfen (vor dem 6,16-GB-Download).
@@ -127,7 +118,8 @@ download_file() {
   info "Lade $(basename "$target") ← $url"
   curl -L --fail --continue-at - --retry 3 -o "$target.part" "$url" \
     || fail "Download fehlgeschlagen: $url"
-  mv "$target.part" "$target"
+  mv "$target.part" "$target" \
+    || fail "Downloaddatei konnte nicht übernommen werden: $target"
 }
 
 if [ ! -f "$MODEL_FILE" ]; then
@@ -138,7 +130,8 @@ if [ ! -f "$MODEL_FILE" ]; then
   fi
 fi
 
-model_size="$(wc -c < "$MODEL_FILE" | tr -d '[:space:]')"
+model_size="$(wc -c < "$MODEL_FILE" 2>/dev/null | tr -d '[:space:]')" \
+  || fail "Modell nicht lesbar: $MODEL_FILE"
 [ "$model_size" = "$EXPECTED_BYTES" ] \
   || fail "Modell unvollständig: $MODEL_FILE hat $model_size statt $EXPECTED_BYTES Bytes — Download fortsetzen: curl -L --fail -C - -o \"$MODEL_FILE\" $MODEL_URL (oder Datei löschen und Skript neu starten)"
 
@@ -147,6 +140,7 @@ sha256_of() {
     sha256sum) sha256sum "$1" | awk '{print $1}' ;;
     shasum) shasum -a 256 "$1" | awk '{print $1}' ;;
     openssl) openssl dgst -sha256 "$1" | awk '{print $NF}' ;;
+    *) return 1 ;;
   esac
 }
 
@@ -155,6 +149,8 @@ if [ "$VERIFY_SHA256" = "1" ]; then
   model_sha256="$(sha256_of "$MODEL_FILE")" \
     || fail "SHA-256-Prüfung fehlgeschlagen: $MODEL_FILE"
   model_sha256="$(printf '%s' "$model_sha256" | tr 'A-F' 'a-f')"
+  [[ "$model_sha256" =~ ^[0-9a-f]{64}$ ]] \
+    || fail "SHA-256-Prüfung lieferte ungültigen Wert: $MODEL_FILE"
   [ "$model_sha256" = "$EXPECTED_SHA256" ] \
     || fail "Modell-SHA-256 passt nicht: $MODEL_FILE hat $model_sha256 statt $EXPECTED_SHA256 — Datei neu laden (oder löschen und Skript neu starten)"
 else
