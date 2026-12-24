@@ -359,8 +359,30 @@ _TRUSTED_SOURCE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _TRUSTED_MEMORY_REGISTRY_MAX_BYTES = 1024 * 1024
 
 
-def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str, str]:
-    """Resolve a source against a local registry with conservative file checks.
+def _registry_fail_closed(
+    reason: str,
+    *,
+    path: Any = None,
+    detail: str = "",
+) -> dict[str, Any]:
+    """Return an empty registry and emit one clear fail-closed diagnostic."""
+    raw_path = TRUSTED_MEMORY_SOURCES_PATH if path is None else path
+    try:
+        data_dir = str(Path(os.fspath(raw_path)).parent)
+    except (TypeError, ValueError, OSError):
+        data_dir = ""
+    log.warning(
+        "trusted_memory_sources registry fail-closed: reason=%s path=%s DATA_DIR=%s%s",
+        reason,
+        raw_path,
+        data_dir,
+        f" detail={detail}" if detail else "",
+    )
+    return {}
+
+
+def _load_trusted_memory_sources_registry() -> dict[str, Any]:
+    """Load the local registry once with conservative file checks.
 
     The registry is deliberately not writable through this module. Reads fail
     closed unless the registry is a regular, single-link file owned by the
@@ -369,36 +391,84 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
     This protects against other local users; it does not isolate Isaac from a
     malicious process running under the same OS identity.
     """
-    sid = str(source_id or "").strip()
-    digest = str(source_hash or "").strip().lower()
-    if not sid or not _TRUSTED_SOURCE_HASH_RE.fullmatch(digest):
-        return {}
-
     # Windows does not expose a portable owner/ACL check through these APIs.
     # Do not silently downgrade to a weaker trust decision there.
-    if not hasattr(os, "geteuid") or not hasattr(os, "O_NOFOLLOW"):
-        return {}
+    missing_apis = [
+        name for name in ("geteuid", "O_NOFOLLOW") if not hasattr(os, name)
+    ]
+    if missing_apis:
+        return _registry_fail_closed(
+            "unsupported_platform",
+            detail="missing=" + ",".join(missing_apis),
+        )
 
     try:
         path = Path(os.path.abspath(os.fspath(TRUSTED_MEMORY_SOURCES_PATH)))
+    except (TypeError, ValueError, OSError) as exc:
+        return _registry_fail_closed(
+            "registry_path_invalid",
+            detail=type(exc).__name__,
+        )
+
+    try:
         # Reject symlinks in every component, including the registry file.
         current = Path(path.anchor)
         for part in path.parts[1:]:
             current = current / part
-            component_stat = os.lstat(current)
+            try:
+                component_stat = os.lstat(current)
+            except FileNotFoundError:
+                return _registry_fail_closed(
+                    "registry_missing" if current == path else "data_dir_missing",
+                    path=path,
+                    detail=f"component={current}",
+                )
             if stat.S_ISLNK(component_stat.st_mode):
-                return {}
+                if current == path:
+                    reason = "registry_symlink"
+                elif current == path.parent:
+                    reason = "data_dir_symlink"
+                else:
+                    reason = "path_component_symlink"
+                return _registry_fail_closed(
+                    reason,
+                    path=path,
+                    detail=f"component={current}",
+                )
             if current == path and not stat.S_ISREG(component_stat.st_mode):
-                return {}
+                return _registry_fail_closed(
+                    "registry_not_regular_file",
+                    path=path,
+                    detail=f"component={current}",
+                )
 
-        directory_stat = os.stat(path.parent, follow_symlinks=False)
+        try:
+            directory_stat = os.stat(path.parent, follow_symlinks=False)
+        except OSError as exc:
+            return _registry_fail_closed(
+                "data_dir_unreadable",
+                path=path,
+                detail=type(exc).__name__,
+            )
         effective_uid = os.geteuid()
-        if (
-            not stat.S_ISDIR(directory_stat.st_mode)
-            or directory_stat.st_uid != effective_uid
-            or directory_stat.st_mode & 0o022
-        ):
-            return {}
+        if not stat.S_ISDIR(directory_stat.st_mode):
+            return _registry_fail_closed(
+                "data_dir_insecure",
+                path=path,
+                detail="not_a_directory",
+            )
+        if directory_stat.st_uid != effective_uid:
+            return _registry_fail_closed(
+                "data_dir_insecure",
+                path=path,
+                detail="owner_mismatch",
+            )
+        if directory_stat.st_mode & 0o022:
+            return _registry_fail_closed(
+                "data_dir_insecure",
+                path=path,
+                detail="group_or_world_writable",
+            )
 
         flags = (
             os.O_RDONLY
@@ -406,17 +476,46 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
             | getattr(os, "O_CLOEXEC", 0)
             | getattr(os, "O_NONBLOCK", 0)
         )
-        fd = os.open(os.fspath(path), flags)
+        try:
+            fd = os.open(os.fspath(path), flags)
+        except OSError as exc:
+            return _registry_fail_closed(
+                "registry_open_failed",
+                path=path,
+                detail=type(exc).__name__,
+            )
         try:
             file_stat = os.fstat(fd)
-            if (
-                not stat.S_ISREG(file_stat.st_mode)
-                or file_stat.st_uid != effective_uid
-                or file_stat.st_mode & 0o077
-                or file_stat.st_nlink != 1
-                or file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES
-            ):
-                return {}
+            if not stat.S_ISREG(file_stat.st_mode):
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail="not_regular_file",
+                )
+            if file_stat.st_uid != effective_uid:
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail="owner_mismatch",
+                )
+            if file_stat.st_mode & 0o077:
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail="group_or_world_access",
+                )
+            if file_stat.st_nlink != 1:
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail="hardlink_count",
+                )
+            if file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES:
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail="too_large",
+                )
             with os.fdopen(fd, "r", encoding="utf-8") as registry_file:
                 fd = -1
                 raw_registry = registry_file.read(
@@ -430,7 +529,10 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
                     or after_read.st_size != file_stat.st_size
                     or after_read.st_mtime_ns != file_stat.st_mtime_ns
                 ):
-                    return {}
+                    return _registry_fail_closed(
+                        "registry_changed_during_read",
+                        path=path,
+                    )
         finally:
             if fd >= 0:
                 os.close(fd)
@@ -443,14 +545,62 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
                 parsed[key] = value
             return parsed
 
-        registry = json.loads(raw_registry, object_pairs_hook=reject_duplicate_keys)
+        try:
+            registry = json.loads(raw_registry, object_pairs_hook=reject_duplicate_keys)
+        except (json.JSONDecodeError, ValueError) as exc:
+            return _registry_fail_closed(
+                "registry_invalid_json",
+                path=path,
+                detail=type(exc).__name__,
+            )
     except (
         OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError,
         RecursionError,
-    ):
-        return {}
+    ) as exc:
+        return _registry_fail_closed(
+            "registry_read_failed",
+            path=path,
+            detail=type(exc).__name__,
+        )
 
     if not isinstance(registry, dict) or registry.get("schema") != "isaac.trusted_memory_sources.v1":
+        return _registry_fail_closed(
+            "registry_invalid_schema",
+            path=path,
+            detail="schema",
+        )
+    sources = registry.get("sources")
+    if not isinstance(sources, dict):
+        return _registry_fail_closed(
+            "registry_invalid_schema",
+            path=path,
+            detail="sources",
+        )
+    return {"schema": registry["schema"], "sources": sources}
+
+
+def _trusted_memory_source_record(
+    source_id: str,
+    source_hash: str,
+    *,
+    registry: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Resolve a source against a loaded registry snapshot.
+
+    Without an explicit snapshot the protected registry is loaded freshly.
+    Callers performing several lookups in one operation may pass one snapshot
+    so the registry is read at most once for that operation.
+    """
+    sid = str(source_id or "").strip()
+    digest = str(source_hash or "").strip().lower()
+    if not sid or not _TRUSTED_SOURCE_HASH_RE.fullmatch(digest):
+        return {}
+    if registry is None:
+        registry = _load_trusted_memory_sources_registry()
+    if not isinstance(registry, dict):
+        return {}
+    schema = registry.get("schema")
+    if schema != "isaac.trusted_memory_sources.v1":
         return {}
     sources = registry.get("sources")
     if not isinstance(sources, dict):
@@ -461,7 +611,7 @@ def _trusted_memory_source_record(source_id: str, source_hash: str) -> dict[str,
     expected = str(record.get("sha256") or "").strip().lower()
     if not _TRUSTED_SOURCE_HASH_RE.fullmatch(expected) or not hmac.compare_digest(expected, digest):
         return {}
-    return {"source_id": sid, "sha256": expected, "registry_schema": registry["schema"]}
+    return {"source_id": sid, "sha256": expected, "registry_schema": schema}
 
 
 def _provenance_json(
@@ -2554,6 +2704,10 @@ class Memory:
             rows = con.execute(sql, params).fetchall()
 
         results = []
+        # One registry snapshot per search call: avoids reparsing the registry
+        # for every admitted row while still reading it fresh on every call.
+        registry_cache: dict[str, Any] | None = None
+        registry_loaded = False
         for row in rows:
             r = dict(row)
             admission_evidence = _decode_json_object(r.get("admission_evidence"))
@@ -2574,8 +2728,11 @@ class Memory:
                 source_id = str(admission_evidence.get("source_id") or "")
                 source_hash = str(admission_evidence.get("source_hash") or "")
                 stored_source_trust = admission_evidence.get("source_trust")
+                if not registry_loaded:
+                    registry_cache = _load_trusted_memory_sources_registry()
+                    registry_loaded = True
                 current_source_trust = _trusted_memory_source_record(
-                    source_id, source_hash
+                    source_id, source_hash, registry=registry_cache
                 )
                 if (
                     admission_evidence.get("trusted_source") is not True

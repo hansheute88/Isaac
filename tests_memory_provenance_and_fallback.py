@@ -705,6 +705,80 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [],
         )
 
+    def test_search_caches_registry_once_per_call_and_fails_closed_on_invalid_or_changed_registry(self):
+        source_a = "synthetic-fixture-source"
+        source_b = "synthetic-second-source"
+        text_a = "Policy B: A signed authorization is required."
+        text_b = "Policy B: A second signed authorization is required."
+        entry_a, admitted_a = self._admit_fixture(
+            "synthetic.cached-registry-a",
+            "A signed authorization is required.",
+            text_a,
+            "A signed authorization is required.",
+            source_id=source_a,
+        )
+        entry_b, admitted_b = self._admit_fixture(
+            "synthetic.cached-registry-b",
+            "A second signed authorization is required.",
+            text_b,
+            "A second signed authorization is required.",
+            source_id=source_b,
+        )
+        self.assertEqual(admitted_a.admission_status, "ADMITTED")
+        self.assertEqual(admitted_b.admission_status, "ADMITTED")
+        expected_ids = {entry_a.memory_id, entry_b.memory_id}
+
+        with patch.object(
+            memory_module,
+            "_load_trusted_memory_sources_registry",
+            wraps=memory_module._load_trusted_memory_sources_registry,
+        ) as load_registry:
+            # Two admitted rows with different sources share one registry read.
+            results = self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="POLICY-B",
+            )
+            self.assertEqual({item.memory_id for item in results}, expected_ids)
+            self.assertEqual(load_registry.call_count, 1)
+
+            # Invalid registry JSON fails closed and does not reuse the cache.
+            self.trusted_sources_path.write_text("{invalid", encoding="utf-8")
+            os.chmod(self.trusted_sources_path, 0o600)
+            self.assertEqual(
+                self.mem.search_epistemic_memories(
+                    "signed authorization",
+                    current_policy_fingerprint="POLICY-B",
+                ),
+                [],
+            )
+            self.assertEqual(load_registry.call_count, 2)
+
+            # Restoring the registry makes both rows reusable again.
+            self._trust_fixture_source(source_a, text_a)
+            self._trust_fixture_source(source_b, text_b)
+            results = self.mem.search_epistemic_memories(
+                "signed authorization",
+                current_policy_fingerprint="POLICY-B",
+            )
+            self.assertEqual({item.memory_id for item in results}, expected_ids)
+            self.assertEqual(load_registry.call_count, 3)
+
+            # Changed registry hashes fail closed on the next search call.
+            self._trust_fixture_source(
+                source_a, "Policy B: A changed authorization is required."
+            )
+            self._trust_fixture_source(
+                source_b, "Policy B: A second changed authorization is required."
+            )
+            self.assertEqual(
+                self.mem.search_epistemic_memories(
+                    "signed authorization",
+                    current_policy_fingerprint="POLICY-B",
+                ),
+                [],
+            )
+            self.assertEqual(load_registry.call_count, 4)
+
     def test_legacy_admitted_row_without_source_trust_is_not_retrieved(self):
         entry, admitted = self._admit_fixture(
             "synthetic.legacy-admitted-without-source-trust",
@@ -1139,6 +1213,7 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
         source_hash: str | None = None,
         trusted_source: bool = True,
         register_source: bool = True,
+        source_id: str = "synthetic-fixture-source",
     ):
         entry = self.mem.add_epistemic_memory(
             key=key,
@@ -1147,10 +1222,10 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             source="synthetic-test",
         )
         if register_source:
-            self._trust_fixture_source("synthetic-fixture-source", source_text)
+            self._trust_fixture_source(source_id, source_text)
         result = self.mem.admit_epistemic_memory(
             entry.memory_id,
-            source_id="synthetic-fixture-source",
+            source_id=source_id,
             source_text=source_text,
             source_hash=(
                 hashlib.sha256(source_text.encode("utf-8")).hexdigest()
