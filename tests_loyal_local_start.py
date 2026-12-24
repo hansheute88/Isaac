@@ -11,7 +11,7 @@ zu verändern:
 - optionaler SHA-256-Toggle   → LOYAL_VERIFY_SHA256=0 überspringt den Hash;
   ungültige Werte oder kaputte Hash-Ausgaben brechen klar ab
 - schmutziger llama.cpp-Checkout → Ablehnung ohne Änderungsverlust, Exit 1
-- laufender Loyal-Server     → Exit 0 ohne Download/Build
+- laufender Loyal-Server     → Exit 0 ohne Download/Build, auch ohne SHA-256-Werkzeug
 """
 from __future__ import annotations
 
@@ -362,6 +362,40 @@ class LoyalLocalStartScript(unittest.TestCase):
         out = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, out)
         self.assertIn("läuft bereits", out)
+
+    def test_running_loyal_server_exits_zero_without_sha256_tool(self):
+        port = _free_port()
+        server = http.server.HTTPServer(("127.0.0.1", port), _ModelsHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = pathlib.Path(tmp)
+                bin_dir = tmp_path / "no-sha-bin"
+                bin_dir.mkdir()
+                for name in ("bash", "curl", "grep", "dirname"):
+                    source = shutil.which(name)
+                    if not source:
+                        self.skipTest(f"{name} fehlt")
+                    (bin_dir / name).symlink_to(source)
+                for tool in ("sha256sum", "shasum", "openssl"):
+                    self.assertIsNone(shutil.which(tool, path=str(bin_dir)))
+                result = self._run(
+                    {
+                        "LOYAL_MODEL_DIR": tmp,
+                        "LOYAL_PORT": str(port),
+                        "LOYAL_DOWNLOAD": "0",
+                        "PATH": str(bin_dir),
+                    }
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, out)
+        self.assertIn("läuft bereits", out)
+        self.assertNotIn("SHA-256-Werkzeug fehlt", out)
 
 
 if __name__ == "__main__":
