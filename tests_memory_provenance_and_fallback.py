@@ -16,6 +16,7 @@ import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-ei
 
 
 import asyncio
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -916,6 +917,85 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
                 )
                 self.assertEqual(result.admission_status, "REJECTED")
 
+    def _seed_procedure_rows(
+        self,
+        prefix: str,
+        count: int,
+        *,
+        policy_fingerprint: str = "POLICY-OLD",
+        reliability: float = 0.99,
+    ) -> None:
+        now = "2026-12-24 00:00:00"
+        payload = [
+            (
+                f"{prefix}-{index}",
+                now,
+                "search",
+                "synthetic invoice lookup",
+                json.dumps(["synthetic", "invoice", "lookup"]),
+                json.dumps(["web_search"]),
+                "",
+                float(reliability),
+                0,
+                0,
+                "",
+                0.0,
+                "",
+                0,
+                json.dumps({"policy_fingerprint": policy_fingerprint}),
+            )
+            for index in range(count)
+        ]
+        with memory_module._conn() as con:
+            con.executemany(
+                "INSERT INTO task_procedures "
+                "(signature, ts, task_type, intent_hint, keywords, tools_used, "
+                "trace_summary, reliability, success_count, failure_count, "
+                "last_task_id, last_score, last_status, degraded, metadata) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                payload,
+            )
+
+    @contextmanager
+    def _captured_procedure_conn(self):
+        capture = SimpleNamespace(
+            statements=[], parameters=[], fetch_requests=[], fetch_counts=[]
+        )
+        real_conn = memory_module._conn
+
+        class CursorProxy:
+            def __init__(self, cursor):
+                self._cursor = cursor
+
+            def fetchmany(self, size):
+                page = self._cursor.fetchmany(size)
+                capture.fetch_requests.append(int(size))
+                capture.fetch_counts.append(len(page))
+                return page
+
+            def __getattr__(self, name):
+                return getattr(self._cursor, name)
+
+        class ConnProxy:
+            def __init__(self, con):
+                self._con = con
+
+            def execute(self, sql, parameters=()):
+                capture.statements.append(str(sql))
+                capture.parameters.append(tuple(parameters))
+                return CursorProxy(self._con.execute(sql, parameters))
+
+            def __getattr__(self, name):
+                return getattr(self._con, name)
+
+        @contextmanager
+        def proxied_conn():
+            with real_conn() as con:
+                yield ConnProxy(con)
+
+        with patch.object(memory_module, "_conn", proxied_conn):
+            yield capture
+
     def test_stale_procedure_rows_cannot_starve_current_candidate(self):
         for index in range(81):
             self.mem.upsert_procedure(
@@ -946,6 +1026,166 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             [item["signature"] for item in results],
             ["current-invoice-procedure"],
         )
+
+    def test_search_procedures_pages_scan_and_enforces_row_cap(self):
+        page_size = memory_module.PROCEDURE_SEARCH_PAGE_SIZE
+        max_scan = memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS
+        self._seed_procedure_rows(
+            "stale-capped", max_scan + 123, reliability=0.99
+        )
+        self._seed_procedure_rows(
+            "current-beyond-cap",
+            1,
+            policy_fingerprint="POLICY-CURRENT",
+            reliability=0.01,
+        )
+
+        diagnostics = {}
+        with self._captured_procedure_conn() as capture:
+            results = self.mem.search_procedures(
+                "synthetic invoice lookup",
+                limit=3,
+                current_policy_fingerprint="POLICY-CURRENT",
+                diagnostics=diagnostics,
+            )
+
+        self.assertEqual(results, [])
+        procedure_queries = [
+            (sql, params)
+            for sql, params in zip(capture.statements, capture.parameters)
+            if "FROM task_procedures" in sql
+        ]
+        self.assertEqual(len(procedure_queries), 1)
+        sql, params = procedure_queries[0]
+        self.assertIn(" LIMIT ?", sql)
+        self.assertNotIn(" OFFSET ", sql)
+        self.assertEqual(params, (max_scan,))
+        expected_requests = []
+        remaining = max_scan
+        while remaining > 0:
+            request = min(page_size, remaining)
+            expected_requests.append(request)
+            remaining -= request
+        # The table has more than max_scan rows, so each page is full.
+        self.assertEqual(capture.fetch_requests, expected_requests)
+        self.assertEqual(capture.fetch_counts, expected_requests)
+        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), max_scan)
+        self.assertEqual(
+            diagnostics.get("procedure_memory_blocked_policy_mismatch"), max_scan
+        )
+        self.assertEqual(diagnostics.get("procedure_memory_selected"), 0)
+
+    def test_search_procedures_more_than_1000_rows_scans_capped_pages_and_keeps_policy_gate(self):
+        page_size = memory_module.PROCEDURE_SEARCH_PAGE_SIZE
+        max_scan = memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS
+        stale_count = max_scan + 50
+        self._seed_procedure_rows(
+            "stale-over-cap", stale_count, reliability=0.99
+        )
+        self._seed_procedure_rows(
+            "current-within-cap",
+            1,
+            policy_fingerprint="POLICY-CURRENT",
+            reliability=0.995,
+        )
+        self._seed_procedure_rows(
+            "current-beyond-cap",
+            1,
+            policy_fingerprint="POLICY-CURRENT",
+            reliability=0.01,
+        )
+        self.assertGreater(stale_count + 2, max_scan)
+
+        diagnostics = {}
+        with self._captured_procedure_conn() as capture:
+            results = self.mem.search_procedures(
+                "synthetic invoice lookup",
+                limit=3,
+                current_policy_fingerprint="POLICY-CURRENT",
+                diagnostics=diagnostics,
+            )
+
+        # The cap bounds the scan without changing the per-row policy gate:
+        # the current row inside the first 1000 rows is selected, stale rows
+        # are blocked, and the current row after the cap is not scanned.
+        self.assertEqual(
+            [p["signature"] for p in results],
+            ["current-within-cap-0"],
+        )
+        procedure_queries = [
+            (sql, params)
+            for sql, params in zip(capture.statements, capture.parameters)
+            if "FROM task_procedures" in sql
+        ]
+        self.assertEqual(len(procedure_queries), 1)
+        sql, params = procedure_queries[0]
+        self.assertIn(" LIMIT ?", sql)
+        self.assertNotIn(" OFFSET ", sql)
+        self.assertEqual(params, (max_scan,))
+        expected_pages = max_scan // page_size
+        self.assertEqual(expected_pages, 20)
+        self.assertEqual(capture.fetch_requests, [page_size] * expected_pages)
+        self.assertEqual(capture.fetch_counts, [page_size] * expected_pages)
+        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), max_scan)
+        self.assertEqual(
+            diagnostics.get("procedure_memory_blocked_policy_mismatch"),
+            max_scan - 1,
+        )
+        self.assertEqual(diagnostics.get("procedure_memory_selected"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
+
+    def test_search_procedures_paged_scan_keeps_policy_filter_and_finds_later_page_candidate(self):
+        page_size = memory_module.PROCEDURE_SEARCH_PAGE_SIZE
+        stale_count = page_size * 2 + 20
+        self._seed_procedure_rows("stale-paged", stale_count, reliability=0.99)
+        self._seed_procedure_rows(
+            "current-later-page",
+            1,
+            policy_fingerprint="POLICY-CURRENT",
+            reliability=0.10,
+        )
+        total_rows = stale_count + 1
+        expected_pages = (total_rows + page_size - 1) // page_size
+
+        diagnostics = {}
+        with self._captured_procedure_conn() as capture:
+            results = self.mem.search_procedures(
+                "synthetic invoice lookup",
+                limit=1,
+                current_policy_fingerprint="POLICY-CURRENT",
+                diagnostics=diagnostics,
+            )
+
+        self.assertEqual(
+            [p["signature"] for p in results],
+            ["current-later-page-0"],
+        )
+        procedure_queries = [
+            (sql, params)
+            for sql, params in zip(capture.statements, capture.parameters)
+            if "FROM task_procedures" in sql
+        ]
+        self.assertEqual(len(procedure_queries), 1)
+        sql, params = procedure_queries[0]
+        self.assertIn(" LIMIT ?", sql)
+        self.assertNotIn(" OFFSET ", sql)
+        self.assertEqual(
+            params, (memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS,)
+        )
+        self.assertLess(total_rows, memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS)
+        expected_requests = [page_size] * expected_pages
+        expected_counts = [page_size] * (total_rows // page_size)
+        if total_rows % page_size:
+            expected_counts.append(total_rows % page_size)
+        self.assertEqual(capture.fetch_requests, expected_requests)
+        self.assertEqual(capture.fetch_counts, expected_counts)
+        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), total_rows)
+        self.assertEqual(
+            diagnostics.get("procedure_memory_blocked_policy_mismatch"),
+            stale_count,
+        )
+        self.assertEqual(diagnostics.get("procedure_memory_selected"), 1)
+        self.assertEqual(diagnostics.get("stale_memory_selected"), 0)
 
     def test_policy_bound_procedure_is_not_reused_after_policy_change(self):
         self.mem.upsert_procedure(

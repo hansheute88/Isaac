@@ -724,6 +724,10 @@ from audit  import AuditLog
 log = logging.getLogger("Isaac.Memory")
 
 MIN_RETRIEVAL_CONFIDENCE = 0.12
+# search_procedures() scans task_procedures in bounded pages. The cap keeps
+# table reads predictable without removing the per-row policy freshness gate.
+PROCEDURE_SEARCH_PAGE_SIZE = 50
+PROCEDURE_SEARCH_MAX_SCAN_ROWS = 1000
 PREFERENCE_KEY_MARKERS = ("pref", "stil", "antwort", "tool", "chat", "agreement")
 OWNER_SOURCES = frozenset({"steffen", "owner"})
 
@@ -1772,12 +1776,30 @@ class Memory:
             current_policy_fingerprint = self._current_policy_fingerprint()
         current_fp = _normalize_policy_fingerprint(current_policy_fingerprint)
         terms = [t for t in re.findall(r"\w+", (query or "").lower()) if len(t) >= 3]
+        rows = []
         with _conn() as con:
-            # Apply policy freshness before the caller's result limit. A SQL
-            # LIMIT here lets high-reliability stale rows starve valid candidates.
-            rows = con.execute(
-                "SELECT * FROM task_procedures ORDER BY reliability DESC, ts DESC"
-            ).fetchall()
+            # Apply policy freshness before the caller's result limit. The SQL
+            # query is capped and rows are fetched in bounded pages, so stale
+            # rows still cannot starve candidates within the scan budget
+            # without loading the whole table into memory.
+            cursor = con.execute(
+                "SELECT * FROM task_procedures "
+                "ORDER BY reliability DESC, ts DESC, id DESC LIMIT ?",
+                (PROCEDURE_SEARCH_MAX_SCAN_ROWS,),
+            )
+            try:
+                remaining = PROCEDURE_SEARCH_MAX_SCAN_ROWS
+                while remaining > 0:
+                    request = min(PROCEDURE_SEARCH_PAGE_SIZE, remaining)
+                    page = cursor.fetchmany(request)
+                    if not page:
+                        break
+                    rows.extend(page)
+                    remaining -= len(page)
+                    if len(page) < request:
+                        break
+            finally:
+                cursor.close()
         from procedure_memory import (
             adaptive_selection_enabled,
             procedure_selection_factors,
