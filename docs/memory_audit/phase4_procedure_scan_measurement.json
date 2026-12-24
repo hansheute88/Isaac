@@ -1,30 +1,30 @@
 {
   "benchmark": "procedure_search_paging",
   "max_scan_rows": 1000,
-  "method": "search_procedures() on isolated seeded task_procedures rows; before raises the bounds for one full-table read in one fetch page, after caps the SQL query and fetches pages of page_size; both keep the per-row policy freshness gate",
+  "method": "search_procedures() on isolated seeded task_procedures rows; before runs the old unbounded SELECT ... fetchall() query path through a connection proxy, after caps the SQL query and fetches pages of page_size; both keep the per-row policy freshness gate; median_time_ratio is before median / after median (>1 means after is faster)",
   "page_size": 50,
   "repeats": 5,
   "results": [
     {
       "after": {
         "blocked_policy_mismatch": 499,
-        "max_ms": 6.382,
-        "median_ms": 5.763,
-        "min_ms": 5.671,
+        "max_ms": 16.038,
+        "median_ms": 9.86,
+        "min_ms": 9.566,
         "pages_fetched": 10,
         "queries": 1,
         "rows_scanned": 500
       },
       "before": {
         "blocked_policy_mismatch": 499,
-        "max_ms": 6.194,
-        "median_ms": 5.609,
-        "min_ms": 5.55,
+        "max_ms": 12.734,
+        "median_ms": 9.277,
+        "min_ms": 8.922,
         "pages_fetched": 1,
         "queries": 1,
         "rows_scanned": 500
       },
-      "median_speedup": 0.97,
+      "median_time_ratio": 0.94,
       "repeats": 5,
       "rows_in_table": 500,
       "scan_reduction_factor": 1.0
@@ -32,23 +32,23 @@
     {
       "after": {
         "blocked_policy_mismatch": 999,
-        "max_ms": 11.681,
-        "median_ms": 11.039,
-        "min_ms": 10.928,
+        "max_ms": 18.994,
+        "median_ms": 18.54,
+        "min_ms": 17.734,
         "pages_fetched": 20,
         "queries": 1,
         "rows_scanned": 1000
       },
       "before": {
         "blocked_policy_mismatch": 999,
-        "max_ms": 11.356,
-        "median_ms": 11.013,
-        "min_ms": 10.82,
+        "max_ms": 17.357,
+        "median_ms": 17.117,
+        "min_ms": 16.369,
         "pages_fetched": 1,
         "queries": 1,
         "rows_scanned": 1000
       },
-      "median_speedup": 1.0,
+      "median_time_ratio": 0.92,
       "repeats": 5,
       "rows_in_table": 1000,
       "scan_reduction_factor": 1.0
@@ -56,26 +56,74 @@
     {
       "after": {
         "blocked_policy_mismatch": 999,
-        "max_ms": 17.382,
-        "median_ms": 17.214,
-        "min_ms": 16.557,
+        "max_ms": 27.208,
+        "median_ms": 27.111,
+        "min_ms": 27.086,
         "pages_fetched": 20,
         "queries": 1,
         "rows_scanned": 1000
       },
       "before": {
         "blocked_policy_mismatch": 4999,
-        "max_ms": 56.126,
-        "median_ms": 53.24,
-        "min_ms": 52.444,
+        "max_ms": 82.608,
+        "median_ms": 80.842,
+        "min_ms": 78.457,
         "pages_fetched": 1,
         "queries": 1,
         "rows_scanned": 5000
       },
-      "median_speedup": 3.09,
+      "median_time_ratio": 2.98,
       "repeats": 5,
       "rows_in_table": 5000,
       "scan_reduction_factor": 5.0
+    },
+    {
+      "after": {
+        "blocked_policy_mismatch": 999,
+        "max_ms": 41.351,
+        "median_ms": 41.032,
+        "min_ms": 40.117,
+        "pages_fetched": 20,
+        "queries": 1,
+        "rows_scanned": 1000
+      },
+      "before": {
+        "blocked_policy_mismatch": 9999,
+        "max_ms": 177.356,
+        "median_ms": 168.292,
+        "min_ms": 164.81,
+        "pages_fetched": 1,
+        "queries": 1,
+        "rows_scanned": 10000
+      },
+      "median_time_ratio": 4.1,
+      "repeats": 5,
+      "rows_in_table": 10000,
+      "scan_reduction_factor": 10.0
+    },
+    {
+      "after": {
+        "blocked_policy_mismatch": 999,
+        "max_ms": 133.525,
+        "median_ms": 131.235,
+        "min_ms": 130.825,
+        "pages_fetched": 20,
+        "queries": 1,
+        "rows_scanned": 1000
+      },
+      "before": {
+        "blocked_policy_mismatch": 49999,
+        "max_ms": 835.446,
+        "median_ms": 831.229,
+        "min_ms": 822.168,
+        "pages_fetched": 1,
+        "queries": 1,
+        "rows_scanned": 50000
+      },
+      "median_time_ratio": 6.33,
+      "repeats": 5,
+      "rows_in_table": 50000,
+      "scan_reduction_factor": 50.0
     }
   ],
   "warmups": 1

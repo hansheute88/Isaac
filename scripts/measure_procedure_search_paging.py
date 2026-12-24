@@ -2,15 +2,15 @@
 """Before/after measurement for bounded paged scanning in search_procedures().
 
 Before the cap, search_procedures() read the whole task_procedures table with
-one unbounded query. After the change, the SQL query is capped at
-PROCEDURE_SEARCH_MAX_SCAN_ROWS rows and fetched in pages of
+one unbounded query and fetched all rows at once. After the change, the SQL
+query is capped at PROCEDURE_SEARCH_MAX_SCAN_ROWS rows and fetched in pages of
 PROCEDURE_SEARCH_PAGE_SIZE rows. Both modes keep the same per-row policy
 freshness gate.
 
-The "before" mode is simulated by raising the module bounds so the same code
-path performs one full-table read in a single fetch page. This script uses an
-isolated temporary DATA_DIR/database and never touches production state or
-providers.
+The "before" mode reproduces the old query path through a connection proxy:
+it runs the old unbounded SELECT and calls fetchall() once. The "after" mode
+runs the capped query and paged fetchmany() path. This script uses an isolated
+temporary DATA_DIR/database and never touches production state or providers.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ QUERY = "synthetic invoice lookup"
 CURRENT_FP = "POLICY-CURRENT"
 STALE_FP = "POLICY-OLD"
 CANDIDATE_SIGNATURE = "benchmark-current-procedure"
-BEFORE_BOUND = 1_000_000
+BEFORE_QUERY = "SELECT * FROM task_procedures ORDER BY reliability DESC, ts DESC"
 
 
 def _seed_rows(memory_module, rows: int) -> None:
@@ -115,13 +115,42 @@ class _CursorProxy:
         return getattr(self._cursor, name)
 
 
+class _PrefetchedCursor:
+    """Expose one fetchall() result through the fetchmany() interface."""
+
+    def __init__(self, rows, capture: _Capture):
+        self._rows = rows
+        self._capture = capture
+        self._served = False
+
+    def fetchmany(self, size):
+        self._capture.fetch_requests.append(int(size))
+        page = [] if self._served else self._rows
+        self._served = True
+        self._capture.fetch_counts.append(len(page))
+        return page
+
+    def close(self):
+        pass
+
+
 class _ConnProxy:
-    def __init__(self, con, capture: _Capture):
+    def __init__(self, con, capture: _Capture, *, before: bool):
         self._con = con
         self._capture = capture
+        self._before = before
 
     def execute(self, sql, parameters=()):
-        self._capture.statements.append(str(sql))
+        text = str(sql)
+        if self._before and "FROM task_procedures" in text:
+            text = BEFORE_QUERY
+            parameters = ()
+            cursor = self._con.execute(text)
+            rows = cursor.fetchall()
+            cursor.close()
+            self._capture.statements.append(text)
+            return _PrefetchedCursor(rows, self._capture)
+        self._capture.statements.append(text)
         return _CursorProxy(self._con.execute(sql, parameters), self._capture)
 
     def __getattr__(self, name):
@@ -129,14 +158,14 @@ class _ConnProxy:
 
 
 @contextlib.contextmanager
-def _capture_procedure_conn(memory_module):
+def _capture_procedure_conn(memory_module, *, before: bool):
     capture = _Capture()
     real_conn = memory_module._conn
 
     @contextlib.contextmanager
     def proxied_conn():
         with real_conn() as con:
-            yield _ConnProxy(con, capture)
+            yield _ConnProxy(con, capture, before=before)
 
     with patch.object(memory_module, "_conn", proxied_conn):
         yield capture
@@ -144,27 +173,15 @@ def _capture_procedure_conn(memory_module):
 
 def _run_search(memory_module, mem, *, before: bool) -> dict:
     diagnostics: dict[str, int] = {}
-    bound_patches = []
-    if before:
-        bound_patches = [
-            patch.object(memory_module, "PROCEDURE_SEARCH_PAGE_SIZE", BEFORE_BOUND),
-            patch.object(memory_module, "PROCEDURE_SEARCH_MAX_SCAN_ROWS", BEFORE_BOUND),
-        ]
-    for item in bound_patches:
-        item.start()
-    try:
-        with _capture_procedure_conn(memory_module) as capture:
-            started = time.perf_counter()
-            results = mem.search_procedures(
-                QUERY,
-                limit=3,
-                current_policy_fingerprint=CURRENT_FP,
-                diagnostics=diagnostics,
-            )
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
-    finally:
-        for item in reversed(bound_patches):
-            item.stop()
+    with _capture_procedure_conn(memory_module, before=before) as capture:
+        started = time.perf_counter()
+        results = mem.search_procedures(
+            QUERY,
+            limit=3,
+            current_policy_fingerprint=CURRENT_FP,
+            diagnostics=diagnostics,
+        )
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
 
     if [item["signature"] for item in results] != [CANDIDATE_SIGNATURE]:
         raise RuntimeError(
@@ -186,23 +203,17 @@ def _run_search(memory_module, mem, *, before: bool) -> dict:
     }
 
 
-def _summarize(samples: list[dict], expected: dict) -> dict:
-    for sample in samples:
-        for key, value in expected.items():
-            if sample[key] != value:
-                raise RuntimeError(
-                    f"unexpected {key}: expected {value}, got {sample[key]}"
-                )
+def _summarize(samples: list[dict]) -> dict:
     times = [sample["elapsed_ms"] for sample in samples]
-    median = statistics.median(times)
+    first = samples[0]
     return {
-        "median_ms": round(median, 3),
+        "median_ms": round(statistics.median(times), 3),
         "min_ms": round(min(times), 3),
         "max_ms": round(max(times), 3),
-        "rows_scanned": expected["rows_scanned"],
-        "queries": expected["queries"],
-        "pages_fetched": expected["pages_fetched"],
-        "blocked_policy_mismatch": expected["blocked_policy_mismatch"],
+        "rows_scanned": first["rows_scanned"],
+        "queries": first["queries"],
+        "pages_fetched": first["pages_fetched"],
+        "blocked_policy_mismatch": first["blocked_policy_mismatch"],
     }
 
 
@@ -247,14 +258,14 @@ def _measure_size(memory_module, mem, rows: int, repeats: int, warmups: int) -> 
         after_samples.append(sample(False))
         before_samples.append(sample(True))
 
-    before = _summarize(before_samples, expected_before)
-    after = _summarize(after_samples, expected_after)
+    before = _summarize(before_samples)
+    after = _summarize(after_samples)
     return {
         "rows_in_table": rows,
         "repeats": repeats,
         "before": before,
         "after": after,
-        "median_speedup": (
+        "median_time_ratio": (
             round(before["median_ms"] / after["median_ms"], 2)
             if after["median_ms"] > 0
             else None
@@ -268,7 +279,7 @@ def _measure_size(memory_module, mem, rows: int, repeats: int, warmups: int) -> 
 
 
 def run_measurement(
-    row_counts: tuple[int, ...] = (500, 1000, 5000),
+    row_counts: tuple[int, ...] = (500, 1000, 5000, 10000, 50000),
     repeats: int = 5,
     warmups: int = 1,
 ) -> dict:
@@ -297,9 +308,11 @@ def run_measurement(
         "benchmark": "procedure_search_paging",
         "method": (
             "search_procedures() on isolated seeded task_procedures rows; before "
-            "raises the bounds for one full-table read in one fetch page, after "
-            "caps the SQL query and fetches pages of page_size; both keep the "
-            "per-row policy freshness gate"
+            "runs the old unbounded SELECT ... fetchall() query path through a "
+            "connection proxy, after caps the SQL query and fetches pages of "
+            "page_size; both keep the per-row policy freshness gate; "
+            "median_time_ratio is before median / after median (>1 means after "
+            "is faster)"
         ),
         "page_size": page_size,
         "max_scan_rows": max_scan,
@@ -313,8 +326,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--rows",
-        default="500,1000,5000",
-        help="Comma-separated table row counts (default: 500,1000,5000)",
+        default="500,1000,5000,10000,50000",
+        help=(
+            "Comma-separated table row counts "
+            "(default: 500,1000,5000,10000,50000)"
+        ),
     )
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=1)

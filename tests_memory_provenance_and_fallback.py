@@ -1107,53 +1107,23 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             ["current-invoice-procedure"],
         )
 
-    def test_search_procedures_pages_scan_and_enforces_row_cap(self):
-        page_size = memory_module.PROCEDURE_SEARCH_PAGE_SIZE
-        max_scan = memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS
-        self._seed_procedure_rows(
-            "stale-capped", max_scan + 123, reliability=0.99
-        )
-        self._seed_procedure_rows(
-            "current-beyond-cap",
-            1,
-            policy_fingerprint="POLICY-CURRENT",
-            reliability=0.01,
-        )
-
-        diagnostics = {}
-        with self._captured_procedure_conn() as capture:
-            results = self.mem.search_procedures(
-                "synthetic invoice lookup",
-                limit=3,
-                current_policy_fingerprint="POLICY-CURRENT",
-                diagnostics=diagnostics,
-            )
-
-        self.assertEqual(results, [])
-        self._assert_procedure_scan_query(capture, max_scan)
-        full_pages, tail = divmod(max_scan, page_size)
-        expected_requests = [page_size] * full_pages + ([tail] if tail else [])
-        # The table has more than max_scan rows, so each page is full.
-        self.assertEqual(capture.fetch_requests, expected_requests)
-        self.assertEqual(capture.fetch_counts, expected_requests)
-        self.assertEqual(diagnostics.get("procedure_memory_evaluated"), max_scan)
-        self.assertEqual(
-            diagnostics.get("procedure_memory_blocked_policy_mismatch"), max_scan
-        )
-        self.assertEqual(diagnostics.get("procedure_memory_selected"), 0)
-
     def test_search_procedures_more_than_1000_rows_scans_capped_pages_and_keeps_policy_gate(self):
         page_size = memory_module.PROCEDURE_SEARCH_PAGE_SIZE
         max_scan = memory_module.PROCEDURE_SEARCH_MAX_SCAN_ROWS
-        stale_count = max_scan + 50
+        # Put a current candidate exactly at the last scanned position, then
+        # push the table beyond the cap with stale rows and another current
+        # candidate that must not be scanned.
         self._seed_procedure_rows(
-            "stale-over-cap", stale_count, reliability=0.99
+            "stale-within-cap", max_scan - 1, reliability=0.99
         )
         self._seed_procedure_rows(
             "current-within-cap",
             1,
             policy_fingerprint="POLICY-CURRENT",
-            reliability=0.995,
+            reliability=0.98,
+        )
+        self._seed_procedure_rows(
+            "stale-beyond-cap", 50, reliability=0.50
         )
         self._seed_procedure_rows(
             "current-beyond-cap",
@@ -1161,7 +1131,6 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             policy_fingerprint="POLICY-CURRENT",
             reliability=0.01,
         )
-        self.assertGreater(stale_count + 2, max_scan)
 
         diagnostics = {}
         with self._captured_procedure_conn() as capture:
@@ -1173,16 +1142,18 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             )
 
         # The cap bounds the scan without changing the per-row policy gate:
-        # the current row inside the first 1000 rows is selected, stale rows
+        # the current row at the last scanned position is selected, stale rows
         # are blocked, and the current row after the cap is not scanned.
         self.assertEqual(
             [p["signature"] for p in results],
             ["current-within-cap-0"],
         )
         self._assert_procedure_scan_query(capture, max_scan)
-        expected_pages = max_scan // page_size
-        self.assertEqual(capture.fetch_requests, [page_size] * expected_pages)
-        self.assertEqual(capture.fetch_counts, [page_size] * expected_pages)
+        full_pages, tail = divmod(max_scan, page_size)
+        expected_pages = [page_size] * full_pages + ([tail] if tail else [])
+        # The table has more than max_scan rows, so each page is full.
+        self.assertEqual(capture.fetch_requests, expected_pages)
+        self.assertEqual(capture.fetch_counts, expected_pages)
         self.assertEqual(diagnostics.get("procedure_memory_evaluated"), max_scan)
         self.assertEqual(
             diagnostics.get("procedure_memory_blocked_policy_mismatch"),
