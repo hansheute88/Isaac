@@ -98,3 +98,52 @@ stellt die bisherige Baseline für Vergleiche wieder her.
   werden; es gibt keinen vorkonfigurierten Verifier (fail-closed by default).
 - `get_epistemic_memory()` liefert Einträge unabhängig vom Status
   (Einzel-Lookup, kein Retrieval-Kontext).
+
+## 6. Bestehende `ADMITTED`-Zeilen: Behandlung, Migration und Rückfallweg
+
+### 6.1 Behandlung im laufenden Betrieb
+
+Der Datenbankstatus wird durch die neuen Prüfungen nicht verändert. Eine Zeile
+bleibt in SQLite `ADMITTED`, wird aber aus dem Retrieval herausgefiltert
+(`search_epistemic_memories()`, `build_retrieval_context()` und die weiteren
+Retrieval-Pfade), wenn eine der folgenden Bedingungen zutrifft:
+
+| Fehlender oder ungültiger Nachweis | Verhalten |
+|---|---|
+| Kein `source_trust`-Objekt in `admission_evidence` (Altzeile) | Retrieval blockiert. `trusted_source is True` allein genügt nicht. |
+| Kein gültiger `policy_fingerprint` in `admission_evidence` | Retrieval blockiert. Kein Fallback auf `policy_version`. |
+| `source_id`/`source_hash` fehlt in der Registry, oder Eintrag, Datei oder Verzeichnis ist ungültig, geändert oder nicht lesbar | Retrieval blockiert. |
+
+Diese Zeilen werden weder automatisch auf `REVOKED` gesetzt noch gelöscht oder
+umgeschrieben. Es gibt keine automatische Vertrauensaufwertung. Ein direkter
+`get_epistemic_memory()`-Lookup zeigt den gespeicherten Datensatz weiterhin
+(Admin/Test, kein Retrieval-Pfad). Fail-closed bleibt unverändert.
+
+### 6.2 Migrationsweg
+
+- `_migrate_epistemic_memories()` ist additiv: Sie ergänzt fehlende Spalten und
+  startet alte Zeilen als `TENTATIVE`. Sie setzt niemals `ADMITTED` und füllt
+  weder `source_trust` noch `policy_fingerprint` noch Registry-Einträge.
+- Es gibt keine automatische Sammel-Migration. Bestehende Inhalte werden nur
+  bewusst und einzeln neu aufgenommen: Quelle manuell in
+  `data/trusted_memory_sources.json` mit exaktem `source_id` und SHA-256
+  eintragen, danach `admit_epistemic_memory()` mit Quelltext, Hash, wörtlichem
+  Zitat, gültigem `policy_fingerprint` und registriertem Semantik-Verifier
+  ausführen. Erst eine bestandene Admission erzeugt ein neues `source_trust`.
+- Ohne diese Neu-Admission bleibt die Zeile aus dem Retrieval ausgeschlossen.
+  Inhalte dürfen nicht durch direktes Schreiben in `admission_evidence` oder
+  durch Absenken der Prüfungen wieder sichtbar gemacht werden.
+
+### 6.3 Rückfallweg
+
+- **Betrieb:** Für Inspektion oder manuelle Prüfung bleibt der direkte Lookup
+  `get_epistemic_memory(id|key)` verfügbar. Für die reguläre Nutzung führt der
+  Weg über die dokumentierte Neu-Admission, nicht über eine Umgehung des
+  Gates.
+- **Code:** Die Änderungen sind additiv. Die SQLite-Spalten bleiben unverändert;
+  neue Schlüssel in `admission_evidence` (insbesondere `source_trust`) sind
+  JSON-Erweiterungen. Ein Zurückrollen auf einen älteren Commit braucht daher
+  keine Datenbank-Rückmigration. Die alten Zeilen bleiben lesbar und werden von
+  älterem Code mit dessen früheren, schwächeren Prüfungen behandelt. Ein
+  solches Rollback ist eine bewusste Betreiberentscheidung und ändert die
+  Fail-closed-Semantik dieses Branches nicht.
