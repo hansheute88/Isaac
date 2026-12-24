@@ -282,15 +282,18 @@ bash scripts/start_loyal_local.sh
 # bereit: http://127.0.0.1:8080/v1/chat/completions
 ```
 
-Eine geänderte oder beschädigte GGUF bricht vor dem Build mit einer
-Fehlermeldung ab.
+Im Standard (SHA-256 aktiv) bricht eine geänderte oder beschädigte GGUF vor
+dem Build mit einer Fehlermeldung ab. `LOYAL_VERIFY_SHA256=0` überspringt nur
+den Hash; die Größenprüfung bleibt aktiv. `LOYAL_SHA256` setzt einen anderen
+erwarteten Hash.
 
-Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl` sowie ein
-SHA-256-Werkzeug (`sha256sum`, `shasum` oder `openssl`), ~7 GB
-frei (6,16 GB GGUF + Build), ~8 GB RAM (6,16 GB Gewichte + KV-Cache;
-`--ctx-size 8192` ≈ 0,5 GiB KV, die vollen 262144 ≈ 16 GiB). `LOYAL_GPU=1`
-baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`); `LOYAL_LLAMA_SERVER`
-überspringt den Build mit einem fertigen gepatchten `llama-server`.
+Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl` sowie für
+die Standardprüfung ein SHA-256-Werkzeug (`sha256sum`, `shasum` oder
+`openssl`), ~7 GB frei (6,16 GB GGUF + Build), ~8 GB RAM (6,16 GB Gewichte +
+KV-Cache; `--ctx-size 8192` ≈ 0,5 GiB KV, die vollen 262144 ≈ 16 GiB).
+`LOYAL_GPU=1` baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`);
+`LOYAL_LLAMA_SERVER` überspringt den Build mit einem fertigen gepatchten
+`llama-server`.
 Weitere Knöpfe: `LOYAL_MODEL_DIR`, `LOYAL_LLAMA_DIR`, `LOYAL_CTX`, `LOYAL_PORT`,
 `LOYAL_THREADS`, `LOYAL_WAIT`, `LOYAL_DOWNLOAD=0` (nichts laden).
 
@@ -324,6 +327,41 @@ LOCAL_LLM_DISABLE_THINKING=1
   teuer, deshalb `LOCAL_LLM_CONTEXT_MAX_CHARS` niedrig halten (Default 480)
   und `LOCAL_LLM_TIMEOUT` groß genug. Mit GPU deutlich schneller.
 
+### Gegenprobe: sechs Testfragen
+
+`scripts/loyal_gegenprobe.py` stellt sechs feste Testfragen (T1–T6:
+Erklären, Rechnen, Fakten/Unsicherheit, JSON, Python-Funktion, Code-Fehler)
+direkt an den lokalen OpenAI-Compat-Endpoint und sammelt Antwort, Latenz und
+`finish_reason`:
+
+```bash
+./scripts/loyal_gegenprobe.py
+# optional: ./scripts/loyal_gegenprobe.py --json --out logs/loyal-gegenprobe.json
+```
+
+Das Skript nutzt `LOCAL_LLM_BASE_URL` (Default `http://127.0.0.1:8080/v1/chat/completions`),
+`LOCAL_LLM_MODEL` (Default `loyal`), `LOCAL_LLM_TIMEOUT` (Default 600 s),
+`LOCAL_LLM_MAX_TOKENS` (Default 512) sowie die Sampling-Variablen
+`LOCAL_LLM_TEMPERATURE`, `LOCAL_LLM_PRESENCE_PENALTY`,
+`LOCAL_LLM_DISABLE_THINKING`, `LOCAL_LLM_STOP` und optional `LOCAL_LLM_API_KEY`.
+Ohne Env gelten die Loyal-Empfehlungen (Temperatur 1.0, Presence-Penalty 1.5,
+Thinking aus). Für die Baseline dieselben Variablen mit deren Werten setzen.
+
+Pass/Fail-Regeln:
+
+- **PASS je Frage:** HTTP 200, gültige OpenAI-Antwort, nicht leerer Text,
+  `finish_reason=stop` und Antwort innerhalb des Timeouts.
+- **HTTP-Fehler:** sofortiger Abbruch.
+- **Timeout oder Verbindungsfehler:** nach zwei Abbrüchen wird gestoppt.
+- **Leer/ungültig:** mehr als 10 % der Antworten beenden den Lauf
+  (bei sechs Fragen löst schon eine leere/ungültige Antwort ab).
+- **`finish_reason != stop`:** Frage und Gesamtlauf gelten als FAIL.
+
+`GESAMT: PASS` erscheint nur, wenn alle sechs Fragen bestanden wurden und kein
+Abbruch vorliegt. Die inhaltliche Bewertung nach der Rubrik (Korrektheit,
+Format, Bindung, Deutsch, Kürze) bleibt manuell; der Bericht enthält alle
+Rohantworten. Tests: `python -m unittest tests_loyal_gegenprobe`.
+
 ## Typische Fehler
 
 | Symptom | Ursache | Fix |
@@ -352,4 +390,5 @@ LOCAL_LLM_DISABLE_THINKING=1
 | `scripts/start_local_llm.sh` | Kleines lokales Modell (Qwen2.5-1.5B) starten |
 | `scripts/start_loyal_local.sh` | Loyal 6GB (gepatchtes llama.cpp) laden, bauen, starten |
 | `tests_provider_configuration.py` | Regression für `local` / Env-Overrides |
-| `tests_local_llm_start.py`, `tests_loyal_local_start.py` | Fehlerpfade der Startskripte |
+| `scripts/loyal_gegenprobe.py` | Sechs Testfragen, Latenz und Pass/Fail-Bericht für Loyal 6GB |
+| `tests_local_llm_start.py`, `tests_loyal_local_start.py`, `tests_loyal_gegenprobe.py` | Fehlerpfade der Startskripte / Gegenprobe |

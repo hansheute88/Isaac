@@ -64,6 +64,7 @@ jobs:
             tests_provider_configuration \
             tests_local_llm_start \
             tests_loyal_local_start \
+            tests_loyal_gegenprobe \
             tests_isaac20_capabilities \
             tests_isaac20_causal \
             tests_jules_agent \

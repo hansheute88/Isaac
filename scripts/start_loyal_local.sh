@@ -32,6 +32,8 @@
 #   LOYAL_THREADS       CPU-Threads (Default: nproc bzw. 4)
 #   LOYAL_BUILD_JOBS    parallele Build-Jobs (Default: wie LOYAL_THREADS)
 #   LOYAL_WAIT          Sekunden bis Server bereit (Default: 180)
+#   LOYAL_VERIFY_SHA256 1 = SHA-256 der GGUF prüfen (Default: 1), 0 = überspringen
+#   LOYAL_SHA256        optionaler erwarteter SHA-256 (Default: gepinnter Loyal-Hash)
 #   LOYAL_GIT / LOYAL_CMAKE / LOYAL_CXX   Tool-Pfade (Default: git / cmake / c++)
 set -euo pipefail
 
@@ -54,7 +56,8 @@ DOWNLOAD="${LOYAL_DOWNLOAD:-1}"
 HF_BASE="https://huggingface.co/LoyalAI/loyal-6gb/resolve/main"
 MODEL_URL="$HF_BASE/loyal-6gb.gguf"
 EXPECTED_BYTES=6163839520
-EXPECTED_SHA256=fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079
+VERIFY_SHA256="${LOYAL_VERIFY_SHA256:-1}"
+EXPECTED_SHA256="${LOYAL_SHA256:-fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079}"
 LOG="${LOYAL_SERVER_LOG:-$ROOT/logs/loyal-local-server.log}"
 PIDFILE="$ROOT/logs/loyal-local-server.pid"
 GIT_BIN="${LOYAL_GIT:-git}"
@@ -71,14 +74,28 @@ info() {
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl fehlt — Voraussetzung für Download und Server-Check"
-if command -v sha256sum >/dev/null 2>&1; then
-  SHA256_CMD="sha256sum"
-elif command -v shasum >/dev/null 2>&1; then
-  SHA256_CMD="shasum"
-elif command -v openssl >/dev/null 2>&1; then
-  SHA256_CMD="openssl"
+case "$VERIFY_SHA256" in
+  1|0) ;;
+  *) fail "LOYAL_VERIFY_SHA256 muss 0 oder 1 sein (aktuell: $VERIFY_SHA256)" ;;
+esac
+if [ "$VERIFY_SHA256" = "1" ]; then
+  case "$EXPECTED_SHA256" in
+    ""|*[!0-9a-fA-F]*) fail "LOYAL_SHA256 muss aus 64 Hex-Zeichen bestehen" ;;
+  esac
+  [ "${#EXPECTED_SHA256}" -eq 64 ] \
+    || fail "LOYAL_SHA256 muss aus 64 Hex-Zeichen bestehen"
+  EXPECTED_SHA256="$(printf '%s' "$EXPECTED_SHA256" | tr 'A-F' 'a-f')"
+  if command -v sha256sum >/dev/null 2>&1; then
+    SHA256_CMD="sha256sum"
+  elif command -v shasum >/dev/null 2>&1; then
+    SHA256_CMD="shasum"
+  elif command -v openssl >/dev/null 2>&1; then
+    SHA256_CMD="openssl"
+  else
+    fail "SHA-256-Werkzeug fehlt — sha256sum, shasum oder openssl installieren (oder LOYAL_VERIFY_SHA256=0 setzen)"
+  fi
 else
-  fail "SHA-256-Werkzeug fehlt — sha256sum, shasum oder openssl installieren"
+  SHA256_CMD=""
 fi
 
 # 1) Läuft der Loyal-Server schon?
@@ -133,11 +150,16 @@ sha256_of() {
   esac
 }
 
-info "Prüfe SHA-256 der GGUF …"
-model_sha256="$(sha256_of "$MODEL_FILE")" \
-  || fail "SHA-256-Prüfung fehlgeschlagen: $MODEL_FILE"
-[ "$model_sha256" = "$EXPECTED_SHA256" ] \
-  || fail "Modell-SHA-256 passt nicht: $MODEL_FILE hat $model_sha256 statt $EXPECTED_SHA256 — Datei neu laden (oder löschen und Skript neu starten)"
+if [ "$VERIFY_SHA256" = "1" ]; then
+  info "Prüfe SHA-256 der GGUF …"
+  model_sha256="$(sha256_of "$MODEL_FILE")" \
+    || fail "SHA-256-Prüfung fehlgeschlagen: $MODEL_FILE"
+  model_sha256="$(printf '%s' "$model_sha256" | tr 'A-F' 'a-f')"
+  [ "$model_sha256" = "$EXPECTED_SHA256" ] \
+    || fail "Modell-SHA-256 passt nicht: $MODEL_FILE hat $model_sha256 statt $EXPECTED_SHA256 — Datei neu laden (oder löschen und Skript neu starten)"
+else
+  info "SHA-256-Prüfung übersprungen (LOYAL_VERIFY_SHA256=0) — Größenprüfung bleibt aktiv"
+fi
 
 # 4) Gepatchten llama.cpp-Build herstellen (nur einmal).
 if [ "$NEEDS_BUILD" = "1" ]; then
