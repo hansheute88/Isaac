@@ -54,6 +54,7 @@ DOWNLOAD="${LOYAL_DOWNLOAD:-1}"
 HF_BASE="https://huggingface.co/LoyalAI/loyal-6gb/resolve/main"
 MODEL_URL="$HF_BASE/loyal-6gb.gguf"
 EXPECTED_BYTES=6163839520
+EXPECTED_SHA256=fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079
 LOG="${LOYAL_SERVER_LOG:-$ROOT/logs/loyal-local-server.log}"
 PIDFILE="$ROOT/logs/loyal-local-server.pid"
 GIT_BIN="${LOYAL_GIT:-git}"
@@ -70,6 +71,15 @@ info() {
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl fehlt — Voraussetzung für Download und Server-Check"
+if command -v sha256sum >/dev/null 2>&1; then
+  SHA256_CMD="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  SHA256_CMD="shasum"
+elif command -v openssl >/dev/null 2>&1; then
+  SHA256_CMD="openssl"
+else
+  fail "SHA-256-Werkzeug fehlt — sha256sum, shasum oder openssl installieren"
+fi
 
 # 1) Läuft der Loyal-Server schon?
 models_json="$(curl -sf -m 3 "http://127.0.0.1:$PORT/v1/models" 2>/dev/null || true)"
@@ -114,6 +124,20 @@ fi
 model_size="$(wc -c < "$MODEL_FILE" | tr -d '[:space:]')"
 [ "$model_size" = "$EXPECTED_BYTES" ] \
   || fail "Modell unvollständig: $MODEL_FILE hat $model_size statt $EXPECTED_BYTES Bytes — Download fortsetzen: curl -L --fail -C - -o \"$MODEL_FILE\" $MODEL_URL (oder Datei löschen und Skript neu starten)"
+
+sha256_of() {
+  case "$SHA256_CMD" in
+    sha256sum) sha256sum "$1" | awk '{print $1}' ;;
+    shasum) shasum -a 256 "$1" | awk '{print $1}' ;;
+    openssl) openssl dgst -sha256 "$1" | awk '{print $NF}' ;;
+  esac
+}
+
+info "Prüfe SHA-256 der GGUF …"
+model_sha256="$(sha256_of "$MODEL_FILE")" \
+  || fail "SHA-256-Prüfung fehlgeschlagen: $MODEL_FILE"
+[ "$model_sha256" = "$EXPECTED_SHA256" ] \
+  || fail "Modell-SHA-256 passt nicht: $MODEL_FILE hat $model_sha256 statt $EXPECTED_SHA256 — Datei neu laden (oder löschen und Skript neu starten)"
 
 # 4) Gepatchten llama.cpp-Build herstellen (nur einmal).
 if [ "$NEEDS_BUILD" = "1" ]; then

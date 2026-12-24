@@ -271,16 +271,22 @@ liegen rotiert (Hadamard-Basis, `explicit-post`). Deshalb braucht es einen
 
 ### Einrichten und starten
 
-`scripts/start_loyal_local.sh` lädt GGUF + Patch von Hugging Face, baut
-llama.cpp am gepinnten Commit mit Patch und startet `llama-server` auf
-`127.0.0.1:8080` (Alias `loyal`, empfohlene Sampling-Werte des Modell-Cards):
+`scripts/start_loyal_local.sh` lädt GGUF + Patch von Hugging Face, prüft
+Größe und SHA-256 der GGUF (`fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079`),
+baut llama.cpp am gepinnten Commit mit Patch und startet `llama-server` auf
+`127.0.0.1:8080` (Alias `loyal`, empfohlene Sampling-Werte des Modell-Cards).
+Ein normaler Start:
 
 ```bash
 bash scripts/start_loyal_local.sh
 # bereit: http://127.0.0.1:8080/v1/chat/completions
 ```
 
-Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl`, ~7 GB
+Eine geänderte oder beschädigte GGUF bricht vor dem Build mit einer
+Fehlermeldung ab.
+
+Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl` sowie ein
+SHA-256-Werkzeug (`sha256sum`, `shasum` oder `openssl`), ~7 GB
 frei (6,16 GB GGUF + Build), ~8 GB RAM (6,16 GB Gewichte + KV-Cache;
 `--ctx-size 8192` ≈ 0,5 GiB KV, die vollen 262144 ≈ 16 GiB). `LOYAL_GPU=1`
 baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`); `LOYAL_LLAMA_SERVER`

@@ -7,6 +7,7 @@ zu verändern:
 - fehlendes cmake            → klare deutsche FEHLER-Meldung, Exit 1
 - fehlendes Modell           → klare deutsche FEHLER-Meldung + Download-Hinweis, Exit 1
 - unvollständige GGUF-Datei  → klare deutsche FEHLER-Meldung, Exit 1
+- falscher GGUF-SHA-256       → klare deutsche FEHLER-Meldung, Exit 1
 - schmutziger llama.cpp-Checkout → Ablehnung ohne Änderungsverlust, Exit 1
 - laufender Loyal-Server     → Exit 0 ohne Download/Build
 """
@@ -28,6 +29,16 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent
 SCRIPT = ROOT / "scripts" / "start_loyal_local.sh"
 TRUE_BIN = shutil.which("true") or "/bin/true"
+LOYAL_SHA256 = "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+
+
+def _fake_sha256_bin(tmp_path: pathlib.Path, digest: str) -> str:
+    bin_dir = tmp_path / "fake-bin"
+    bin_dir.mkdir()
+    tool = bin_dir / "sha256sum"
+    tool.write_text(f"#!/bin/sh\necho '{digest}  $1'\n", encoding="utf-8")
+    tool.chmod(0o755)
+    return f"{bin_dir}:{os.environ.get('PATH', '')}"
 
 
 def _free_port() -> int:
@@ -123,6 +134,29 @@ class LoyalLocalStartScript(unittest.TestCase):
         self.assertIn("unvollständig", out)
         self.assertIn("6163839520", out)
 
+    def test_wrong_model_sha256_is_clear_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            gguf = tmp_path / "loyal-6gb.gguf"
+            with open(gguf, "wb") as handle:
+                handle.truncate(6163839520)
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_SERVER": TRUE_BIN,
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                    "PATH": _fake_sha256_bin(tmp_path, "0" * 64),
+                }
+            )
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn("FEHLER", out)
+        self.assertIn("SHA-256", out)
+        self.assertIn(LOYAL_SHA256, out)
+        self.assertNotIn("Traceback", out)
+
     def test_dirty_llama_checkout_is_rejected_without_changes(self):
         git_bin = shutil.which("git")
         if not git_bin:
@@ -157,6 +191,7 @@ class LoyalLocalStartScript(unittest.TestCase):
                     "LOYAL_GIT": git_bin,
                     "LOYAL_CMAKE": TRUE_BIN,
                     "LOYAL_CXX": TRUE_BIN,
+                    "PATH": _fake_sha256_bin(tmp_path, LOYAL_SHA256),
                 }
             )
             out = result.stdout + result.stderr
