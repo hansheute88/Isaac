@@ -18,6 +18,9 @@ import time
 import logging
 import re
 import hashlib
+import hmac
+import os
+import stat
 from datetime import datetime, timedelta
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
@@ -250,10 +253,23 @@ def _evaluate_semantic_verifier(
     verdict = str(raw.get("verdict") or "").strip().lower()
     if verdict not in {"supported", "unsupported", "contradicted"}:
         return None
+    supports_claim = raw.get("supports_claim")
+    contradicts_claim = raw.get("contradicts_claim")
+    # Verifier output is a trust boundary: never coerce strings, integers or
+    # other truthy values into security-relevant boolean decisions.
+    if type(supports_claim) is not bool or type(contradicts_claim) is not bool:
+        return {
+            "verdict": verdict,
+            "supports_claim": False,
+            "contradicts_claim": False,
+            "invalid_boolean_flags": True,
+            "reason": str(raw.get("reason") or "")[:200],
+        }
     return {
         "verdict": verdict,
-        "supports_claim": verdict == "supported" and bool(raw.get("supports_claim")),
-        "contradicts_claim": verdict == "contradicted" or bool(raw.get("contradicts_claim")),
+        "supports_claim": supports_claim,
+        "contradicts_claim": contradicts_claim,
+        "invalid_boolean_flags": False,
         "reason": str(raw.get("reason") or "")[:200],
     }
 
@@ -337,6 +353,247 @@ def _procedure_policy_requirement(proc: dict[str, Any]) -> str:
     if any(keyword in text for keyword in _PROCEDURE_SAFETY_KEYWORDS):
         return "policy_bound"
     return "harmless_preference"
+
+
+_TRUSTED_SOURCE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_TRUSTED_MEMORY_REGISTRY_MAX_BYTES = 1024 * 1024
+
+
+def _registry_fail_closed(
+    reason: str,
+    *,
+    path: Any = None,
+    detail: str = "",
+) -> dict[str, Any]:
+    """Return an empty registry and emit one clear fail-closed diagnostic."""
+    raw_path = TRUSTED_MEMORY_SOURCES_PATH if path is None else path
+    try:
+        data_dir = str(Path(os.fspath(raw_path)).parent)
+    except (TypeError, ValueError, OSError):
+        data_dir = ""
+    log.warning(
+        "trusted_memory_sources registry fail-closed: reason=%s path=%s DATA_DIR=%s%s",
+        reason,
+        raw_path,
+        data_dir,
+        f" detail={detail}" if detail else "",
+    )
+    return {}
+
+
+def _load_trusted_memory_sources_registry() -> dict[str, Any]:
+    """Load the local registry once with conservative file checks.
+
+    The registry is deliberately not writable through this module. Reads fail
+    closed unless the registry is a regular, single-link file owned by the
+    current POSIX user, inaccessible to group/other users, in an owner-owned
+    directory that group/other users cannot modify. Symlink paths are rejected.
+    This protects against other local users; it does not isolate Isaac from a
+    malicious process running under the same OS identity.
+    """
+    # Windows does not expose a portable owner/ACL check through these APIs.
+    # Do not silently downgrade to a weaker trust decision there.
+    missing_apis = [
+        name for name in ("geteuid", "O_NOFOLLOW") if not hasattr(os, name)
+    ]
+    if missing_apis:
+        return _registry_fail_closed(
+            "unsupported_platform",
+            detail="missing=" + ",".join(missing_apis),
+        )
+
+    try:
+        path = Path(os.path.abspath(os.fspath(TRUSTED_MEMORY_SOURCES_PATH)))
+    except (TypeError, ValueError, OSError) as exc:
+        return _registry_fail_closed(
+            "registry_path_invalid",
+            detail=type(exc).__name__,
+        )
+
+    try:
+        # Reject symlinks in every component, including the registry file.
+        current = Path(path.anchor)
+        for part in path.parts[1:]:
+            current = current / part
+            try:
+                component_stat = os.lstat(current)
+            except FileNotFoundError:
+                return _registry_fail_closed(
+                    "registry_missing" if current == path else "data_dir_missing",
+                    path=path,
+                    detail=f"component={current}",
+                )
+            if stat.S_ISLNK(component_stat.st_mode):
+                if current == path:
+                    reason = "registry_symlink"
+                elif current == path.parent:
+                    reason = "data_dir_symlink"
+                else:
+                    reason = "path_component_symlink"
+                return _registry_fail_closed(
+                    reason,
+                    path=path,
+                    detail=f"component={current}",
+                )
+            if current == path and not stat.S_ISREG(component_stat.st_mode):
+                return _registry_fail_closed(
+                    "registry_not_regular_file",
+                    path=path,
+                    detail=f"component={current}",
+                )
+
+        try:
+            directory_stat = os.stat(path.parent, follow_symlinks=False)
+        except OSError as exc:
+            return _registry_fail_closed(
+                "data_dir_unreadable",
+                path=path,
+                detail=type(exc).__name__,
+            )
+        effective_uid = os.geteuid()
+        if not stat.S_ISDIR(directory_stat.st_mode):
+            data_dir_problem = "not_a_directory"
+        elif directory_stat.st_uid != effective_uid:
+            data_dir_problem = "owner_mismatch"
+        elif directory_stat.st_mode & 0o022:
+            data_dir_problem = "group_or_world_writable"
+        else:
+            data_dir_problem = ""
+        if data_dir_problem:
+            return _registry_fail_closed(
+                "data_dir_insecure",
+                path=path,
+                detail=data_dir_problem,
+            )
+
+        flags = (
+            os.O_RDONLY
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
+        try:
+            fd = os.open(os.fspath(path), flags)
+        except OSError as exc:
+            return _registry_fail_closed(
+                "registry_open_failed",
+                path=path,
+                detail=type(exc).__name__,
+            )
+        try:
+            file_stat = os.fstat(fd)
+            if not stat.S_ISREG(file_stat.st_mode):
+                file_problem = "not_regular_file"
+            elif file_stat.st_uid != effective_uid:
+                file_problem = "owner_mismatch"
+            elif file_stat.st_mode & 0o077:
+                file_problem = "group_or_world_access"
+            elif file_stat.st_nlink != 1:
+                file_problem = "hardlink_count"
+            elif file_stat.st_size > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES:
+                file_problem = "too_large"
+            else:
+                file_problem = ""
+            if file_problem:
+                return _registry_fail_closed(
+                    "registry_file_insecure",
+                    path=path,
+                    detail=file_problem,
+                )
+            with os.fdopen(fd, "r", encoding="utf-8") as registry_file:
+                fd = -1
+                raw_registry = registry_file.read(
+                    _TRUSTED_MEMORY_REGISTRY_MAX_BYTES + 1
+                )
+                after_read = os.fstat(registry_file.fileno())
+                if (
+                    len(raw_registry.encode("utf-8")) > _TRUSTED_MEMORY_REGISTRY_MAX_BYTES
+                    or after_read.st_dev != file_stat.st_dev
+                    or after_read.st_ino != file_stat.st_ino
+                    or after_read.st_size != file_stat.st_size
+                    or after_read.st_mtime_ns != file_stat.st_mtime_ns
+                ):
+                    return _registry_fail_closed(
+                        "registry_changed_during_read",
+                        path=path,
+                    )
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+        def reject_duplicate_keys(pairs):
+            parsed = {}
+            for key, value in pairs:
+                if key in parsed:
+                    raise ValueError("duplicate JSON key")
+                parsed[key] = value
+            return parsed
+
+        try:
+            registry = json.loads(raw_registry, object_pairs_hook=reject_duplicate_keys)
+        except (json.JSONDecodeError, ValueError) as exc:
+            return _registry_fail_closed(
+                "registry_invalid_json",
+                path=path,
+                detail=type(exc).__name__,
+            )
+    except (
+        OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError,
+        RecursionError,
+    ) as exc:
+        return _registry_fail_closed(
+            "registry_read_failed",
+            path=path,
+            detail=type(exc).__name__,
+        )
+
+    if not isinstance(registry, dict) or registry.get("schema") != "isaac.trusted_memory_sources.v1":
+        return _registry_fail_closed(
+            "registry_invalid_schema",
+            path=path,
+            detail="schema",
+        )
+    sources = registry.get("sources")
+    if not isinstance(sources, dict):
+        return _registry_fail_closed(
+            "registry_invalid_schema",
+            path=path,
+            detail="sources",
+        )
+    return {"schema": registry["schema"], "sources": sources}
+
+
+def _trusted_memory_source_record(
+    source_id: str,
+    source_hash: str,
+    *,
+    registry: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Resolve a source against a loaded registry snapshot.
+
+    Without an explicit snapshot the protected registry is loaded freshly.
+    Callers performing several lookups in one operation may pass one snapshot
+    so the registry is read at most once for that operation.
+    """
+    sid = str(source_id or "").strip()
+    digest = str(source_hash or "").strip().lower()
+    if not sid or not _TRUSTED_SOURCE_HASH_RE.fullmatch(digest):
+        return {}
+    if registry is None:
+        registry = _load_trusted_memory_sources_registry()
+    if not isinstance(registry, dict):
+        return {}
+    schema = registry.get("schema")
+    sources = registry.get("sources")
+    if schema != "isaac.trusted_memory_sources.v1" or not isinstance(sources, dict):
+        return {}
+    record = sources.get(sid)
+    if not isinstance(record, dict):
+        return {}
+    expected = str(record.get("sha256") or "").strip().lower()
+    if not _TRUSTED_SOURCE_HASH_RE.fullmatch(expected) or not hmac.compare_digest(expected, digest):
+        return {}
+    return {"source_id": sid, "sha256": expected, "registry_schema": schema}
 
 
 def _provenance_json(
@@ -443,12 +700,16 @@ class EpistemicMemoryEntry:
         d["admission_status"] = self.admission_status.value if isinstance(self.admission_status, MemoryAdmissionStatus) else str(self.admission_status)
         return d
 
-from config import DB_PATH, get_config
+from config import DB_PATH, TRUSTED_MEMORY_SOURCES_PATH, get_config
 from audit  import AuditLog
 
 log = logging.getLogger("Isaac.Memory")
 
 MIN_RETRIEVAL_CONFIDENCE = 0.12
+# search_procedures() scans task_procedures in bounded pages. The cap keeps
+# table reads predictable without removing the per-row policy freshness gate.
+PROCEDURE_SEARCH_PAGE_SIZE = 50
+PROCEDURE_SEARCH_MAX_SCAN_ROWS = 1000
 PREFERENCE_KEY_MARKERS = ("pref", "stil", "antwort", "tool", "chat", "agreement")
 OWNER_SOURCES = frozenset({"steffen", "owner"})
 
@@ -1497,11 +1758,31 @@ class Memory:
             current_policy_fingerprint = self._current_policy_fingerprint()
         current_fp = _normalize_policy_fingerprint(current_policy_fingerprint)
         terms = [t for t in re.findall(r"\w+", (query or "").lower()) if len(t) >= 3]
+        rows = []
         with _conn() as con:
-            rows = con.execute(
+            # Apply policy freshness before the caller's result limit. The SQL
+            # query is capped and rows are fetched in bounded pages, so stale
+            # rows still cannot starve candidates within the scan budget
+            # without loading the whole table into memory.
+            cursor = con.execute(
                 "SELECT * FROM task_procedures "
-                "ORDER BY reliability DESC, ts DESC LIMIT 80"
-            ).fetchall()
+                "ORDER BY reliability DESC, ts DESC, id DESC LIMIT ?",
+                (PROCEDURE_SEARCH_MAX_SCAN_ROWS,),
+            )
+            try:
+                remaining = PROCEDURE_SEARCH_MAX_SCAN_ROWS
+                while remaining > 0:
+                    page = cursor.fetchmany(
+                        min(PROCEDURE_SEARCH_PAGE_SIZE, remaining)
+                    )
+                    if not page:
+                        break
+                    rows.extend(page)
+                    remaining -= len(page)
+                    if len(page) < PROCEDURE_SEARCH_PAGE_SIZE:
+                        break
+            finally:
+                cursor.close()
         from procedure_memory import (
             adaptive_selection_enabled,
             procedure_selection_factors,
@@ -2208,7 +2489,12 @@ class Memory:
         vid = str(verifier_id or "").strip()
         claimed_semantic = str(semantic_verification or "").strip()
         source_id_clean = str(source_id or "").strip()
+        policy_fingerprint_clean = _normalize_policy_fingerprint(policy_fingerprint)
         reason_codes: list[str] = []
+        if not str(policy_fingerprint or "").strip():
+            reason_codes.append("policy_fingerprint_missing")
+        elif not policy_fingerprint_clean:
+            reason_codes.append("policy_fingerprint_invalid")
         if not source_id_clean:
             reason_codes.append("source_id_missing")
         if not str(source_hash or "").strip() or str(source_hash).lower() != computed_hash:
@@ -2219,8 +2505,9 @@ class Memory:
             reason_codes.append("claim_not_supported")
         elif _quote_contradicts_claim(quote, claim):
             reason_codes.append("quote_contradicts_claim")
-        if trusted_source is not True:
-            reason_codes.append("source_not_trusted")
+        source_trust = _trusted_memory_source_record(source_id_clean, computed_hash)
+        if trusted_source is not True or not source_trust:
+            reason_codes.append("source_not_registered")
         if claimed_semantic and claimed_semantic.lower() != "passed":
             reason_codes.append("semantic_verification_not_passed")
 
@@ -2247,6 +2534,8 @@ class Memory:
                 if evaluated is None:
                     reason_codes.append("verifier_failed")
                 else:
+                    if evaluated.get("invalid_boolean_flags") is True:
+                        reason_codes.append("verifier_invalid_boolean_flags")
                     if (
                         evaluated["verdict"] != "supported"
                         or not evaluated["supports_claim"]
@@ -2282,11 +2571,12 @@ class Memory:
             "source_hash": computed_hash,
             "quote_hash": quote_hash,
             "claim_hash": claim_hash,
-            "trusted_source": trusted_source is True,
+            "trusted_source": trusted_source is True and bool(source_trust),
+            "source_trust": source_trust,
             "semantic_verification": claimed_semantic,
             "verifier_id": vid,
             "policy_version": str(policy_version or ""),
-            "policy_fingerprint": str(policy_fingerprint or policy_version or "").strip(),
+            "policy_fingerprint": policy_fingerprint_clean,
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "verifier": verifier_evidence,
             "verification_record_hash": verification_record_hash,
@@ -2397,7 +2687,9 @@ class Memory:
         """Search admitted knowledge and reject policy-bound entries from stale snapshots."""
         if current_policy_fingerprint is None:
             current_policy_fingerprint = self._current_policy_fingerprint()
-        current_policy_fingerprint = str(current_policy_fingerprint or "").strip()
+        current_policy_fingerprint = _normalize_policy_fingerprint(
+            current_policy_fingerprint
+        )
         clauses = ["(key LIKE ? OR value LIKE ?)"]
         params: list[Any] = [f"%{query}%", f"%{query}%"]
         if epistemic_class:
@@ -2417,19 +2709,41 @@ class Memory:
             rows = con.execute(sql, params).fetchall()
 
         results = []
+        # One registry snapshot per search call: avoids reparsing the registry
+        # for every admitted row while still reading it fresh on every call.
+        registry_cache: dict[str, Any] | None = None
         for row in rows:
             r = dict(row)
             admission_evidence = _decode_json_object(r.get("admission_evidence"))
-            stored_policy_fingerprint = str(
-                admission_evidence.get("policy_fingerprint")
-                or admission_evidence.get("policy_version")
-                or ""
-            ).strip()
-            if (
-                stored_policy_fingerprint
-                and stored_policy_fingerprint != current_policy_fingerprint
-            ):
-                continue
+            admission_status = str(r.get("admission_status") or "TENTATIVE")
+            if admission_status == MemoryAdmissionStatus.ADMITTED.value:
+                stored_policy_fingerprint = _normalize_policy_fingerprint(
+                    admission_evidence.get("policy_fingerprint")
+                )
+                if (
+                    not current_policy_fingerprint
+                    or not stored_policy_fingerprint
+                    or stored_policy_fingerprint != current_policy_fingerprint
+                ):
+                    continue
+
+                # Trust is revocable: an admitted row is reusable only while
+                # its exact source remains present in the protected registry.
+                source_id = str(admission_evidence.get("source_id") or "")
+                source_hash = str(admission_evidence.get("source_hash") or "")
+                stored_source_trust = admission_evidence.get("source_trust")
+                if registry_cache is None:
+                    registry_cache = _load_trusted_memory_sources_registry()
+                current_source_trust = _trusted_memory_source_record(
+                    source_id, source_hash, registry=registry_cache
+                )
+                if (
+                    admission_evidence.get("trusted_source") is not True
+                    or not isinstance(stored_source_trust, dict)
+                    or not current_source_trust
+                    or stored_source_trust != current_source_trust
+                ):
+                    continue
             eclass_str = r.get("epistemic_class", "OBSERVATION")
             try:
                 eclass = EpistemicClass(eclass_str)
