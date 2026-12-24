@@ -1,56 +1,38 @@
 {
-  "generated_at": "2026-12-23T17:01:02.444404+00:00",
-  "count": 3,
+  "generated_at": "2026-12-24T02:14:37.225169+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7253962693",
-      "title": "Epistemic Reliability and Normative Compliance in Tool-Using Large Language Model Agents: A Review",
-      "url": "https://doi.org/10.14293/pr2199.005182.v1",
+      "source": "arxiv",
+      "id": "2612.38059v1",
+      "title": "AgentBridged Sandbox: Multi-Agent Isolation for Secure AI Workflows",
+      "url": "http://arxiv.org/abs/2612.38059v1",
       "published": "2026-12-22",
-      "summary": "Large language model (LLM) agents that call external tools, such as retrievers, application programming interfaces (APIs), code interpreters, and enterprise software, have moved from answering questions to changing the state of the world. This shift reframes two long-standing concerns. Epistemic reliability concerns wh",
-      "meta": {
-        "cited_by": 0
-      }
+      "summary": "Containerization constrains where an AI agent executes but does not, by itself, prevent misuse of files, credentials, or network access legitimately available within its environment. Recent reporting on coordinated AI-agent activity involving Hugging Face highlights the need to consider risks arising not only from indi",
+      "meta": {}
     },
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7253982063",
-      "title": "From Best-Effort Throttling to RTOS- Grade Control Planes: Applying ST- T1024, DTAL, and Paper A5 Case 14 to Multi-Tenant LLM Providers",
-      "url": "https://doi.org/10.5281/zenodo.25529591",
-      "published": "2026-12-22",
-      "summary": "From Best-Effort Throttling to RTOS-Grade Control Planes: Applying ST-T1024, DTAL, and Paper A5 Case 14 to Multi-Tenant LLM Providers Authors: M. Taalabi & LLM-DIPLOMAT Team Description Contemporary LLM providers govern multi-tenant inference and tool-calling workloads primarily through best-effort rate limits, static ",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7253999579",
-      "title": "From untrusted content to privileged action: A critical survey of security defenses for LLM agents",
-      "url": "https://doi.org/10.1016/j.jisa.2026.104759",
-      "published": "2026-12-22",
+      "source": "github",
+      "id": "antoinezambelli/forge",
+      "title": "antoinezambelli/forge — A Python framework for self-hosted LLM tool-calling and multi-step agentic workflows",
+      "url": "https://github.com/antoinezambelli/forge",
+      "published": "2026-12-21",
       "summary": "",
       "meta": {
-        "cited_by": 0
+        "stars": 2288
       }
     }
   ],
   "source_errors": [
     {
-      "source": "openalex",
-      "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
-      "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
-    },
-    {
-      "source": "openalex",
+      "source": "arxiv",
       "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 429: Too Many Requests"
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "AI agent safety",
+      "error": "HTTPError: HTTP Error 429: Unknown Error"
     }
   ]
 }
