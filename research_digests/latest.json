@@ -1,38 +1,92 @@
 {
-  "generated_at": "2026-12-24T02:14:37.225169+00:00",
-  "count": 2,
+  "generated_at": "2026-12-24T09:08:24.913552+00:00",
+  "count": 8,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.38059v1",
-      "title": "AgentBridged Sandbox: Multi-Agent Isolation for Secure AI Workflows",
-      "url": "http://arxiv.org/abs/2612.38059v1",
-      "published": "2026-12-22",
-      "summary": "Containerization constrains where an AI agent executes but does not, by itself, prevent misuse of files, credentials, or network access legitimately available within its environment. Recent reporting on coordinated AI-agent activity involving Hugging Face highlights the need to consider risks arising not only from indi",
+      "id": "2612.39085v1",
+      "title": "Some Things Are Best Left Remembered: The Privacy Cost of Forgetting in AI Agents",
+      "url": "http://arxiv.org/abs/2612.39085v1",
+      "published": "2026-12-23",
+      "summary": "Language-model agents now act for the same user again and again, on services that keep a linked record of every choice. Deleting the agent's memory is the standard way to protect the user. We show that, against a service that links choices, deletion can reveal more than keeping the memory, because it also resets the ra",
       "meta": {}
     },
     {
-      "source": "github",
-      "id": "antoinezambelli/forge",
-      "title": "antoinezambelli/forge — A Python framework for self-hosted LLM tool-calling and multi-step agentic workflows",
-      "url": "https://github.com/antoinezambelli/forge",
-      "published": "2026-12-21",
-      "summary": "",
-      "meta": {
-        "stars": 2288
-      }
-    }
-  ],
-  "source_errors": [
-    {
       "source": "arxiv",
-      "topic": "local LLM inference",
-      "error": "TimeoutError: The read operation timed out"
+      "id": "2612.38409v1",
+      "title": "When Useful Experience Fails Silently: Applicability Boundaries and Selective Adaptation of Agent Memory in Evolving Environments",
+      "url": "http://arxiv.org/abs/2612.38409v1",
+      "published": "2026-12-23",
+      "summary": "External memory cards help language model agents reuse verified domain rules and tool conventions without repeatedly inspecting large environments. Evolving deployments rarely stay stationary or reset completely; instead, they undergo local drift, where a specific policy clause, column coverage rule, or API argument co",
+      "meta": {}
     },
     {
       "source": "arxiv",
-      "topic": "AI agent safety",
-      "error": "HTTPError: HTTP Error 429: Unknown Error"
+      "id": "2612.38522v1",
+      "title": "Beyond the Protocol: Understanding and Addressing Issues in Model Context Protocol Application Development",
+      "url": "http://arxiv.org/abs/2612.38522v1",
+      "published": "2026-12-23",
+      "summary": "The Model Context Protocol (MCP) provides a standardized interface for integrating Large Language Model (LLM) applications with external tools and data sources. However, developers using MCP SDKs and development frameworks still encounter challenges related to framework usage, environment configuration, dependency comp",
+      "meta": {}
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7160899909",
+      "title": "ConCovUp: Effective Agent-Based Test Driver Generation for Concurrency Testing",
+      "url": "https://doi.org/10.1145/3877231",
+      "published": "2026-12-23",
+      "summary": "Concurrency testing is essential to improve the reliability and security of multi-threaded programs. Dynamic analysis tools (e.g., TSan) depend on high-quality test drivers that reach critical shared-memory interactions at runtime. However, current testing practices predominantly focus on sequential logic, leaving a cr",
+      "meta": {
+        "cited_by": 1
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7254163498",
+      "title": "KV-Cartridge-2bit: Context-Gated, Byte-Level Reversible Rule Memory Inside Frozen LLMs and World Models",
+      "url": "https://doi.org/10.5281/zenodo.25562375",
+      "published": "2026-12-23",
+      "summary": "Operational language models and robotic planners often receive temporary exception rules written in natural language. These rules must activate only when both a semantic intent and an operational context hold, preserve unrelated behavior, and vanish without trace when repealed. Existing options force a three-way trade-",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7254189428",
+      "title": "kurzemnek/n8n-nodes-transgran-monstr: Transgran-Monstr Official n8n Community Node v1.0.1 — Zero-Dependency In-Memory PII Pseudonymization & Zero-PII Stop-Gate (152-FZ)",
+      "url": "https://doi.org/10.5281/zenodo.25581243",
+      "published": "2026-12-23",
+      "summary": "Zero-dependency community node for self-hosted n8n providing deterministic in-memory PII stripping, BIN+Luhn bank card redaction (preserving 18-digit ad click IDs), HMAC-SHA256 phone/email pseudonymization, and a Zero-PII Stop-Gate before calling external LLM workflows (152-FZ / GDPR privacy-by-design). Canonical produ",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "o2frhv",
+      "title": "Keeping track of intent in AI-generated code",
+      "url": "https://lobste.rs/s/o2frhv/keeping_track_intent_ai_generated_code",
+      "published": "2026-12-23",
+      "summary": "",
+      "meta": {
+        "score": -1,
+        "comments": 0,
+        "tags": [
+          "building-ai-tooling"
+        ],
+        "article_url": "https://dlants.me/intents.html"
+      }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.39604v1",
+      "title": "Video Editing is a Coding Problem: Editing Videos via 3D Scene Programs",
+      "url": "http://arxiv.org/abs/2612.39604v1",
+      "published": "2026-12-23",
+      "summary": "Instruction-guided video editing requires modifying target content while preserving unrelated structure and motion across time. Existing methods edit directly in pixel or latent space, packing 3D geometry, physical dynamics, and multi-step planning implicitly into neural weights. As a result, they struggle under viewpo",
+      "meta": {}
     }
-  ]
+  ],
+  "source_errors": []
 }
