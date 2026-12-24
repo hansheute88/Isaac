@@ -56,6 +56,8 @@ HF_BASE="https://huggingface.co/LoyalAI/loyal-6gb/resolve/main"
 MODEL_URL="$HF_BASE/loyal-6gb.gguf"
 EXPECTED_BYTES=6163839520
 EXPECTED_SHA256=fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079
+EXPECTED_PATCH_SHA256=ca5c760cb0879a83279f9d0675892b1b8b9e0f7b62a736bb960a87f8784c39b6
+EXPECTED_BASE_COMMIT=1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c
 VERIFY_SHA256="${LOYAL_VERIFY_SHA256:-1}"
 LOG="${LOYAL_SERVER_LOG:-$ROOT/logs/loyal-local-server.log}"
 PIDFILE="$ROOT/logs/loyal-local-server.pid"
@@ -100,9 +102,16 @@ if [ "$VERIFY_SHA256" = "1" ]; then
 fi
 
 # 2) Build nötig? Dann Toolchain früh prüfen (vor dem 6,16-GB-Download).
+# Expliziter LOYAL_LLAMA_SERVER gilt als fertiger gepatchter Build. Der
+# verwaltete Default-Build braucht Patch-Marker und den passenden GPU-Modus.
 NEEDS_BUILD=0
-if [ ! -x "$LLAMA_SERVER" ]; then
+if [ -n "${LOYAL_LLAMA_SERVER:-}" ]; then
+  [ -x "$LLAMA_SERVER" ] || NEEDS_BUILD=1
+elif [ ! -x "$LLAMA_SERVER" ] || [ ! -f "$LLAMA_DIR/.loyal-patched" ] \
+  || [ "$(cat "$LLAMA_DIR/.loyal-build-mode" 2>/dev/null || true)" != "$GPU" ]; then
   NEEDS_BUILD=1
+fi
+if [ "$NEEDS_BUILD" = "1" ]; then
   command -v "$GIT_BIN" >/dev/null 2>&1 \
     || fail "git fehlt — Build nicht möglich (oder LOYAL_LLAMA_SERVER auf fertigen gepatchten llama-server setzen)"
   command -v "$CMAKE_BIN" >/dev/null 2>&1 \
@@ -169,16 +178,30 @@ if [ "$NEEDS_BUILD" = "1" ]; then
   fi
   BASE_COMMIT="$(tr -d '[:space:]' < "$COMMIT_FILE")"
   [ -n "$BASE_COMMIT" ] || fail "Basis-Commit in $COMMIT_FILE ist leer"
+  [ "$BASE_COMMIT" = "$EXPECTED_BASE_COMMIT" ] \
+    || fail "llama.cpp-Basis-Commit passt nicht: $COMMIT_FILE nennt $BASE_COMMIT statt $EXPECTED_BASE_COMMIT"
+  if [ "$VERIFY_SHA256" = "1" ]; then
+    info "Prüfe SHA-256 des Runtime-Patches …"
+    patch_sha256="$(sha256_of "$PATCH_FILE")" \
+      || fail "SHA-256-Prüfung fehlgeschlagen: $PATCH_FILE"
+    patch_sha256="$(printf '%s' "$patch_sha256" | tr 'A-F' 'a-f')"
+    [[ "$patch_sha256" =~ ^[0-9a-f]{64}$ ]] \
+      || fail "SHA-256-Prüfung lieferte ungültigen Wert: $PATCH_FILE"
+    [ "$patch_sha256" = "$EXPECTED_PATCH_SHA256" ] \
+      || fail "Runtime-Patch-SHA-256 passt nicht: $PATCH_FILE hat $patch_sha256 statt $EXPECTED_PATCH_SHA256 — Runtime-Datei neu laden (oder löschen und Skript neu starten)"
+  fi
   if [ ! -d "$LLAMA_DIR/.git" ]; then
     mkdir -p "$LLAMA_DIR"
     "$GIT_BIN" -C "$LLAMA_DIR" init -q
     "$GIT_BIN" -C "$LLAMA_DIR" remote add origin "https://github.com/ggml-org/llama.cpp.git"
   fi
-  llama_status="$("$GIT_BIN" -C "$LLAMA_DIR" status --porcelain)" \
+  llama_status="$("$GIT_BIN" -C "$LLAMA_DIR" status --porcelain -- . \
+    ':(exclude).loyal-patched' ':(exclude).loyal-build-mode')" \
     || fail "git status fehlgeschlagen: $LLAMA_DIR"
   [ -z "$llama_status" ] \
     || fail "llama.cpp-Checkout hat lokale Änderungen: $LLAMA_DIR — bitte Änderungen sichern/entfernen oder frisches LOYAL_LLAMA_DIR setzen"
-  if [ ! -f "$LLAMA_DIR/.loyal-patched" ] || [ ! -x "$LLAMA_SERVER" ]; then
+  if [ ! -f "$LLAMA_DIR/.loyal-patched" ] || [ ! -x "$LLAMA_SERVER" ] \
+    || [ "$(cat "$LLAMA_DIR/.loyal-build-mode" 2>/dev/null || true)" != "$GPU" ]; then
     info "Hole llama.cpp @ $BASE_COMMIT"
     "$GIT_BIN" -C "$LLAMA_DIR" fetch --depth 1 origin "$BASE_COMMIT" \
       || fail "git fetch fehlgeschlagen (Commit $BASE_COMMIT) — Netz/Repo prüfen"
@@ -188,9 +211,11 @@ if [ "$NEEDS_BUILD" = "1" ]; then
     info "Wende Loyal-Patch an: $PATCH_FILE"
     "$GIT_BIN" -C "$LLAMA_DIR" apply "$PATCH_FILE" \
       || fail "Patch passt nicht auf Commit $BASE_COMMIT — $PATCH_FILE"
-    cmake_args=(-S "$LLAMA_DIR" -B "$LLAMA_DIR/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF)
+    cmake_args=(-S "$LLAMA_DIR" -B "$LLAMA_DIR/build" -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=ON -DLLAMA_CURL=OFF -DCMAKE_CXX_COMPILER="$CXX_BIN")
     if [ "$GPU" = "1" ]; then
       cmake_args+=(-DGGML_CUDA=ON)
+    else
+      cmake_args+=(-DGGML_CUDA=OFF)
     fi
     "$CMAKE_BIN" "${cmake_args[@]}" \
       || fail "cmake-Konfiguration fehlgeschlagen (LOYAL_GPU=1 braucht CUDA-Toolkit; LOYAL_GPU=0 baut CPU)"
@@ -198,6 +223,7 @@ if [ "$NEEDS_BUILD" = "1" ]; then
     "$CMAKE_BIN" --build "$LLAMA_DIR/build" -j "$JOBS" --target llama-server \
       || fail "Build fehlgeschlagen"
     touch "$LLAMA_DIR/.loyal-patched"
+    printf '%s\n' "$GPU" > "$LLAMA_DIR/.loyal-build-mode"
   fi
   [ -x "$LLAMA_SERVER" ] || fail "llama-server nach Build nicht gefunden: $LLAMA_SERVER"
 fi
@@ -209,7 +235,7 @@ else
 fi
 
 # 5) Server im Hintergrund starten (empfohlene Sampling-Werte des Modell-Cards).
-mkdir -p "$(dirname "$LOG")"
+mkdir -p "$(dirname "$LOG")" "$(dirname "$PIDFILE")"
 info "Starte llama-server (Alias: $ALIAS, ctx: $CTX, gpu-layers: $GPU_LAYERS, threads: $THREADS)"
 server_args=(
   --model "$MODEL_FILE"
@@ -226,7 +252,8 @@ if [ "$GPU" = "1" ]; then
   server_args+=(--flash-attn on)
 fi
 nohup "$LLAMA_SERVER" "${server_args[@]}" >> "$LOG" 2>&1 &
-echo $! > "$PIDFILE"
+SERVER_PID=$!
+echo "$SERVER_PID" > "$PIDFILE"
 
 for _ in $(seq 1 "$WAIT"); do
   if curl -sf -m 2 "http://127.0.0.1:$PORT/v1/models" >/dev/null 2>&1; then
@@ -248,11 +275,15 @@ LOCAL_LLM_DISABLE_THINKING=1
 EOF
     exit 0
   fi
-  if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    rm -f "$PIDFILE"
     fail "llama-server vorzeitig beendet — Log: $LOG
 $(tail -n 8 "$LOG" 2>/dev/null || true)"
   fi
   sleep 1
 done
 
+kill "$SERVER_PID" 2>/dev/null || true
+wait "$SERVER_PID" 2>/dev/null || true
+rm -f "$PIDFILE"
 fail "Server nach ${WAIT}s nicht bereit — Log: $LOG (Laden eines 27B-Modells kann dauern: LOYAL_WAIT erhöhen)"

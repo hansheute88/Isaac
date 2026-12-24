@@ -199,6 +199,31 @@ class LoyalGegenprobeTests(unittest.TestCase):
         self.assertNotIn("stop", payload)
         self.assertEqual(requests[0]["headers"].get("authorization"), "Bearer test-key")
 
+    def test_non_finite_sampling_values_fall_back(self):
+        def responder(_index, _payload):
+            return (
+                200,
+                {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]},
+                0,
+            )
+
+        server, thread, requests = _start_mock(responder)
+        try:
+            result = self._run(
+                server.server_address[1],
+                env_extra={
+                    "LOCAL_LLM_TEMPERATURE": "nan",
+                    "LOCAL_LLM_PRESENCE_PENALTY": "inf",
+                },
+            )
+        finally:
+            self._stop(server, thread)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = requests[0]["payload"]
+        self.assertEqual(payload["temperature"], 1.0)
+        self.assertEqual(payload["presence_penalty"], 1.5)
+
     def test_finish_reason_length_marks_run_failed(self):
         def responder(index, _payload):
             reason = "length" if index == 3 else "stop"

@@ -32,13 +32,21 @@ ROOT = pathlib.Path(__file__).resolve().parent
 SCRIPT = ROOT / "scripts" / "start_loyal_local.sh"
 TRUE_BIN = shutil.which("true") or "/bin/true"
 LOYAL_SHA256 = "fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079"
+LOYAL_PATCH_SHA256 = "ca5c760cb0879a83279f9d0675892b1b8b9e0f7b62a736bb960a87f8784c39b6"
 
 
 def _fake_sha256_bin(tmp_path: pathlib.Path, digest: str) -> str:
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir()
     tool = bin_dir / "sha256sum"
-    tool.write_text(f"#!/bin/sh\necho '{digest}  $1'\n", encoding="utf-8")
+    tool.write_text(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        f"  *.patch) echo '{LOYAL_PATCH_SHA256}  $1' ;;\n"
+        f"  *) echo '{digest}  $1' ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
     tool.chmod(0o755)
     return f"{bin_dir}:{os.environ.get('PATH', '')}"
 
@@ -71,7 +79,11 @@ class _ModelsHandler(http.server.BaseHTTPRequestHandler):
 
 class LoyalLocalStartScript(unittest.TestCase):
     def _run(self, env_extra: dict[str, str]) -> subprocess.CompletedProcess:
-        env = dict(os.environ)
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("LOYAL_")
+        }
         env.update(env_extra)
         return subprocess.run(
             ["bash", str(SCRIPT)],
@@ -340,6 +352,72 @@ class LoyalLocalStartScript(unittest.TestCase):
             for call in checkout_calls:
                 self.assertNotIn("--force", call)
             self.assertTrue(any("FETCH_HEAD" in call for call in checkout_calls), git_calls)
+
+    def test_managed_stock_binary_rebuilds_on_gpu_mode_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            gguf = _full_size_gguf(tmp_path)
+            runtime = tmp_path / "runtime"
+            runtime.mkdir()
+            (runtime / "llama-cpp-base-commit.txt").write_text(
+                "1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c\n", encoding="utf-8"
+            )
+            (runtime / "llama-cpp-explicit-post.patch").write_text(
+                "patch\n", encoding="utf-8"
+            )
+            llama_dir = tmp_path / "llama.cpp"
+            (llama_dir / ".git").mkdir(parents=True)
+            server_path = llama_dir / "build" / "bin" / "llama-server"
+            server_path.parent.mkdir(parents=True)
+            server_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            server_path.chmod(0o755)
+            (llama_dir / ".loyal-patched").touch()
+            (llama_dir / ".loyal-build-mode").write_text("0\n", encoding="utf-8")
+            git_log = tmp_path / "git.log"
+            cmake_log = tmp_path / "cmake.log"
+            fake_git = tmp_path / "fake-git"
+            fake_git.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' \"$*\" >> \"{git_log}\"\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_git.chmod(0o755)
+            fake_cmake = tmp_path / "fake-cmake"
+            fake_cmake.write_text(
+                "#!/bin/sh\n"
+                f"printf '%s\\n' \"$*\" >> \"{cmake_log}\"\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_cmake.chmod(0o755)
+            result = self._run(
+                {
+                    "LOYAL_MODEL_DIR": tmp,
+                    "LOYAL_GGUF": str(gguf),
+                    "LOYAL_LLAMA_DIR": str(llama_dir),
+                    "LOYAL_GPU": "1",
+                    "LOYAL_WAIT": "2",
+                    "LOYAL_PORT": str(_free_port()),
+                    "LOYAL_DOWNLOAD": "0",
+                    "LOYAL_GIT": str(fake_git),
+                    "LOYAL_CMAKE": str(fake_cmake),
+                    "LOYAL_CXX": TRUE_BIN,
+                    "PATH": _fake_sha256_bin(tmp_path, LOYAL_SHA256),
+                }
+            )
+            cmake_calls = cmake_log.read_text(encoding="utf-8").splitlines()
+            mode = (llama_dir / ".loyal-build-mode").read_text(encoding="utf-8").strip()
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertTrue(
+            any("-DGGML_CUDA=ON" in call for call in cmake_calls), cmake_calls
+        )
+        self.assertTrue(
+            any(f"-DCMAKE_CXX_COMPILER={TRUE_BIN}" in call for call in cmake_calls),
+            cmake_calls,
+        )
+        self.assertEqual(mode, "1")
 
     def test_running_loyal_server_exits_zero(self):
         port = _free_port()

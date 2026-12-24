@@ -420,6 +420,20 @@ class TestLocalSamplingOptions(unittest.TestCase):
         self.assertEqual(payload["temperature"], 0.3)
         self.assertNotIn("presence_penalty", payload)
 
+    def test_non_finite_values_fall_back(self):
+        payload = self._apply(
+            {"LOCAL_LLM_TEMPERATURE": "nan", "LOCAL_LLM_PRESENCE_PENALTY": "inf"}
+        )
+        self.assertEqual(payload["temperature"], 0.3)
+        self.assertNotIn("presence_penalty", payload)
+
+    def test_finite_values_are_clamped(self):
+        payload = self._apply(
+            {"LOCAL_LLM_TEMPERATURE": "9", "LOCAL_LLM_PRESENCE_PENALTY": "-9"}
+        )
+        self.assertEqual(payload["temperature"], 2.0)
+        self.assertEqual(payload["presence_penalty"], -2.0)
+
     def test_stop_none_disables_default_stop(self):
         payload = self._apply({"LOCAL_LLM_STOP": "none"})
         self.assertNotIn("stop", payload)

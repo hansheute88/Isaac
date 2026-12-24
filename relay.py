@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import aiohttp
 import hashlib
+import math
 import os
 import time
 import logging
@@ -78,9 +79,13 @@ def _apply_local_sampling_options(payload: dict[str, Any]) -> dict[str, Any]:
         if not raw:
             continue
         try:
-            payload[key] = max(low, min(high, float(raw)))
+            value = float(raw)
         except ValueError:
+            value = float("nan")
+        if not math.isfinite(value):
             log.warning("%s ungültig (%r) — Default bleibt", env_name, raw)
+            continue
+        payload[key] = max(low, min(high, value))
     disable_thinking = (os.getenv("LOCAL_LLM_DISABLE_THINKING") or "").strip().lower()
     if disable_thinking in {"1", "true", "yes", "on"}:
         # Qwen3/Loyal: Thinking ist sonst standardmäßig an und frisst max_tokens.

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -101,9 +102,12 @@ def _env_float(name: str, default: float, low: float, high: float) -> float:
     if not raw:
         return default
     try:
-        return max(low, min(high, float(raw)))
+        value = float(raw)
     except ValueError:
         return default
+    if not math.isfinite(value):
+        return default
+    return max(low, min(high, value))
 
 
 def _sampling_options() -> dict[str, Any]:

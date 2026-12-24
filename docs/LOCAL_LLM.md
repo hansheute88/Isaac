@@ -272,7 +272,9 @@ liegen rotiert (Hadamard-Basis, `explicit-post`). Deshalb braucht es einen
 ### Einrichten und starten
 
 `scripts/start_loyal_local.sh` lädt GGUF + Patch von Hugging Face, prüft
-Größe und SHA-256 der GGUF (`fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079`),
+Größe und SHA-256 der GGUF (`fd6c4ab8bad7bd626b70c14fe139818b2501c54ced96130672afc01aed8ec079`)
+sowie Basis-Commit (`1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c`) und SHA-256 des
+Runtime-Patches (`ca5c760cb0879a83279f9d0675892b1b8b9e0f7b62a736bb960a87f8784c39b6`),
 baut llama.cpp am gepinnten Commit mit Patch und startet `llama-server` auf
 `127.0.0.1:8080` (Alias `loyal`, empfohlene Sampling-Werte des Modell-Cards).
 Ein normaler Start:
@@ -283,16 +285,18 @@ bash scripts/start_loyal_local.sh
 ```
 
 Im Standard (SHA-256 aktiv) bricht eine geänderte oder beschädigte GGUF vor
-dem Build mit einer Fehlermeldung ab. `LOYAL_VERIFY_SHA256=0` überspringt nur
-den Hash; die Größenprüfung bleibt aktiv.
+dem Build mit einer Fehlermeldung ab; dasselbe gilt für einen geänderten
+Runtime-Patch oder einen anderen Basis-Commit. `LOYAL_VERIFY_SHA256=0`
+überspringt nur die Hashes; die Größenprüfung bleibt aktiv.
 
 Voraussetzungen auf dem Gerät: `git`, `cmake`, C++-Compiler, `curl` sowie für
 die Standardprüfung ein SHA-256-Werkzeug (`sha256sum`, `shasum` oder
 `openssl`), ~7 GB frei (6,16 GB GGUF + Build), ~8 GB RAM (6,16 GB Gewichte +
 KV-Cache; `--ctx-size 8192` ≈ 0,5 GiB KV, die vollen 262144 ≈ 16 GiB).
-`LOYAL_GPU=1` baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`);
-`LOYAL_LLAMA_SERVER` überspringt den Build mit einem fertigen gepatchten
-`llama-server`.
+`LOYAL_GPU=1` baut mit CUDA (`--flash-attn on`, `--gpu-layers 99`); ein Wechsel
+des GPU-Modus baut den verwalteten Build neu. `LOYAL_LLAMA_SERVER` überspringt
+den Build mit einem fertigen gepatchten `llama-server` (wird als gepatcht
+angenommen).
 Weitere Knöpfe: `LOYAL_MODEL_DIR`, `LOYAL_LLAMA_DIR`, `LOYAL_CTX`, `LOYAL_PORT`,
 `LOYAL_THREADS`, `LOYAL_WAIT`, `LOYAL_DOWNLOAD=0` (nichts laden).
 
