@@ -1,92 +1,89 @@
 {
-  "generated_at": "2026-12-24T09:08:24.913552+00:00",
-  "count": 8,
+  "generated_at": "2026-12-25T02:09:21.175070+00:00",
+  "count": 4,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.39085v1",
-      "title": "Some Things Are Best Left Remembered: The Privacy Cost of Forgetting in AI Agents",
-      "url": "http://arxiv.org/abs/2612.39085v1",
-      "published": "2026-12-23",
-      "summary": "Language-model agents now act for the same user again and again, on services that keep a linked record of every choice. Deleting the agent's memory is the standard way to protect the user. We show that, against a service that links choices, deletion can reveal more than keeping the memory, because it also resets the ra",
+      "id": "2612.36217v2",
+      "title": "BeliefGraph: Query-Independent Conflict Detection and Resolution for Long-Term Agent Memory",
+      "url": "http://arxiv.org/abs/2612.36217v2",
+      "published": "2026-12-22",
+      "summary": "AI coworkers in a team's chat channels need one shared memory for many people over many months. The hard problem for that memory is conflict, not recall. A new fact on one topic can silently invalidate an older judgment on another, and two people can disagree. We present BeliefGraph, a memory layer that detects such cr",
       "meta": {}
     },
     {
-      "source": "arxiv",
-      "id": "2612.38409v1",
-      "title": "When Useful Experience Fails Silently: Applicability Boundaries and Selective Adaptation of Agent Memory in Evolving Environments",
-      "url": "http://arxiv.org/abs/2612.38409v1",
-      "published": "2026-12-23",
-      "summary": "External memory cards help language model agents reuse verified domain rules and tool conventions without repeatedly inspecting large environments. Evolving deployments rarely stay stationary or reset completely; instead, they undergo local drift, where a specific policy clause, column coverage rule, or API argument co",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.38522v1",
-      "title": "Beyond the Protocol: Understanding and Addressing Issues in Model Context Protocol Application Development",
-      "url": "http://arxiv.org/abs/2612.38522v1",
-      "published": "2026-12-23",
-      "summary": "The Model Context Protocol (MCP) provides a standardized interface for integrating Large Language Model (LLM) applications with external tools and data sources. However, developers using MCP SDKs and development frameworks still encounter challenges related to framework usage, environment configuration, dependency comp",
-      "meta": {}
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7160899909",
-      "title": "ConCovUp: Effective Agent-Based Test Driver Generation for Concurrency Testing",
-      "url": "https://doi.org/10.1145/3877231",
-      "published": "2026-12-23",
-      "summary": "Concurrency testing is essential to improve the reliability and security of multi-threaded programs. Dynamic analysis tools (e.g., TSan) depend on high-quality test drivers that reach critical shared-memory interactions at runtime. However, current testing practices predominantly focus on sequential logic, leaving a cr",
+      "source": "lobsters",
+      "id": "5ndm0d",
+      "title": "AI agents look a lot like malware",
+      "url": "https://lobste.rs/s/5ndm0d/ai_agents_look_lot_like_malware",
+      "published": "2026-12-24",
+      "summary": "",
       "meta": {
-        "cited_by": 1
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7254163498",
-      "title": "KV-Cartridge-2bit: Context-Gated, Byte-Level Reversible Rule Memory Inside Frozen LLMs and World Models",
-      "url": "https://doi.org/10.5281/zenodo.25562375",
-      "published": "2026-12-23",
-      "summary": "Operational language models and robotic planners often receive temporary exception rules written in natural language. These rules must activate only when both a semantic intent and an operational context hold, preserve unrelated behavior, and vanish without trace when repealed. Existing options force a three-way trade-",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7254189428",
-      "title": "kurzemnek/n8n-nodes-transgran-monstr: Transgran-Monstr Official n8n Community Node v1.0.1 — Zero-Dependency In-Memory PII Pseudonymization & Zero-PII Stop-Gate (152-FZ)",
-      "url": "https://doi.org/10.5281/zenodo.25581243",
-      "published": "2026-12-23",
-      "summary": "Zero-dependency community node for self-hosted n8n providing deterministic in-memory PII stripping, BIN+Luhn bank card redaction (preserving 18-digit ad click IDs), HMAC-SHA256 phone/email pseudonymization, and a Zero-PII Stop-Gate before calling external LLM workflows (152-FZ / GDPR privacy-by-design). Canonical produ",
-      "meta": {
-        "cited_by": 0
+        "score": 2,
+        "comments": 0,
+        "tags": [
+          "privacy",
+          "video"
+        ],
+        "article_url": "https://www.youtube.com/watch?v=YgsgyhA4LpU"
       }
     },
     {
       "source": "lobsters",
-      "id": "o2frhv",
-      "title": "Keeping track of intent in AI-generated code",
-      "url": "https://lobste.rs/s/o2frhv/keeping_track_intent_ai_generated_code",
-      "published": "2026-12-23",
+      "id": "ejmvgc",
+      "title": "Getting started with open models",
+      "url": "https://lobste.rs/s/ejmvgc/getting_started_with_open_models",
+      "published": "2026-12-24",
       "summary": "",
       "meta": {
         "score": -1,
         "comments": 0,
         "tags": [
-          "building-ai-tooling"
+          "ai"
         ],
-        "article_url": "https://dlants.me/intents.html"
+        "article_url": "https://gist.github.com/abalashov/8d0dcc9f036381b235c0e229541b78c0"
       }
     },
     {
       "source": "arxiv",
-      "id": "2612.39604v1",
-      "title": "Video Editing is a Coding Problem: Editing Videos via 3D Scene Programs",
-      "url": "http://arxiv.org/abs/2612.39604v1",
+      "id": "2612.40086v1",
+      "title": "An Information-Theoretic Perspective on Cooperative and Independent Orchestration: A~3GPP Channel-Estimation Case Study",
+      "url": "http://arxiv.org/abs/2612.40086v1",
       "published": "2026-12-23",
-      "summary": "Instruction-guided video editing requires modifying target content while preserving unrelated structure and motion across time. Existing methods edit directly in pixel or latent space, packing 3D geometry, physical dynamics, and multi-step planning implicitly into neural weights. As a result, they struggle under viewpo",
+      "summary": "Receivers and vehicular radio-resource pipelines increasingly orchestrate several specialized estimators---``agents''---that run \\emph{independently} or \\emph{cooperate} by sharing intermediate data and fusing outputs. We ask when cooperation pays off on \\emph{both} accuracy and compute. We derive an information-theore",
       "meta": {}
     }
   ],
-  "source_errors": []
+  "source_errors": [
+    {
+      "source": "openalex",
+      "topic": "agent memory",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    },
+    {
+      "source": "openalex",
+      "topic": "model context protocol",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    },
+    {
+      "source": "openalex",
+      "topic": "LLM tool calling",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    },
+    {
+      "source": "openalex",
+      "topic": "agent evaluation",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    },
+    {
+      "source": "openalex",
+      "topic": "local LLM inference",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    },
+    {
+      "source": "openalex",
+      "topic": "AI agent safety",
+      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+    }
+  ]
 }
