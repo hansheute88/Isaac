@@ -1,56 +1,50 @@
 {
-  "generated_at": "2026-12-25T02:09:21.175070+00:00",
-  "count": 4,
+  "generated_at": "2026-12-25T09:19:42.686011+00:00",
+  "count": 5,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.36217v2",
-      "title": "BeliefGraph: Query-Independent Conflict Detection and Resolution for Long-Term Agent Memory",
-      "url": "http://arxiv.org/abs/2612.36217v2",
-      "published": "2026-12-22",
-      "summary": "AI coworkers in a team's chat channels need one shared memory for many people over many months. The hard problem for that memory is conflict, not recall. A new fact on one topic can silently invalidate an older judgment on another, and two people can disagree. We present BeliefGraph, a memory layer that detects such cr",
+      "id": "2612.41075v1",
+      "title": "Decomposing the Residue of Deletion Requests in Agent Memory",
+      "url": "http://arxiv.org/abs/2612.41075v1",
+      "published": "2026-12-24",
+      "summary": "Assistants built on large language model agents keep a long-term memory of what users tell them and keep rewriting it into summaries, entity indexes and inferred conclusions. When a user asks the assistant to delete an entry, the request is honoured only if the deleted fact can no longer be recovered from what the memo",
       "meta": {}
     },
     {
-      "source": "lobsters",
-      "id": "5ndm0d",
-      "title": "AI agents look a lot like malware",
-      "url": "https://lobste.rs/s/5ndm0d/ai_agents_look_lot_like_malware",
+      "source": "arxiv",
+      "id": "2612.40465v1",
+      "title": "Auth2State: Benchmarking Personalized Privacy in LLM Agent Memory",
+      "url": "http://arxiv.org/abs/2612.40465v1",
       "published": "2026-12-24",
-      "summary": "",
-      "meta": {
-        "score": 2,
-        "comments": 0,
-        "tags": [
-          "privacy",
-          "video"
-        ],
-        "article_url": "https://www.youtube.com/watch?v=YgsgyhA4LpU"
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "ejmvgc",
-      "title": "Getting started with open models",
-      "url": "https://lobste.rs/s/ejmvgc/getting_started_with_open_models",
-      "published": "2026-12-24",
-      "summary": "",
-      "meta": {
-        "score": -1,
-        "comments": 0,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://gist.github.com/abalashov/8d0dcc9f036381b235c0e229541b78c0"
-      }
+      "summary": "Memory benchmarks for LLM agents test whether an assistant can remember what a user said, but rarely whether it may, and for how long. This authorization is personal and changes over time: users stop categories, delete facts and narrow consent, and time-limited memories expire. We introduce Auth2State (60 synthetic per",
+      "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.40086v1",
-      "title": "An Information-Theoretic Perspective on Cooperative and Independent Orchestration: A~3GPP Channel-Estimation Case Study",
-      "url": "http://arxiv.org/abs/2612.40086v1",
-      "published": "2026-12-23",
-      "summary": "Receivers and vehicular radio-resource pipelines increasingly orchestrate several specialized estimators---``agents''---that run \\emph{independently} or \\emph{cooperate} by sharing intermediate data and fusing outputs. We ask when cooperation pays off on \\emph{both} accuracy and compute. We derive an information-theore",
+      "id": "2612.40302v1",
+      "title": "SQCAD: Lifecycle-Aware Authorization for Scope-Qualified Persistent Memory in Long-Term Agents",
+      "url": "http://arxiv.org/abs/2612.40302v1",
+      "published": "2026-12-24",
+      "summary": "Agent-memory systems typically rank records by their usefulness to the current query, but persistent authorization asks whether a record may continue influencing future decisions. We formalize persistent authorization as a sequential decision problem and prove that any binary rule reading a scalar score incurs unavoida",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.41368v1",
+      "title": "RSI-Galaxy: Evolve, Scale and Internalize Harness for General Agents",
+      "url": "http://arxiv.org/abs/2612.41368v1",
+      "published": "2026-12-24",
+      "summary": "Reliable execution of long-horizon LLM agents in complex tool-use environments depends decisively on the surrounding agent harness - the scaffold governing prompts, planning, tools, memory, and context engineering. We address this in RSI-Galaxy (Evolve, Scale and Internalize Harness for General Agents), a recursive sel",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.41320v1",
+      "title": "Patch-Conditioned Regression Recovery from Partial Success in Coding Agents",
+      "url": "http://arxiv.org/abs/2612.41320v1",
+      "published": "2026-12-24",
+      "summary": "Autonomous coding agents are typically evaluated by whether they ultimately produce a patch that resolves a software issue. Yet an agent may reach an intermediate state that is neither a complete failure nor a correct solution: its edit can fix the requested behavior while introducing regressions in functionality that ",
       "meta": {}
     }
   ],
@@ -58,32 +52,32 @@
     {
       "source": "openalex",
       "topic": "agent memory",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
       "source": "openalex",
       "topic": "model context protocol",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
       "source": "openalex",
       "topic": "LLM tool calling",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
       "source": "openalex",
       "topic": "agent evaluation",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
       "source": "openalex",
       "topic": "local LLM inference",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     },
     {
       "source": "openalex",
       "topic": "AI agent safety",
-      "error": "HTTPError: HTTP Error 503: Service Unavailable"
+      "error": "HTTPError: HTTP Error 429: Too Many Requests"
     }
   ]
 }

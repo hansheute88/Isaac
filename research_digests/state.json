@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2026-12-25T02:09:21.175485+00:00",
+  "updated_at": "2026-12-25T09:19:42.686418+00:00",
   "last_run": {
-    "new_items": 4,
+    "new_items": 5,
     "sources": {
       "arxiv": 13,
       "github": 24,
       "hackernews": 2,
-      "lobsters": 5
+      "lobsters": 3
     },
     "topics": [
       "agent memory",
