@@ -1,13 +1,14 @@
 {
   "version": 1,
-  "updated_at": "2026-12-25T09:19:42.686418+00:00",
+  "updated_at": "2026-12-25T16:45:00.790300+00:00",
   "last_run": {
-    "new_items": 5,
+    "new_items": 2,
     "sources": {
       "arxiv": 13,
       "github": 24,
       "hackernews": 2,
-      "lobsters": 3
+      "lobsters": 5,
+      "openalex": 3
     },
     "topics": [
       "agent memory",
@@ -17,7 +18,7 @@
       "local LLM inference",
       "AI agent safety"
     ],
-    "source_errors": 6
+    "source_errors": 0
   },
   "digests": [
     "digest-2026-11-30.md",
