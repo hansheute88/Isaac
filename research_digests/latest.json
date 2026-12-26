@@ -1,16 +1,21 @@
 {
-  "generated_at": "2026-12-26T08:54:27.179930+00:00",
+  "generated_at": "2026-12-26T19:55:25.773051+00:00",
   "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7254645857",
-      "title": "Pre-Flight Multi-Chain Address & Memo Validation Across 46 Blockchains and MCP Server Integration",
-      "url": "https://doi.org/10.5281/zenodo.25623324",
-      "published": "2026-12-25",
-      "summary": "Automated cross-chain execution pipelines and autonomous Web3 AI agents frequently suffer irreversible asset loss not from smart-contract exploits, but from silent destination formatting errors and omitted transfer memos. Regular-expression checks are fundamentally insufficient across heterogeneous blockchain ecosystem",
+      "source": "lobsters",
+      "id": "qfjprq",
+      "title": "A protocol for malleable software",
+      "url": "https://lobste.rs/s/qfjprq/protocol_for_malleable_software",
+      "published": "2026-12-26",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": 0,
+        "comments": 0,
+        "tags": [
+          "programming"
+        ],
+        "article_url": "https://stevekrouse.com/fabric"
       }
     }
   ],
