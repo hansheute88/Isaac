@@ -1,22 +1,16 @@
 {
-  "generated_at": "2026-12-26T02:02:14.996355+00:00",
+  "generated_at": "2026-12-26T08:54:27.179930+00:00",
   "count": 1,
   "items": [
     {
-      "source": "lobsters",
-      "id": "v3au4k",
-      "title": "How to influence your coworker’s agents",
-      "url": "https://lobste.rs/s/v3au4k/how_influence_your_coworker_s_agents",
+      "source": "openalex",
+      "id": "https://openalex.org/W7254645857",
+      "title": "Pre-Flight Multi-Chain Address & Memo Validation Across 46 Blockchains and MCP Server Integration",
+      "url": "https://doi.org/10.5281/zenodo.25623324",
       "published": "2026-12-25",
-      "summary": "",
+      "summary": "Automated cross-chain execution pipelines and autonomous Web3 AI agents frequently suffer irreversible asset loss not from smart-contract exploits, but from silent destination formatting errors and omitted transfer memos. Regular-expression checks are fundamentally insufficient across heterogeneous blockchain ecosystem",
       "meta": {
-        "score": 1,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "practices"
-        ],
-        "article_url": "https://sitong.dev/writing/how-to-influence-your-coworkers-agents"
+        "cited_by": 0
       }
     }
   ],
