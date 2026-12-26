@@ -1,33 +1,22 @@
 {
-  "generated_at": "2026-12-25T16:45:00.789971+00:00",
-  "count": 2,
+  "generated_at": "2026-12-26T02:02:14.996355+00:00",
+  "count": 1,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7254347301",
-      "title": "Deterministic Capability Enforcement and Unconditional Data-Plane Quarantine for Tool-Calling AI Agents: 90.5% Utility Under Attack and 0.0% (0/949) ASR on AgentDojo with Cryptographically Verifiable Receipts",
-      "url": "https://doi.org/10.5281/zenodo.25602548",
-      "published": "2026-12-24",
-      "summary": "Tool-calling AI agents ingest untrusted external text (emails, invoices, webpages, chat logs, and customer reviews) into the same context window that drives privileged API calls, exposing organizations to indirect prompt injection. Existing defenses tend to occupy two extremes: probabilistic in-model alignment or heuri",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
       "source": "lobsters",
-      "id": "uxh33q",
-      "title": "The Grug Brained AI-Developer: An LLM appendix",
-      "url": "https://lobste.rs/s/uxh33q/grug_brained_ai_developer_llm_appendix",
+      "id": "v3au4k",
+      "title": "How to influence your coworker’s agents",
+      "url": "https://lobste.rs/s/v3au4k/how_influence_your_coworker_s_agents",
       "published": "2026-12-25",
       "summary": "",
       "meta": {
-        "score": 6,
-        "comments": 1,
+        "score": 1,
+        "comments": 0,
         "tags": [
           "ai",
-          "programming"
+          "practices"
         ],
-        "article_url": "https://blog.remote-mcp.com/p/the-grug-brained-ai-developer-an-e3a"
+        "article_url": "https://sitong.dev/writing/how-to-influence-your-coworkers-agents"
       }
     }
   ],
