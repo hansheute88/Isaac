@@ -2,7 +2,8 @@
 
 Datum: 2026-12-27
 Branch: `feature/research-radar-memory-admission-stale-policy-20261223`
-Basis-Commit: `d66abfc` (PR #88, Draft, Basis `main`)
+Basis-Commit: `53faee1` (Feature-Branch; aufgebaut auf `main` `0a6fb85`)
+Rohdaten-Lauf: `d66abfc` (gleicher Baum; nach Rebase auf `0a6fb85` als `53faee1` gepusht)
 Skript: `scripts/phase4_llm_countercheck.py`
 Tests: `tests_phase4_llm_countercheck.py` (im CI-Workflow `python-package.yml`)
 Rohdaten: `docs/memory_audit/phase4_llm_countercheck_raw.json`,

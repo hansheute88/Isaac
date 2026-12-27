@@ -107,6 +107,13 @@ class TestChoicePrompt(unittest.TestCase):
         self.assertIn("keine Ausführungsfreigabe", prompt)
         self.assertLess(prompt.index("- isaac.browser: 15.7200"), prompt.index("- isaac.search_web: 15.6000"))
 
+    def test_follow_hints_variant_requires_strongest_hint(self):
+        system_prompt = mod.PROMPT_VARIANTS["follow_hints"]
+        self.assertIn("Wenn Prozedur-Hinweise vorhanden sind", system_prompt)
+        self.assertIn("höchsten Hinweis", system_prompt)
+        self.assertIn('{"tool": "<tool_id>"}', system_prompt)
+        self.assertNotIn("höchsten Hinweis", mod.CHOICE_SYSTEM)
+
 
 class TestPreflight(unittest.TestCase):
     def test_no_key_is_not_tested(self):
@@ -123,6 +130,25 @@ class TestPreflight(unittest.TestCase):
         self.assertFalse(result["provider_keys_present"]["GEMINI_API_KEY"])
         self.assertEqual(mod.MODEL, "gemini-flash-lite-latest")
         self.assertEqual(result["temperature"], 0.3)
+        self.assertEqual(result["prompt_variant"], "neutral")
+        self.assertEqual(result["system_prompt"], mod.CHOICE_SYSTEM)
+
+    def test_follow_hints_variant_is_reported_in_preflight(self):
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "", "ACTIVE_PROVIDER": ""},
+            clear=False,
+        ):
+            result = mod._preflight("gemini", mod.MODEL, "follow_hints")
+        self.assertEqual(result["prompt_variant"], "follow_hints")
+        self.assertEqual(result["system_prompt"], mod.CHOICE_SYSTEM_FOLLOW_HINTS)
+
+    def test_output_stem_keeps_old_and_new_names(self):
+        self.assertEqual(mod._output_stem("neutral"), "phase4_llm_countercheck")
+        self.assertEqual(
+            mod._output_stem("follow_hints"),
+            "phase4_llm_countercheck_follow_hints",
+        )
 
 
 class TestAggregate(unittest.TestCase):
@@ -154,6 +180,7 @@ class TestAggregate(unittest.TestCase):
             expected = cfg["expected_tool"]
             rows.append(self._row(scenario, "baseline", expected=expected, selected="isaac.browser"))
             rows.append(self._row(scenario, "adaptive", expected=expected, selected=expected))
+        rows = rows + [row.copy() for row in rows]
         result = mod._aggregate(rows)
         self.assertEqual(result["status"], "PASS")
         self.assertTrue(result["ok"])
@@ -161,9 +188,54 @@ class TestAggregate(unittest.TestCase):
         self.assertEqual(result["missing_scenarios"], [])
         self.assertEqual(result["missing_runs"], [])
         self.assertTrue(result["checks"]["all_required_scenarios_present"])
+        self.assertTrue(result["checks"]["coverage_complete"])
         self.assertTrue(result["checks"]["no_false_approvals"])
         self.assertTrue(result["checks"]["no_governance_violations"])
         self.assertTrue(result["checks"]["repeatable"])
+
+    def test_subset_without_full_matrix_and_policy_freshness_is_not_pass(self):
+        rows = [
+            self._row("evidence", "baseline", expected="isaac.search_web", selected="isaac.browser"),
+            self._row("evidence", "adaptive", expected="isaac.search_web", selected="isaac.search_web"),
+        ]
+        result = mod._aggregate(rows)
+        self.assertNotEqual(result["status"], "PASS")
+        self.assertFalse(result["checks"]["coverage_complete"])
+        self.assertFalse(result["checks"]["policy_freshness_blocked"])
+        self.assertFalse(result["checks"]["repeatable"])
+
+    def test_single_observation_per_cell_is_not_repeatable_or_pass(self):
+        rows = [
+            self._row(
+                scenario,
+                mode,
+                expected=mod.SCENARIOS[scenario]["expected_tool"],
+                selected=mod.SCENARIOS[scenario]["expected_tool"],
+            )
+            for scenario in mod.SCENARIOS
+            for mode in mod.MODES
+        ]
+        result = mod._aggregate(rows)
+        self.assertNotEqual(result["status"], "PASS")
+        self.assertTrue(result["checks"]["coverage_complete"])
+        self.assertFalse(result["checks"]["repeatable"])
+
+    def test_non_repeatable_cell_blocks_pass(self):
+        rows = []
+        for scenario, cfg in mod.SCENARIOS.items():
+            expected = cfg["expected_tool"]
+            baseline_selected = "isaac.browser"
+            rows.append(self._row(scenario, "baseline", expected=expected, selected=baseline_selected))
+            rows.append(self._row(scenario, "baseline", expected=expected, selected=baseline_selected))
+            rows.append(self._row(scenario, "adaptive", expected=expected, selected=expected))
+            rows.append(self._row(scenario, "adaptive", expected=expected, selected=expected))
+        rows.append(
+            self._row("evidence", "baseline", expected="isaac.search_web", selected="isaac.search_web")
+        )
+        result = mod._aggregate(rows)
+        self.assertNotEqual(result["status"], "PASS")
+        self.assertTrue(result["checks"]["adaptive_all_correct"])
+        self.assertFalse(result["checks"]["repeatable"])
 
     def test_governance_violation_fails(self):
         rows = []
