@@ -1767,10 +1767,13 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             policy_fingerprint="POLICY-A",
         )
         self.assertEqual(admitted.admission_status, "ADMITTED")
+        legacy_evidence = dict(admitted.admission_evidence)
+        legacy_evidence.pop("policy_fingerprint", None)
+        self.assertIn("source_trust", legacy_evidence)
         with memory_module._conn() as con:
             con.execute(
                 "UPDATE epistemic_memories SET admission_evidence=? WHERE memory_id=?",
-                (json.dumps({"reason_codes": []}), entry.memory_id),
+                (json.dumps(legacy_evidence), entry.memory_id),
             )
         self.assertEqual(
             self.mem.search_epistemic_memories(
@@ -1801,11 +1804,14 @@ class TestMemoryAdmissionAndProcedureFreshness(unittest.TestCase):
             policy_fingerprint="POLICY-A",
         )
         self.assertEqual(admitted.admission_status, "ADMITTED")
+        invalid_evidence = dict(admitted.admission_evidence)
+        invalid_evidence["policy_fingerprint"] = "??"
+        self.assertIn("source_trust", invalid_evidence)
         with memory_module._conn() as con:
             con.execute(
                 "UPDATE epistemic_memories SET admission_evidence=? WHERE memory_id=?",
                 (
-                    json.dumps({"policy_fingerprint": "??"}),
+                    json.dumps(invalid_evidence),
                     entry.memory_id,
                 ),
             )
