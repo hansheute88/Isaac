@@ -9,6 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ISAAC_BIND_HOST=0.0.0.0 \
     ISAAC_DISABLE_VECTOR_MEMORY=1 \
     ACTIVE_PROVIDER=groq \
+    ISAAC_WATCH_INTERVAL_S=3600 \
     PORT=7860
 
 RUN apt-get update && apt-get install -y --no-install-recommends chromium tesseract-ocr tesseract-ocr-eng util-linux && rm -rf /var/lib/apt/lists/*

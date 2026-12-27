@@ -1,6 +1,6 @@
 # Isaac Visual Watchdog für isaac-free
 
-Der Render-Build in diesem Branch startet den lokalen Beobachter neben dem Kernel. Der Beobachter prüft /healthz, öffnet das Dashboard über Loopback in Chromium und untersucht das Bildschirmbild mit Tesseract. Er schreibt feste Signalnamen in die Logs und entfernt das temporäre Browserprofil und die Aufnahme. Nach jedem Durchlauf wartet er fünf Minuten. Der Intervall läuft nur während der aktiven Laufzeit des Containers.
+Der Render-Build in diesem Branch startet den lokalen Beobachter neben dem Kernel. Der Beobachter prüft /healthz, öffnet das Dashboard über Loopback in Chromium und untersucht das Bildschirmbild mit Tesseract. Er schreibt feste Signalnamen in die Logs und entfernt das temporäre Browserprofil und die Aufnahme. Nach jedem Durchlauf wartet er 3600 Sekunden (eine Stunde); das Intervall lässt sich über `ISAAC_WATCH_INTERVAL_S` setzen (Grenzen 30 bis 86400 Sekunden). Der Intervall läuft nur während der aktiven Laufzeit des Containers. Grund für den langen Abstand: Jeder Dashboard-Aufruf erzeugt WebSocket-Antworten und zählt auf Render gegen das kostenlose Monatskontingent von 5 GB.
 
 ## Testen
 
