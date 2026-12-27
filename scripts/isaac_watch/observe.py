@@ -11,6 +11,19 @@ from urllib.request import build_opener, ProxyHandler
 from watch import inspect
 
 
+DEFAULT_INTERVAL_S = 300
+
+
+def interval_seconds() -> int:
+    """Read the capture interval, with a floor that protects free bandwidth."""
+    raw = os.getenv("ISAAC_WATCH_INTERVAL_S", str(DEFAULT_INTERVAL_S))
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        value = DEFAULT_INTERVAL_S
+    return max(30, min(86400, value))
+
+
 def check_health(origin):
     with build_opener(ProxyHandler({})).open(origin + "/healthz", timeout=4) as response:
         if response.status != 200:
@@ -44,6 +57,7 @@ def sample(origin):
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "7860"))
     origin = f"http://127.0.0.1:{port}"
+    interval = interval_seconds()
     ready = False
     while True:
         try:
@@ -56,4 +70,4 @@ if __name__ == "__main__":
                 continue
             result = {"priority": "error", "reason": type(error).__name__}
         print(json.dumps({"watchdog": result, "time": int(time.time())}), flush=True)
-        time.sleep(300)
+        time.sleep(interval)
