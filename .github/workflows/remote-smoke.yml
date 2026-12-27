@@ -7,11 +7,6 @@
 name: Remote smoke (keep-alive + post-deploy)
 
 on:
-  schedule:
-    # Every 10 minutes — under Render Free 15-minute idle sleep
-    - cron: "*/10 * * * *"
-  push:
-    branches: ["main"]
   workflow_dispatch:
     inputs:
       mode:
