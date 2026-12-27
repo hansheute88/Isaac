@@ -80,3 +80,10 @@ Gesamt:
   inhaltliche Antwortqualität.
 - Quellenqualität/Widerspruch wurden für Facts nicht neu gemessen; sie bleiben
   beim bestehenden Verhalten.
+
+## Gegenprobe mit echtem Modell (LLM-in-the-loop)
+
+Die offene Modellabhängigkeit wird in einer separaten Gegenprobe mit einem
+realen Provider gemessen: `scripts/phase4_llm_countercheck.py`, Bericht
+`docs/memory_audit/phase4_llm_countercheck_report.md`. Die Zahlen der
+ursprünglichen deterministischen Phase-4-Messung oben bleiben unverändert.
