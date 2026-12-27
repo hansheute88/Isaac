@@ -374,5 +374,145 @@ class TestEmptyProviderAnswer(unittest.TestCase):
         self.assertGreaterEqual(usage, 1)
 
 
+class TestLocalSamplingOptions(unittest.TestCase):
+    """LOCAL_LLM_* für starke lokale Modelle (z. B. Loyal 6GB) — Defaults bleiben."""
+
+    _KEYS = (
+        "LOCAL_LLM_TEMPERATURE",
+        "LOCAL_LLM_PRESENCE_PENALTY",
+        "LOCAL_LLM_DISABLE_THINKING",
+        "LOCAL_LLM_STOP",
+    )
+
+    def _apply(self, env: dict[str, str]) -> dict:
+        from relay import _apply_local_sampling_options
+
+        payload = {"model": "loyal", "temperature": 0.3}
+        with patch.dict("os.environ", env, clear=False):
+            for key in self._KEYS:
+                if key not in env:
+                    os.environ.pop(key, None)
+            return _apply_local_sampling_options(payload)
+
+    def test_defaults_unchanged(self):
+        payload = self._apply({})
+        self.assertEqual(payload["temperature"], 0.3)
+        self.assertNotIn("presence_penalty", payload)
+        self.assertNotIn("chat_template_kwargs", payload)
+        self.assertEqual(payload["stop"], ["\n\n", "\nUser:", "\n\nUser:", "<|im_end|>"])
+
+    def test_loyal_recommended_values(self):
+        payload = self._apply(
+            {
+                "LOCAL_LLM_TEMPERATURE": "1.0",
+                "LOCAL_LLM_PRESENCE_PENALTY": "1.5",
+                "LOCAL_LLM_DISABLE_THINKING": "1",
+            }
+        )
+        self.assertEqual(payload["temperature"], 1.0)
+        self.assertEqual(payload["presence_penalty"], 1.5)
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
+
+    def test_invalid_values_fall_back(self):
+        payload = self._apply(
+            {"LOCAL_LLM_TEMPERATURE": "heiß", "LOCAL_LLM_PRESENCE_PENALTY": "x"}
+        )
+        self.assertEqual(payload["temperature"], 0.3)
+        self.assertNotIn("presence_penalty", payload)
+
+    def test_non_finite_values_fall_back(self):
+        payload = self._apply(
+            {"LOCAL_LLM_TEMPERATURE": "nan", "LOCAL_LLM_PRESENCE_PENALTY": "inf"}
+        )
+        self.assertEqual(payload["temperature"], 0.3)
+        self.assertNotIn("presence_penalty", payload)
+
+    def test_finite_values_are_clamped(self):
+        payload = self._apply(
+            {"LOCAL_LLM_TEMPERATURE": "9", "LOCAL_LLM_PRESENCE_PENALTY": "-9"}
+        )
+        self.assertEqual(payload["temperature"], 2.0)
+        self.assertEqual(payload["presence_penalty"], -2.0)
+
+    def test_stop_none_disables_default_stop(self):
+        payload = self._apply({"LOCAL_LLM_STOP": "none"})
+        self.assertNotIn("stop", payload)
+
+    def test_openai_compat_sends_sampling_options_in_request(self):
+        """Der echte Relay-Request muss die lokalen Optionen im JSON tragen."""
+        import asyncio
+        import http.server
+        import threading
+
+        received: list[dict] = []
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                received.append(json.loads(self.rfile.read(length).decode("utf-8")))
+                body = json.dumps(
+                    {
+                        "choices": [{"message": {"role": "assistant", "content": "Hallo"}}],
+                        "usage": {"total_tokens": 7},
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2.0)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+
+        import relay as relay_module
+
+        cfg = config_module.ProviderConfig(
+            provider_id="local",
+            display_name="Lokal",
+            provider_type="openai_compat",
+            api_key="",
+            base_url=f"http://127.0.0.1:{port}/v1/chat/completions",
+            model="loyal",
+            rpm=60,
+            tpm=60_000,
+            timeout=5,
+        )
+        bridge = relay_module.AsyncRelay()
+        env = {
+            "LOCAL_LLM_TEMPERATURE": "1.0",
+            "LOCAL_LLM_PRESENCE_PENALTY": "1.5",
+            "LOCAL_LLM_DISABLE_THINKING": "1",
+        }
+
+        async def call():
+            try:
+                return await bridge._openai_compat(cfg, "Hallo", "System")
+            finally:
+                await bridge.close()
+
+        with patch.dict("os.environ", env, clear=False):
+            for key in self._KEYS:
+                if key not in env:
+                    os.environ.pop(key, None)
+            content, _ = asyncio.run(call())
+
+        self.assertEqual(content, "Hallo")
+        self.assertEqual(len(received), 1)
+        sent = received[0]
+        self.assertEqual(sent["temperature"], 1.0)
+        self.assertEqual(sent["presence_penalty"], 1.5)
+        self.assertEqual(sent["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(sent["stop"], ["\n\n", "\nUser:", "\n\nUser:", "<|im_end|>"])
+
+
 if __name__ == "__main__":
     unittest.main()
