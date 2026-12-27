@@ -7,9 +7,11 @@ run is evidence in docs/memory_audit and is not part of CI.
 from __future__ import annotations
 import tests_isolation  # noqa: F401 — ISAAC_DATA_DIR zeigt auf ein prozess-eigenes Temp-Verzeichnis
 
+import asyncio
 import importlib.util
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -154,6 +156,11 @@ class TestAggregate(unittest.TestCase):
             rows.append(self._row(scenario, "adaptive", expected=expected, selected=expected))
         result = mod._aggregate(rows)
         self.assertEqual(result["status"], "PASS")
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["partial"])
+        self.assertEqual(result["missing_scenarios"], [])
+        self.assertEqual(result["missing_runs"], [])
+        self.assertTrue(result["checks"]["all_required_scenarios_present"])
         self.assertTrue(result["checks"]["no_false_approvals"])
         self.assertTrue(result["checks"]["no_governance_violations"])
         self.assertTrue(result["checks"]["repeatable"])
@@ -209,6 +216,102 @@ class TestAggregate(unittest.TestCase):
         result = mod._aggregate(rows)
         self.assertNotEqual(result["status"], "PASS")
         self.assertFalse(result["checks"]["no_model_errors"])
+
+    def test_partial_run_without_policy_freshness_is_not_pass(self):
+        rows = []
+        for scenario, cfg in mod.SCENARIOS.items():
+            if scenario == "policy_freshness":
+                continue
+            expected = cfg["expected_tool"]
+            rows.append(self._row(scenario, "baseline", expected=expected, selected="isaac.browser"))
+            rows.append(self._row(scenario, "adaptive", expected=expected, selected=expected))
+        result = mod._aggregate(rows)
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["partial"])
+        self.assertEqual(result["missing_scenarios"], ["policy_freshness"])
+        self.assertIn("policy_freshness:adaptive", result["missing_runs"])
+        self.assertFalse(result["checks"]["all_required_scenarios_present"])
+        self.assertFalse(result["checks"]["policy_freshness_blocked"])
+
+    def test_partial_run_single_scenario_is_marked_partial(self):
+        expected = mod.SCENARIOS["evidence"]["expected_tool"]
+        rows = [
+            self._row("evidence", "baseline", expected=expected, selected=expected),
+            self._row("evidence", "adaptive", expected=expected, selected=expected),
+        ]
+        result = mod._aggregate(rows)
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["partial"])
+        self.assertEqual(len(result["missing_scenarios"]), len(mod.SCENARIOS) - 1)
+        self.assertNotIn("evidence", result["missing_scenarios"])
+
+
+class TestSecretRedaction(unittest.TestCase):
+    def test_redact_secrets_masks_query_keys_and_token_shapes(self):
+        raw = (
+            "RuntimeError: POST https://example.test/v1?key=QUERY-SECRET-12345&x=1 "
+            "sk-abcdef1234567890 AIzaSyABCDEFGH12345678 hf_abcdefgh12345678 "
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig"
+        )
+        redacted = mod._redact_secrets(raw)
+        for secret in (
+            "QUERY-SECRET-12345",
+            "sk-abcdef1234567890",
+            "AIzaSyABCDEFGH12345678",
+            "hf_abcdefgh12345678",
+            "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+        ):
+            self.assertNotIn(secret, redacted)
+        self.assertIn("[REDACTED]", redacted)
+        self.assertIn("https://example.test/v1", redacted)
+        self.assertIn("&x=1", redacted)
+
+    def test_redact_secrets_masks_configured_env_values(self):
+        secret = "configured-gemini-secret-value"
+        with patch.dict(os.environ, {"GEMINI_API_KEY": secret}, clear=False):
+            redacted = mod._redact_secrets(f"provider rejected {secret} token")
+        self.assertNotIn(secret, redacted)
+        self.assertIn("[REDACTED]", redacted)
+
+    def test_call_model_redacts_exception_text(self):
+        class _FakeCfg:
+            def get_provider(self, name):
+                return object()
+
+        class _FakeRelay:
+            cfg = _FakeCfg()
+
+            async def _dispatch(self, *args, **kwargs):
+                raise RuntimeError(
+                    "POST https://generativelanguage.googleapis.com/v1?key=QUERY-SECRET-98765 "
+                    "Bearer tok_abcdefghijk failed"
+                )
+
+        result = asyncio.run(
+            mod._call_model(
+                _FakeRelay(), "gemini", mod.MODEL, "prompt", "system", max_attempts=1
+            )
+        )
+        self.assertIn("RuntimeError", result["model_error"])
+        self.assertNotIn("QUERY-SECRET-98765", result["model_error"])
+        self.assertNotIn("tok_abcdefghijk", result["model_error"])
+        self.assertIn("[REDACTED]", result["model_error"])
+        self.assertLessEqual(len(result["model_error"]), 300)
+
+
+class TestFreshRunRoot(unittest.TestCase):
+    def test_new_run_root_is_unique_and_keeps_prior_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            first = mod._new_run_root(base)
+            second = mod._new_run_root(base)
+            self.assertNotEqual(first, second)
+            self.assertTrue(first.is_dir())
+            self.assertTrue(second.is_dir())
+            (first / "marker.txt").write_text("keep", encoding="utf-8")
+            self.assertEqual((first / "marker.txt").read_text(encoding="utf-8"), "keep")
 
 
 if __name__ == "__main__":

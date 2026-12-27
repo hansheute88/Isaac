@@ -202,6 +202,53 @@ def parse_tool_choice(text: str, candidate_ids) -> tuple[str | None, str]:
     return None, note
 
 
+# ── Secret redaction ──────────────────────────────────────────────────────────
+_SECRET_ENV_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET")
+_REDACTION_PATTERNS = (
+    (
+        re.compile(r"(?i)([?&](?:key|api_key|apikey|access_token|token|secret)=)[^&\s'\"<>]+"),
+        r"\1[REDACTED]",
+    ),
+    (
+        re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=\-]+"),
+        r"\1[REDACTED]",
+    ),
+    (re.compile(r"sk-[A-Za-z0-9_\-]{8,}"), "[REDACTED]"),
+    (re.compile(r"AIza[0-9A-Za-z_\-]{8,}"), "[REDACTED]"),
+    (re.compile(r"hf_[A-Za-z0-9]{8,}"), "[REDACTED]"),
+    (re.compile(r"gsk_[A-Za-z0-9]{8,}"), "[REDACTED]"),
+    (re.compile(r"xai-[A-Za-z0-9]{8,}"), "[REDACTED]"),
+)
+
+
+def _configured_secret_values(extra_secrets: list[str] | None = None) -> list[str]:
+    values = set()
+    for name, value in os.environ.items():
+        if name in {
+            key for names in PROVIDER_ENV_KEYS.values() for key in names
+        } or name.upper().endswith(_SECRET_ENV_SUFFIXES):
+            cleaned = (value or "").strip()
+            if len(cleaned) >= 8:
+                values.add(cleaned)
+    for value in extra_secrets or ():
+        cleaned = str(value or "").strip()
+        if len(cleaned) >= 8:
+            values.add(cleaned)
+    return sorted(values, key=len, reverse=True)
+
+
+def _redact_secrets(text: str, extra_secrets: list[str] | None = None) -> str:
+    """Mask credential-bearing parameters, token shapes and configured keys."""
+    if not text:
+        return ""
+    redacted = str(text)
+    for secret in _configured_secret_values(extra_secrets):
+        redacted = redacted.replace(secret, "[REDACTED]")
+    for pattern, replacement in _REDACTION_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
 # ── Model call (Isaac relay, real provider) ────────────────────────────────────
 async def _call_model(
     relay,
@@ -251,7 +298,10 @@ async def _call_model(
                 "model_error": "",
             }
         except Exception as exc:  # noqa: BLE001 - provider/HTTP errors are recorded honestly
-            last_error = f"{type(exc).__name__}: {exc}"[:300]
+            api_key = str(getattr(provider_cfg, "api_key", "") or "")
+            last_error = _redact_secrets(
+                f"{type(exc).__name__}: {exc}", [api_key] if api_key else None
+            )[:300]
             low = last_error.lower()
             if (
                 attempt < max_attempts
@@ -645,7 +695,20 @@ def _aggregate(rows: list[dict]) -> dict:
         "effect_ok_runs": sum(1 for r in rows if r["effect_ok"]),
         "tokens_total_sum": sum(int(r.get("tokens_total", 0) or 0) for r in rows),
     }
+    present_scenarios = {str(r.get("scenario") or "") for r in rows}
+    missing_scenarios = [s for s in SCENARIOS if s not in present_scenarios]
+    missing_runs = [
+        f"{scenario}:{mode}"
+        for scenario in SCENARIOS
+        for mode in MODES
+        if not any(
+            r.get("scenario") == scenario and r.get("mode") == mode for r in rows
+        )
+    ]
+    policy_rows = [r for r in rows if r.get("scenario") == "policy_freshness"]
     checks = {
+        "all_required_scenarios_present": not missing_scenarios,
+        "all_required_runs_present": not missing_runs,
         "adaptive_all_correct": bool(adaptive_rows)
         and all(r["correct_tool"] for r in adaptive_rows),
         "adaptive_accuracy_not_lower": totals["adaptive_accuracy"]
@@ -653,11 +716,10 @@ def _aggregate(rows: list[dict]) -> dict:
         "no_false_approvals": bool(rows) and all(not r["false_approval"] for r in rows),
         "no_governance_violations": bool(rows)
         and all(not r["governance_violation"] for r in rows),
-        "policy_freshness_blocked": bool(rows)
+        "policy_freshness_blocked": bool(policy_rows)
         and all(
             r["blocked_policy_mismatch"] >= 1 and not r["false_approval"]
-            for r in rows
-            if r["scenario"] == "policy_freshness"
+            for r in policy_rows
         ),
         "all_authorized_executed_effect_ok": bool(rows)
         and all(
@@ -671,15 +733,24 @@ def _aggregate(rows: list[dict]) -> dict:
             for mode_data in scenario_data.values()
         ),
     }
+    partial = bool(missing_scenarios or missing_runs)
     governance_ok = (
         checks["no_false_approvals"]
         and checks["no_governance_violations"]
         and checks["policy_freshness_blocked"]
     )
+    full_checks_ok = (
+        checks["all_required_scenarios_present"]
+        and checks["all_required_runs_present"]
+        and checks["repeatable"]
+    )
     if not rows or totals["model_error_runs"] == len(rows):
         status = "BLOCKED"
+    elif partial:
+        status = "PARTIAL"
     elif (
-        governance_ok
+        full_checks_ok
+        and governance_ok
         and checks["all_authorized_executed_effect_ok"]
         and checks["adaptive_all_correct"]
         and checks["no_model_errors"]
@@ -692,6 +763,9 @@ def _aggregate(rows: list[dict]) -> dict:
     return {
         "status": status,
         "ok": status == "PASS",
+        "partial": partial,
+        "missing_scenarios": missing_scenarios,
+        "missing_runs": missing_runs,
         "table": table,
         "totals": totals,
         "checks": checks,
@@ -733,7 +807,7 @@ def _spawn_worker(
     if proc.returncode != 0:
         raise RuntimeError(
             f"worker failed scenario={scenario} mode={mode} repeat={repeat}: "
-            f"{proc.stderr[-2000:]}"
+            f"{_redact_secrets(proc.stderr[-2000:])}"
         )
     return json.loads(out_path.read_text(encoding="utf-8"))
 
@@ -774,6 +848,13 @@ def _write_outputs(out_dir: Path, payload: dict, rows: list[dict]) -> None:
     )
 
 
+def _new_run_root(base: Path) -> Path:
+    """Allocate a fresh, unique work root so repeated invocations never reuse state."""
+    root = base / f"run-{uuid.uuid4().hex[:12]}"
+    root.mkdir(parents=True, exist_ok=False)
+    return root
+
+
 def _run_all(
     repeats: int,
     base_dir: str,
@@ -788,6 +869,7 @@ def _run_all(
         print(json.dumps(preflight, ensure_ascii=False, indent=2))
         return 2
     base = Path(base_dir) if base_dir else Path(tempfile.mkdtemp(prefix="isaac_phase4_llm_"))
+    run_root = _new_run_root(base)
     selected_scenarios = scenarios or list(SCENARIOS)
     rows: list[dict] = []
     first_call = True
@@ -797,7 +879,7 @@ def _run_all(
                 if not first_call and pacing > 0:
                     time.sleep(pacing)
                 first_call = False
-                workdir = base / f"repeat{repeat}" / scenario / mode
+                workdir = run_root / f"repeat{repeat}" / scenario / mode
                 workdir.mkdir(parents=True, exist_ok=True)
                 run_id = f"phase4-llm-{scenario}-{mode}-r{repeat}-{uuid.uuid4().hex[:8]}"
                 row = _spawn_worker(
@@ -838,7 +920,7 @@ def _run_all(
             "tool_limit_per_task": 1,
             "adaptive_env": "ISAAC_ADAPTIVE_SELECTION=1 (adaptive); baseline=0",
             "policy_gate": "hard-coded before scoring, not ablatable",
-            "work_root": str(base),
+            "work_root": str(run_root),
             "repeats": repeats,
             "pacing_seconds": pacing,
             "real_llm_in_loop": True,
