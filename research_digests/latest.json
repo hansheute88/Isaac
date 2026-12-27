@@ -1,23 +1,28 @@
 {
-  "generated_at": "2026-12-27T09:47:56.916104+00:00",
-  "count": 2,
+  "generated_at": "2026-12-27T16:47:06.492919+00:00",
+  "count": 3,
   "items": [
     {
-      "source": "openalex",
-      "id": "https://openalex.org/W7254804820",
-      "title": "ztMCP: Zero-Text u32 Tool Execution & KV-Cache State Rollback Runtime",
-      "url": "https://doi.org/10.5281/zenodo.25655728",
-      "published": "2026-12-26",
-      "summary": "ztMCP eliminates internal text/JSON tool serialization by intercepting raw u32 token streams pre-detokenization and rolling back KV-cache and recurrent model states (SSM/Mamba/RWKV/Gated DeltaNet) to the pre-tool position, prefilling only clean factual u32 tokens. ztMCP v0.3.8 — Zero-Token / Token-Efficient MCP, Zero-T",
+      "source": "lobsters",
+      "id": "l57z3d",
+      "title": "The Confinement Problem in the Age of Agents",
+      "url": "https://lobste.rs/s/l57z3d/confinement_problem_age_agents",
+      "published": "2026-12-27",
+      "summary": "",
       "meta": {
-        "cited_by": 0
+        "score": -2,
+        "comments": 0,
+        "tags": [
+          "ai"
+        ],
+        "article_url": "https://nvidia.github.io/OpenShell-Research/dev-notes/posts/2026-12-18-confinement-problem-part-1/"
       }
     },
     {
       "source": "lobsters",
-      "id": "e7py4w",
-      "title": "Rust’s LLM policy doesn’t work",
-      "url": "https://lobste.rs/s/e7py4w/rust_s_llm_policy_doesn_t_work",
+      "id": "cpcpn4",
+      "title": "ShardStow: offline neural ebook vault in Rust (integer-only, no mmap)",
+      "url": "https://lobste.rs/s/cpcpn4/shardstow_offline_neural_ebook_vault",
       "published": "2026-12-27",
       "summary": "",
       "meta": {
@@ -25,13 +30,26 @@
         "comments": 0,
         "tags": [
           "ai",
-          "compilers",
-          "culture",
-          "historical",
-          "practices",
-          "rant"
+          "show"
         ],
-        "article_url": "https://txt.ltdk.xyz/rusts-llm-policy-doesnt-work/"
+        "article_url": "https://softwaremechanic.mataroa.blog/blog/neural-compression-for-quick-moving-a-bunch-of-e-books-from-computer-to-an-android-app/"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "rmqlk0",
+      "title": "40C3: Model Citizens Streaming",
+      "url": "https://lobste.rs/s/rmqlk0/40c3_model_citizens_streaming",
+      "published": "2026-12-27",
+      "summary": "",
+      "meta": {
+        "score": 12,
+        "comments": 6,
+        "tags": [
+          "event",
+          "video"
+        ],
+        "article_url": "https://streaming.media.ccc.de/40c3"
       }
     }
   ],
