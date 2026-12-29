@@ -1,22 +1,55 @@
 {
-  "generated_at": "2026-12-29T18:13:14.622646+00:00",
-  "count": 1,
+  "generated_at": "2026-12-29T23:51:34.014931+00:00",
+  "count": 3,
   "items": [
     {
       "source": "lobsters",
-      "id": "4tosum",
-      "title": "Niels Provos on bcrypt, honeypots, AI agents, and imagining how things go wrong",
-      "url": "https://lobste.rs/s/4tosum/niels_provos_on_bcrypt_honeypots_ai",
+      "id": "0jq2xi",
+      "title": "oss-security - CVE-2026-157840 \"ConfusedTCP\": Linux remote kernel memory corruption on default configuration from v3.6 (2012-09-30) to v7.4",
+      "url": "https://lobste.rs/s/0jq2xi/oss_security_cve_2026_157840_confusedtcp",
       "published": "2026-12-29",
       "summary": "",
       "meta": {
-        "score": 1,
+        "score": 6,
+        "comments": 0,
+        "tags": [
+          "security"
+        ],
+        "article_url": "https://www.openwall.com/lists/oss-security/2026/12/29/9"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "edkzvc",
+      "title": "Small, quirky, needy: building language models from scratch (CCC talk)",
+      "url": "https://lobste.rs/s/edkzvc/small_quirky_needy_building_language",
+      "published": "2026-12-29",
+      "summary": "",
+      "meta": {
+        "score": 3,
         "comments": 0,
         "tags": [
           "ai",
+          "video"
+        ],
+        "article_url": "https://media.ccc.de/v/40c3-3594-small-quirky-needy-building-language-models-from-scratch"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "ldpnxo",
+      "title": "glibc local privilege escalation bug",
+      "url": "https://lobste.rs/s/ldpnxo/glibc_local_privilege_escalation_bug",
+      "published": "2026-12-29",
+      "summary": "",
+      "meta": {
+        "score": 9,
+        "comments": 1,
+        "tags": [
+          "linux",
           "security"
         ],
-        "article_url": "https://blog.github.com/security/niels-provos-on-bcrypt-honeypots-ai-agents-and-imagining-how-things-go-wrong/"
+        "article_url": "https://wakefield.co/research/glibc-local-privilege-escalation"
       }
     }
   ],
