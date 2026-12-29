@@ -1,56 +1,24 @@
 {
-  "generated_at": "2026-12-27T16:47:06.492919+00:00",
-  "count": 3,
+  "generated_at": "2026-12-29T02:45:23.737729+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "lobsters",
-      "id": "l57z3d",
-      "title": "The Confinement Problem in the Age of Agents",
-      "url": "https://lobste.rs/s/l57z3d/confinement_problem_age_agents",
-      "published": "2026-12-27",
-      "summary": "",
-      "meta": {
-        "score": -2,
-        "comments": 0,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://nvidia.github.io/OpenShell-Research/dev-notes/posts/2026-12-18-confinement-problem-part-1/"
-      }
+      "source": "arxiv",
+      "id": "2612.41935v1",
+      "title": "Engram: Verified Shared Memory and Cost-Accounted Reuse for AI Agents",
+      "url": "http://arxiv.org/abs/2612.41935v1",
+      "published": "2026-12-25",
+      "summary": "Engram is a shared memory, finding-matching, and verification layer for tool-using AI agents. It stores bounded topic memories, verified query lessons, cause-indexed plans and findings, commit and test coverage, and provenance. For a candidate finding, Engram returns existing, new, or needs review, while current eviden",
+      "meta": {}
     },
     {
-      "source": "lobsters",
-      "id": "cpcpn4",
-      "title": "ShardStow: offline neural ebook vault in Rust (integer-only, no mmap)",
-      "url": "https://lobste.rs/s/cpcpn4/shardstow_offline_neural_ebook_vault",
-      "published": "2026-12-27",
-      "summary": "",
-      "meta": {
-        "score": 2,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "show"
-        ],
-        "article_url": "https://softwaremechanic.mataroa.blog/blog/neural-compression-for-quick-moving-a-bunch-of-e-books-from-computer-to-an-android-app/"
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "rmqlk0",
-      "title": "40C3: Model Citizens Streaming",
-      "url": "https://lobste.rs/s/rmqlk0/40c3_model_citizens_streaming",
-      "published": "2026-12-27",
-      "summary": "",
-      "meta": {
-        "score": 12,
-        "comments": 6,
-        "tags": [
-          "event",
-          "video"
-        ],
-        "article_url": "https://streaming.media.ccc.de/40c3"
-      }
+      "source": "arxiv",
+      "id": "2612.41971v1",
+      "title": "PMA: Tool-Augmented Programmatic Music Production with a General-Purpose LLM Agent",
+      "url": "http://arxiv.org/abs/2612.41971v1",
+      "published": "2026-12-25",
+      "summary": "Can a general-purpose large language model (LLM) agent, without music-specific fine-tuning or rendered-audio feedback, turn a short text brief into a mixed instrumental track and an editable music project? We present the Programmatic Music Agent (PMA), which couples an off-the-shelf LLM with 24 music-production tools e",
+      "meta": {}
     }
   ],
   "source_errors": []
