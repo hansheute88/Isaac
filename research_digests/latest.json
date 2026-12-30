@@ -1,57 +1,112 @@
 {
-  "generated_at": "2026-12-29T23:51:34.014931+00:00",
-  "count": 3,
+  "generated_at": "2026-12-30T04:51:49.638841+00:00",
+  "count": 10,
   "items": [
     {
-      "source": "lobsters",
-      "id": "0jq2xi",
-      "title": "oss-security - CVE-2026-157840 \"ConfusedTCP\": Linux remote kernel memory corruption on default configuration from v3.6 (2012-09-30) to v7.4",
-      "url": "https://lobste.rs/s/0jq2xi/oss_security_cve_2026_157840_confusedtcp",
+      "source": "arxiv",
+      "id": "2612.47006v1",
+      "title": "MemResidue: Measuring Risk Propagation in Evolving Agent Memory",
+      "url": "http://arxiv.org/abs/2612.47006v1",
       "published": "2026-12-29",
-      "summary": "",
+      "summary": "Persistent memory reuses experience across tasks, creating a channel for risk to travel across memory updates. A safe current outcome can coexist with memory that retains source-related risk. We call this retained state memory residue. The MemResidue Test follows three tasks in Answer and Execution tracks, hides the or",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46914v1",
+      "title": "MnemBound: Fragment-Faithful, Event-False Recall in Multi-Tenant Agent Memory",
+      "url": "http://arxiv.org/abs/2612.46914v1",
+      "published": "2026-12-29",
+      "summary": "Multi-tenant agent memory systems face a security property distinct from cross-tenant leakage: even when access control is enforced and every retrieved fragment carries valid provenance to a real record in a real tenant, the agent's downstream recall of the event described by those fragments may fabricate facts across ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46553v1",
+      "title": "The Cost of Incomplete Schemas: Write-Time Reconciliation in LLM-Agent Memory Systems",
+      "url": "http://arxiv.org/abs/2612.46553v1",
+      "published": "2026-12-29",
+      "summary": "Memory systems for LLM agents increasingly let code, rather than the model, decide what a new statement replaces, maintaining one current value per key. This rule is only as good as its keys. We study what a declared schema must provide to make it safe, using Vayl, an open-source memory layer whose rule and schema can ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46088v1",
+      "title": "StreamEvolve: Harness Evolution for Memory-Augmented Streaming Video Agent",
+      "url": "http://arxiv.org/abs/2612.46088v1",
+      "published": "2026-12-29",
+      "summary": "Streaming video agents answer questions about the past from memories accumulated as the stream unfolds. However, an agent can fail to retrieve or use the memory even when the relevant evidence has been retained. Such failures are hard to repair: a wrong answer does not reveal whether the evidence is missing from memory",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46586v1",
+      "title": "Beyond SDK Upgrades: Migration Responses and Protocol Support in the MCP Ecosystem",
+      "url": "http://arxiv.org/abs/2612.46586v1",
+      "published": "2026-12-29",
+      "summary": "The Model Context Protocol (MCP) connects applications built on large language models to external tools and data. Its 2026-07-28 revision shipped with v2 of the official Python and TypeScript SDKs. We mined 32,939 GitHub repositories for v2 adoption signals, v1 ceilings, and source-inferred protocol support. Existing T",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46434v1",
+      "title": "MCP-TRIDENT: Finding MCP Server Vulnerabilities through Repository-Adaptive Query Synthesis",
+      "url": "http://arxiv.org/abs/2612.46434v1",
+      "published": "2026-12-29",
+      "summary": "Model Context Protocol (MCP) connects AI agents to external systems, but vulnerabilities in otherwise trusted server code can expose sensitive operations to untrusted inputs. Detecting such flaws is challenging because inputs arrive through multiple MCP capabilities and server interfaces, while their paths to sensitive",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.45578v1",
+      "title": "MapNavBench: Diagnosing Navigation with Vision-Language Models under Map-to-World Gaps",
+      "url": "http://arxiv.org/abs/2612.45578v1",
+      "published": "2026-12-28",
+      "summary": "Can a robot navigate Disneyland with only a visitor map, or locate victims after an earthquake using a map from before? Maps made for people, such as visitor maps, floor plans and hand-drawn sketches, could let a robot reach a named destination without first scanning the place. A vision-language model (VLM) that calls ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.46643v1",
+      "title": "VividWorld: Agentic Generation of Explorable and Dynamic 3D Worlds",
+      "url": "http://arxiv.org/abs/2612.46643v1",
+      "published": "2026-12-29",
+      "summary": "Generating freely explorable dynamic worlds from text requires long-term spatiotemporal consistency. Video world models directly synthesize visual observations, making such consistency difficult to maintain during prolonged exploration and repeated revisits. Explicit 3D representations naturally support consistency acr",
+      "meta": {}
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7220927327",
+      "title": "RACE-SOC: Risk-Constrained Auditable Coordination Evaluation for LLM-Based Multi-Agent Security Operations",
+      "url": "https://doi.org/10.32604/cmc.2026.088835",
+      "published": "2027-01-01",
+      "summary": "Large language model (LLM) agents are now being used in security operations center (SOC) workflows to summarise security alerts, support triage, and suggest escalation or containment measures. Existing evaluations tend to focus on answer quality or benchmark accuracy, while the operational risks of multi-agent coordina",
       "meta": {
-        "score": 6,
-        "comments": 0,
-        "tags": [
-          "security"
-        ],
-        "article_url": "https://www.openwall.com/lists/oss-security/2026/12/29/9"
+        "cited_by": 1
       }
     },
     {
-      "source": "lobsters",
-      "id": "edkzvc",
-      "title": "Small, quirky, needy: building language models from scratch (CCC talk)",
-      "url": "https://lobste.rs/s/edkzvc/small_quirky_needy_building_language",
-      "published": "2026-12-29",
-      "summary": "",
+      "source": "openalex",
+      "id": "https://openalex.org/W7224288738",
+      "title": "Intelligent Multilayer Defense-in-Depth Framework for Securing Local LLMs in Air-Gapped Networks",
+      "url": "https://doi.org/10.32604/cmc.2026.090355",
+      "published": "2027-01-01",
+      "summary": "Deployed large language models (LLMs) are vulnerable to adversarial attacks. This problem is particularly acute in air-gapped networks, where external moderation services and real-time cloud safeguards are unavailable. This paper proposes a five-layer defense-in-depth framework grounded in the MITRE Adversarial Threat ",
       "meta": {
-        "score": 3,
-        "comments": 0,
-        "tags": [
-          "ai",
-          "video"
-        ],
-        "article_url": "https://media.ccc.de/v/40c3-3594-small-quirky-needy-building-language-models-from-scratch"
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "ldpnxo",
-      "title": "glibc local privilege escalation bug",
-      "url": "https://lobste.rs/s/ldpnxo/glibc_local_privilege_escalation_bug",
-      "published": "2026-12-29",
-      "summary": "",
-      "meta": {
-        "score": 9,
-        "comments": 1,
-        "tags": [
-          "linux",
-          "security"
-        ],
-        "article_url": "https://wakefield.co/research/glibc-local-privilege-escalation"
+        "cited_by": 1
       }
     }
   ],
-  "source_errors": []
+  "source_errors": [
+    {
+      "source": "arxiv",
+      "topic": "local LLM inference",
+      "error": "TimeoutError: The read operation timed out"
+    },
+    {
+      "source": "arxiv",
+      "topic": "AI agent safety",
+      "error": "TimeoutError: The read operation timed out"
+    }
+  ]
 }
