@@ -1,112 +1,83 @@
 {
-  "generated_at": "2026-12-30T04:51:49.638841+00:00",
-  "count": 10,
+  "generated_at": "2026-12-30T12:32:25.409768+00:00",
+  "count": 6,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.47006v1",
-      "title": "MemResidue: Measuring Risk Propagation in Evolving Agent Memory",
-      "url": "http://arxiv.org/abs/2612.47006v1",
-      "published": "2026-12-29",
-      "summary": "Persistent memory reuses experience across tasks, creating a channel for risk to travel across memory updates. A safe current outcome can coexist with memory that retains source-related risk. We call this retained state memory residue. The MemResidue Test follows three tasks in Answer and Execution tracks, hides the or",
-      "meta": {}
+      "source": "lobsters",
+      "id": "qhmynj",
+      "title": "Kol-Ot: an OpenType font that adds spoken Hebrew vowels offline",
+      "url": "https://lobste.rs/s/qhmynj/kol_ot_opentype_font_adds_spoken_hebrew",
+      "published": "2026-12-30",
+      "summary": "",
+      "meta": {
+        "score": 1,
+        "comments": 0,
+        "tags": [
+          "design",
+          "show",
+          "web"
+        ],
+        "article_url": "https://kol-ot.org/en/"
+      }
     },
     {
-      "source": "arxiv",
-      "id": "2612.46914v1",
-      "title": "MnemBound: Fragment-Faithful, Event-False Recall in Multi-Tenant Agent Memory",
-      "url": "http://arxiv.org/abs/2612.46914v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7255044315",
+      "title": "LegacyERP-Bench: Routing LLM Agent Write Actions Under Asymmetric Financial Risk",
+      "url": "https://doi.org/10.5281/zenodo.25770533",
       "published": "2026-12-29",
-      "summary": "Multi-tenant agent memory systems face a security property distinct from cross-tenant leakage: even when access control is enforced and every retrieved fragment carries valid provenance to a real record in a real tenant, the agent's downstream recall of the event described by those fragments may fabricate facts across ",
-      "meta": {}
+      "summary": "Tool-calling LLM agents can turn unstructured business requests into writes on legacy systems, but a wrong refund is accepted silently, while sending every action to a person saves no time. We introduce LegacyERP-Bench, a deterministic, stateful sandbox of a legacy enterprise resource planning (ERP) system with strict ",
+      "meta": {
+        "cited_by": 0
+      }
     },
     {
-      "source": "arxiv",
-      "id": "2612.46553v1",
-      "title": "The Cost of Incomplete Schemas: Write-Time Reconciliation in LLM-Agent Memory Systems",
-      "url": "http://arxiv.org/abs/2612.46553v1",
-      "published": "2026-12-29",
-      "summary": "Memory systems for LLM agents increasingly let code, rather than the model, decide what a new statement replaces, maintaining one current value per key. This rule is only as good as its keys. We study what a declared schema must provide to make it safe, using Vayl, an open-source memory layer whose rule and schema can ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.46088v1",
-      "title": "StreamEvolve: Harness Evolution for Memory-Augmented Streaming Video Agent",
-      "url": "http://arxiv.org/abs/2612.46088v1",
-      "published": "2026-12-29",
-      "summary": "Streaming video agents answer questions about the past from memories accumulated as the stream unfolds. However, an agent can fail to retrieve or use the memory even when the relevant evidence has been retained. Such failures are hard to repair: a wrong answer does not reveal whether the evidence is missing from memory",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.46586v1",
-      "title": "Beyond SDK Upgrades: Migration Responses and Protocol Support in the MCP Ecosystem",
-      "url": "http://arxiv.org/abs/2612.46586v1",
-      "published": "2026-12-29",
-      "summary": "The Model Context Protocol (MCP) connects applications built on large language models to external tools and data. Its 2026-07-28 revision shipped with v2 of the official Python and TypeScript SDKs. We mined 32,939 GitHub repositories for v2 adoption signals, v1 ceilings, and source-inferred protocol support. Existing T",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.46434v1",
-      "title": "MCP-TRIDENT: Finding MCP Server Vulnerabilities through Repository-Adaptive Query Synthesis",
-      "url": "http://arxiv.org/abs/2612.46434v1",
-      "published": "2026-12-29",
-      "summary": "Model Context Protocol (MCP) connects AI agents to external systems, but vulnerabilities in otherwise trusted server code can expose sensitive operations to untrusted inputs. Detecting such flaws is challenging because inputs arrive through multiple MCP capabilities and server interfaces, while their paths to sensitive",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.45578v1",
-      "title": "MapNavBench: Diagnosing Navigation with Vision-Language Models under Map-to-World Gaps",
-      "url": "http://arxiv.org/abs/2612.45578v1",
+      "source": "openalex",
+      "id": "https://openalex.org/W7255078106",
+      "title": "What Agent Benchmark Scores Miss When Tools Are Repaired",
+      "url": "https://doi.org/10.48550/arxiv.2612.44186",
       "published": "2026-12-28",
-      "summary": "Can a robot navigate Disneyland with only a visitor map, or locate victims after an earthquake using a map from before? Maps made for people, such as visitor maps, floor plans and hand-drawn sketches, could let a robot reach a named destination without first scanning the place. A vision-language model (VLM) that calls ",
-      "meta": {}
+      "summary": "Some tool-calling benchmarks grade an LLM agent by running its calls and a set of reference calls through the same simulated tools and comparing the results. If a tool is broken, both runs can fail in the same way. The results then match, and the agent passes even though, for example, no flight was booked. We ask wheth",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7255102427",
+      "title": "How Many Agents Can an LLM Route Over? Accuracy, Latency, and Cost in a Production Multi-Agent Routing System",
+      "url": "https://arxiv.org/abs/2612.45484",
+      "published": "2026-12-28",
+      "summary": "With the rapid increase in sub-agents (tools, or skills), routing at scale becomes a critical bottleneck in building effective multi-agent systems. Listing all sub-agents in the native function-calling interface or prompts fails at scale due to limited context length, attention degradation, and prohibitive latency and ",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "qxr6vd",
+      "title": "Anthropic's hidden tracking tool in Claude",
+      "url": "https://lobste.rs/s/qxr6vd/anthropic_s_hidden_tracking_tool_claude",
+      "published": "2026-12-30",
+      "summary": "",
+      "meta": {
+        "score": 0,
+        "comments": 0,
+        "tags": [
+          "ai"
+        ],
+        "article_url": "https://www.axios.com/2026/12/29/anthropic-backlash-claude-secret-tracking-tool"
+      }
     },
     {
       "source": "arxiv",
-      "id": "2612.46643v1",
-      "title": "VividWorld: Agentic Generation of Explorable and Dynamic 3D Worlds",
-      "url": "http://arxiv.org/abs/2612.46643v1",
+      "id": "2612.45785v1",
+      "title": "BaseQuant: High-Fidelity Quantisation for Local LLM Inference",
+      "url": "http://arxiv.org/abs/2612.45785v1",
       "published": "2026-12-29",
-      "summary": "Generating freely explorable dynamic worlds from text requires long-term spatiotemporal consistency. Video world models directly synthesize visual observations, making such consistency difficult to maintain during prolonged exploration and repeated revisits. Explicit 3D representations naturally support consistency acr",
+      "summary": "Local inference depends on quantisation: a standard laptop with 24 GB memory can hold a 27B model at 4-5 bits per weight, but not at full precision. Every quantised model deviates from the original, and in agentic use cases these deviations compound over many steps. BaseQuant builds quantised models that minimise the d",
       "meta": {}
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7220927327",
-      "title": "RACE-SOC: Risk-Constrained Auditable Coordination Evaluation for LLM-Based Multi-Agent Security Operations",
-      "url": "https://doi.org/10.32604/cmc.2026.088835",
-      "published": "2027-01-01",
-      "summary": "Large language model (LLM) agents are now being used in security operations center (SOC) workflows to summarise security alerts, support triage, and suggest escalation or containment measures. Existing evaluations tend to focus on answer quality or benchmark accuracy, while the operational risks of multi-agent coordina",
-      "meta": {
-        "cited_by": 1
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7224288738",
-      "title": "Intelligent Multilayer Defense-in-Depth Framework for Securing Local LLMs in Air-Gapped Networks",
-      "url": "https://doi.org/10.32604/cmc.2026.090355",
-      "published": "2027-01-01",
-      "summary": "Deployed large language models (LLMs) are vulnerable to adversarial attacks. This problem is particularly acute in air-gapped networks, where external moderation services and real-time cloud safeguards are unavailable. This paper proposes a five-layer defense-in-depth framework grounded in the MITRE Adversarial Threat ",
-      "meta": {
-        "cited_by": 1
-      }
     }
   ],
-  "source_errors": [
-    {
-      "source": "arxiv",
-      "topic": "local LLM inference",
-      "error": "TimeoutError: The read operation timed out"
-    },
-    {
-      "source": "arxiv",
-      "topic": "AI agent safety",
-      "error": "TimeoutError: The read operation timed out"
-    }
-  ]
+  "source_errors": []
 }
