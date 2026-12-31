@@ -47,6 +47,13 @@ Remote MCP callers are clamped to TASK privilege and cannot supply an owner over
 | 'isaac.run_browser_action' | write | explizite Browser-Aktion |
 | 'isaac.notification_send' | write | Benachrichtigungsabsicht auditieren |
 | 'isaac.skills' | read | Skill-Liste (Metadaten) oder ein Skill vollständig |
+| 'isaac.motherduck_query' | read | Lesende SELECT-Abfrage auf MotherDuck |
+| 'isaac.motherduck_list_databases' | read | MotherDuck-Datenbanken listen |
+| 'isaac.motherduck_list_tables' | read | MotherDuck-Tabellen listen |
+| 'isaac.motherduck_execute' | write | MotherDuck-Schreibtool (nur mit `ISAAC_MCP_ALLOW_WRITE=1`) |
+
+Die MotherDuck-Anbindung ist ausgehend (Isaac als MCP-Client) und braucht
+`ISAAC_MOTHERDUCK_TOKEN` — Details: [MOTHERDUCK_MCP.md](MOTHERDUCK_MCP.md).
 
 'isaac.action_request' ist bewusst read-scoped: es erzeugt keinen ausgeführten
 Side Effect. Es liefert einen strukturierten Vorschlag für die Isaac-Governance.

@@ -17,7 +17,7 @@
 
 ---
 
-## Tools (15)
+## Tools (19)
 
 | Name | Privilege | Constitution-gated | Beschreibung |
 |------|-----------|--------------------|--------------|
@@ -36,10 +36,16 @@
 | `isaac.autonomy_evaluate` | `read_memory` | — | Autonomie-Gate ohne Execute |
 | `isaac.notification_send` | `chat_response` | — | Benachrichtigungsabsicht auditieren |
 | `isaac.skills` | `read_memory` | — | Skill-Liste oder ein Skill vollständig |
+| `isaac.motherduck_query` | `read_memory` | — | Lesende SELECT-Abfrage auf MotherDuck (read-only, Zeilenlimit) |
+| `isaac.motherduck_list_databases` | `read_memory` | — | MotherDuck-Datenbanken listen |
+| `isaac.motherduck_list_tables` | `read_memory` | — | MotherDuck-Tabellen listen |
+| `isaac.motherduck_execute` | `write_memory` | — | MotherDuck-Schreibtool (nur mit `ISAAC_MCP_ALLOW_WRITE=1`) |
 
 **Autorität:** Registry = Struktur · Privilege/Strategy = Permission · Executor = Execution.
 MCP-Tools umgehen **nicht** Classification/Strategy im Kernel-Hauptpfad.
 Schreibende Tools bleiben zusätzlich durch `ISAAC_MCP_ALLOW_WRITE=1` gesperrt.
+MotherDuck ist eine **ausgehende** Datenquelle (Isaac als MCP-Client) — siehe
+[MOTHERDUCK_MCP.md](MOTHERDUCK_MCP.md).
 
 ---
 
@@ -123,6 +129,7 @@ Zusätzlich: `tests_infrastructure_expansion.py` erzwingt, dass
 | `mcp_registry.py` | Struktur, Handler, Privilege-Maps |
 | `mcp_jsonrpc.py` | JSON-RPC Dispatcher |
 | `mcp_server.py` | stdio + HTTP surface |
-| `mcp_client.py` | Outbound client |
+| `mcp_client.py` | Outbound client (Isaacs eigener Endpunkt) |
+| `motherduck_mcp.py` | Outbound client für MotherDuck-MCP |
 | `isaac_mcp.py` | Externe Exposure-/Auth-Policy |
 | `evals/mcp_eval.py` | Contract suite (C2) |

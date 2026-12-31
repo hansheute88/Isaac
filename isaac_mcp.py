@@ -73,6 +73,10 @@ TOOL_POLICIES: dict[str, MCPToolPolicy] = {
     "isaac.autonomy_evaluate": MCPToolPolicy("read"),
     "isaac.notification_send": MCPToolPolicy("write"),
     "isaac.skills": MCPToolPolicy("read"),
+    "isaac.motherduck_query": MCPToolPolicy("read"),
+    "isaac.motherduck_list_databases": MCPToolPolicy("read"),
+    "isaac.motherduck_list_tables": MCPToolPolicy("read"),
+    "isaac.motherduck_execute": MCPToolPolicy("write"),
 }
 
 
