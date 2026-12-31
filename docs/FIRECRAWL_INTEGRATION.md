@@ -29,7 +29,7 @@ Isaac needs its own Firecrawl API key. The Firecrawl OAuth connection used by Ch
 ## Commands
 
     # Research and developer radar (two Firecrawl search requests)
-    python3 scripts/firecrawl_research.py --out research_digests
+    python3 scripts/firecrawl_research.py --days 30 --out research_digests
 
     # Compare open-weight models and provider endpoints (manual; Alexandria calls)
     python3 scripts/firecrawl_research.py --models --limit 20 --out research_digests
@@ -41,7 +41,7 @@ The scheduled workflow runs research mode every six hours. Model/provider compar
 
 ## Evidence and cost controls
 
-- Research mode makes two search requests per run: one research category and one developer category.
+- Research mode makes two search requests per run: one research category and one developer category. Both use a 30-day date window by default; the CLI can override it with --days.
 - Model mode runs one open-weight model search, up to five provider-endpoint lookups (one per selected model release), and one additional pricing lookup. The live provider price and credit usage determine actual cost.
 - Firecrawl's API response, provider errors, and result links are retained in the output snapshot. No result is represented as independently validated.
 - Dedupe prevents the same URL/source pair from being appended repeatedly to daily digests.
