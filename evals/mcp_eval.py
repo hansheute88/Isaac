@@ -39,6 +39,10 @@ EXPECTED_TOOLS = frozenset({
     "isaac.autonomy_evaluate",
     "isaac.notification_send",
     "isaac.skills",
+    "isaac.motherduck_query",
+    "isaac.motherduck_list_databases",
+    "isaac.motherduck_list_tables",
+    "isaac.motherduck_execute",
 })
 
 EXPECTED_RESOURCES = frozenset({
