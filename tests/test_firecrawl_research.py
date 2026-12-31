@@ -126,6 +126,31 @@ class FirecrawlResearchTests(unittest.TestCase):
         ]
         self.assertEqual(endpoint_slugs, ["model-a", "model-b"])
 
+    def test_write_research_digest_separates_successive_runs(self):
+        first = {
+            "source": "firecrawl_research_web",
+            "id": "first-id",
+            "title": "First source",
+            "url": "https://example.org/first",
+            "published": "2026-12-20",
+            "summary": "First summary.",
+        }
+        second = {
+            "source": "firecrawl_developer_web",
+            "id": "second-id",
+            "title": "Second source",
+            "url": "https://example.org/second",
+            "published": "2026-12-21",
+            "summary": "Second summary.",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            path = write_research_digest(out, [first], [])
+            write_research_digest(out, [second], [])
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count("## Firecrawl Run"), 2)
+            self.assertIn("<!-- id:firecrawl_developer_web:second-id -->", text)
+
 
 if __name__ == "__main__":
     unittest.main()
