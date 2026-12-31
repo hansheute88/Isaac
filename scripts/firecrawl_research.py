@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -208,7 +208,7 @@ def write_research_digest(
     return path
 
 
-def run_research(client: FirecrawlClient, out_dir: Path, *, limit: int = 8) -> int:
+def run_research(\n    client: FirecrawlClient, out_dir: Path, *, limit: int = 8, days: int = 30\n) -> int:
     items: list[dict[str, str]] = []
     errors: list[dict[str, str]] = []
     queries = (
@@ -216,9 +216,16 @@ def run_research(client: FirecrawlClient, out_dir: Path, *, limit: int = 8) -> i
         ("firecrawl_developer", DEVELOPER_QUERY, ["developer"]),
     )
     succeeded = 0
+    today = _now().date()
+    date_range = {
+        "from": (today - timedelta(days=max(1, int(days)))).isoformat(),
+        "to": today.isoformat(),
+    }
     for source, query, categories in queries:
         try:
-            response = client.search(query, limit=limit, categories=categories, lane="instant")
+            response = client.search(
+                query, limit=limit, categories=categories, lane="instant", date_range=date_range
+            )
             items.extend(extract_search_items(response, source=source))
             succeeded += 1
         except (FirecrawlError, ValueError) as exc:
@@ -430,7 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Isaac Firecrawl research and model/provider radar")
     parser.add_argument("--models", action="store_true", help="compare open-weight models and provider endpoints")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
-    parser.add_argument("--limit", type=int, default=8)
+    parser.add_argument("--limit", type=int, default=8)\n    parser.add_argument("--days", type=int, default=30, help="search window in days")
     parser.add_argument("--dry-run", action="store_true", help="print normalized data without writing files")
     parser.add_argument("--timeout", type=float, default=30.0)
     return parser
@@ -458,7 +465,13 @@ def main(argv: list[str] | None = None) -> int:
         ):
             try:
                 response = client.search(
-                    query, limit=max(1, min(100, args.limit)), categories=categories
+                    query,
+                    limit=max(1, min(100, args.limit)),
+                    categories=categories,
+                    date_range={
+                        "from": (_now().date() - timedelta(days=max(1, args.days))).isoformat(),
+                        "to": _now().date().isoformat(),
+                    },
                 )
                 research_results.extend(extract_search_items(response, source=source))
                 succeeded += 1
@@ -466,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
                 errors.append({"source": source, "error": str(exc)})
         print(json.dumps({"items": research_results, "errors": errors}, ensure_ascii=False, indent=2))
         return 0 if succeeded else 1
-    return run_research(client, out_dir, limit=max(1, min(100, args.limit)))
+    return run_research(\n        client, out_dir, limit=max(1, min(100, args.limit)), days=max(1, args.days)\n    )
 
 
 if __name__ == "__main__":
