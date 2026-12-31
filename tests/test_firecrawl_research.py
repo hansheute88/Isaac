@@ -115,7 +115,10 @@ class FirecrawlResearchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             result = run_model_radar(fake, Path(tmp), limit=5)
             self.assertEqual(result, 0)
-            self.assertTrue(list(Path(tmp).glob("model-provider-radar-*.md")))
+            reports = list(Path(tmp).glob("model-provider-radar-*.md"))
+            self.assertEqual(len(reports), 1)
+            report = reports[0].read_text(encoding="utf-8")
+            self.assertIn("model-a", report)
         endpoint_slugs = [
             call[2]["model"]
             for call in fake.calls
