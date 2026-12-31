@@ -1,109 +1,38 @@
 {
-  "generated_at": "2026-12-31T08:18:19.969407+00:00",
-  "count": 10,
+  "generated_at": "2026-12-31T16:38:12.001624+00:00",
+  "count": 2,
   "items": [
     {
-      "source": "arxiv",
-      "id": "2612.47959v1",
-      "title": "SparseMem: LLM-Free Sparse Retrieval for Long-Term Conversational Agent Memory",
-      "url": "http://arxiv.org/abs/2612.47959v1",
-      "published": "2026-12-30",
-      "summary": "Long-term memory for conversational agents can be formulated as retrieval under a budget, which selects evidence for a question from an extensive history. However, evidence is not always semantically similar to the question, so retrieval requires both semantic and structural information, including long-range relations ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.47747v1",
-      "title": "Placement, Not Variance: Redefining the Axis of Security for Multi-Agent AI Systems",
-      "url": "http://arxiv.org/abs/2612.47747v1",
-      "published": "2026-12-30",
-      "summary": "Multi-agent AI systems are usually hardened against adversarial content such as prompt injection, misinformation, or corrupted tool output by monitoring aggregate statistics such as how many agents are compromised or by treating the spread of their resistance levels as a risk signal. We show, both theoretically and on ",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.47304v1",
-      "title": "Multi-Hop Memory Propagation Attacks in Multi-Agent Systems",
-      "url": "http://arxiv.org/abs/2612.47304v1",
-      "published": "2026-12-29",
-      "summary": "Multi-agent systems have achieved remarkable success in solving complex tasks by enabling multiple large language model (LLM) agents to collaborate and go beyond the capabilities of a single agent. To support successful collaboration, agents now rely on persistent memory to retain information across interactions. Howev",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.47006v2",
-      "title": "MemResidue: Measuring Risk Propagation in Evolving Agent Memory",
-      "url": "http://arxiv.org/abs/2612.47006v2",
-      "published": "2026-12-29",
-      "summary": "Persistent memory reuses experience across tasks, creating a channel for risk to travel across memory updates. A safe current outcome can coexist with memory that retains source-related risk. We call this retained state memory residue. The MemResidue Test follows three tasks in Answer and Execution tracks, hides the or",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.48057v1",
-      "title": "Does the Decision Change When the Agent Does? A Shared Decision Ontology for LLM Agents",
-      "url": "http://arxiv.org/abs/2612.48057v1",
-      "published": "2026-12-30",
-      "summary": "Organisations run several language models and agent harnesses against the same business systems and replace them often. Each agent receives the knowledge that governs decisions in its own form, so the same case may be decided differently depending on the agent. We propose a shared decision ontology that is written once",
-      "meta": {}
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.47277v1",
-      "title": "Semantic-Agent: A Framework for Ontology Engineering with LLM-based Agents",
-      "url": "http://arxiv.org/abs/2612.47277v1",
-      "published": "2026-12-29",
-      "summary": "Language Models have demonstrated capabilities in ontology engineering and related tasks, including ontology exploration, editing, and alignment. In this work, we present Semantic-Agent, an open-source framework that enables language model agents to work with ontologies within a shared persistent workspace across a ran",
-      "meta": {}
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255189334",
-      "title": "Indian Legal: Central Acts Corpus (1838–2026)",
-      "url": "https://doi.org/10.5281/zenodo.25781126",
-      "published": "2026-12-30",
-      "summary": "Indian Legal: Central Acts Corpus (1838–2026) is an open, structured, machine-readable dataset of 917 Indian Central Acts (including the Constitution of India), containing 40,679 sections, 47,988 lossless RAG-ready chunks, and 2,629 bidirectional criminal law concordance mappings (IPC ↔ BNS, CrPC ↔ BNSS, and IEA ↔ BSA)",
+      "source": "lobsters",
+      "id": "emwepb",
+      "title": "The Alpha AXP: The memory model and atomic memory operations (2017)",
+      "url": "https://lobste.rs/s/emwepb/alpha_axp_memory_model_atomic_memory",
+      "published": "2026-12-31",
+      "summary": "",
       "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255214068",
-      "title": "You Secure CoreAI: Private CPU-Only Agentic Inference for Model Context Protocol (MCP) Tool-Calling via Prefix KV-Cache Reuse and Quantized Attention",
-      "url": "https://doi.org/10.5281/zenodo.25802102",
-      "published": "2026-12-30",
-      "summary": "Enterprise adoption of Model Context Protocol (MCP) agents connected to CRMs, ERPs, billing gateways, and clinical databases faces two acute barriers: regulatory data-residency constraints (such as Brazil's LGPD) that prohibit transmitting sensitive customer records to foreign LLM APIs, and prohibitive inference econom",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255238445",
-      "title": "How to Evaluate GEO Optimization Platforms for SMBs",
-      "url": "https://doi.org/10.5281/zenodo.25777399",
-      "published": "2026-12-30",
-      "summary": "Updated: 2026-12-30 A small team gets a report saying its brand showed up in ChatGPT. Nobody can say which buyer question triggered the mention, which engine was sampled, whether a competitor appeared in the same answer, or whether the number moved because the model changed. The practical question is which GEO platform",
-      "meta": {
-        "cited_by": 0
+        "score": 2,
+        "comments": 0,
+        "tags": [
+          "assembly",
+          "hardware"
+        ],
+        "article_url": "https://devblogs.microsoft.com/oldnewthing/20170817-00/?p=96835/"
       }
     },
     {
       "source": "lobsters",
-      "id": "0fidy2",
-      "title": "Please Do Not Install Code Generated By LLMs Into GNU Packages",
-      "url": "https://lobste.rs/s/0fidy2/please_do_not_install_code_generated_by",
+      "id": "szojpw",
+      "title": "Lobsters Interview with Doug Moen",
+      "url": "https://lobste.rs/s/szojpw/lobsters_interview_with_doug_moen",
       "published": "2026-12-31",
       "summary": "",
       "meta": {
-        "score": 4,
-        "comments": 0,
+        "score": 14,
+        "comments": 3,
         "tags": [
-          "ai",
-          "law"
+          "person"
         ],
-        "article_url": "https://www.gnu.org/philosophy/tentative-no-llm-code.html"
+        "article_url": "https://alexalejandre.com/interviews/doug-moen/"
       }
     }
   ],
