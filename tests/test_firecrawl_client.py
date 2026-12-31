@@ -74,6 +74,20 @@ class FirecrawlClientTests(unittest.TestCase):
             client.search("agent memory")
         self.assertNotIn("fc-private-secret", str(caught.exception))
 
+    def test_scrape_uses_v2_and_live_fetch_max_age(self):
+        seen = {}
+
+        def opener(request, timeout):
+            seen["url"] = request.full_url
+            seen["payload"] = json.loads(request.data.decode("utf-8"))
+            return FakeResponse({"success": True, "data": {"markdown": "page"}})
+
+        client = FirecrawlClient(api_key="fc-test-secret", opener=opener)
+        result = client.scrape("https://example.org/page", max_age=0)
+        self.assertEqual(result["data"]["markdown"], "page")
+        self.assertEqual(seen["url"], "https://api.firecrawl.dev/v2/scrape")
+        self.assertEqual(seen["payload"]["maxAge"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
