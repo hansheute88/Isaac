@@ -1,0 +1,74 @@
+name: Firecrawl Research Intelligence (6h)
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Research radar or model/provider comparison"
+        required: true
+        default: research
+        type: choice
+        options:
+          - research
+          - models
+
+permissions:
+  contents: write
+
+concurrency:
+  group: research-watch
+  cancel-in-progress: false
+
+jobs:
+  firecrawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        if: ${{ env.FIRECRAWL_API_KEY != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set digest worktree path
+        if: ${{ env.FIRECRAWL_API_KEY != '' }}
+        run: echo "RESEARCH_WATCH_WORKTREE=$RUNNER_TEMP/isaac-firecrawl-research" >> "$GITHUB_ENV"
+
+      - name: Prepare research-watch worktree
+        if: ${{ env.FIRECRAWL_API_KEY != '' }}
+        run: bash scripts/publish_research_watch.sh --prepare
+
+      - name: Collect research and developer results
+        if: ${{ env.FIRECRAWL_API_KEY != '' && (github.event_name == 'schedule' || inputs.mode == 'research') }}
+        run: python3 scripts/firecrawl_research.py --out "$RESEARCH_WATCH_WORKTREE/research_digests"
+
+      - name: Compare models and providers
+        if: ${{ env.FIRECRAWL_API_KEY != '' && github.event_name == 'workflow_dispatch' && inputs.mode == 'models' }}
+        run: python3 scripts/firecrawl_research.py --models --limit 20 --out "$RESEARCH_WATCH_WORKTREE/research_digests"
+
+      - name: Publish digest branch (never main)
+        if: ${{ env.FIRECRAWL_API_KEY != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/publish_research_watch.sh --publish
+
+      - name: Preserve output for recovery
+        if: ${{ always() && env.FIRECRAWL_API_KEY != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: isaac-firecrawl-research
+          path: ${{ env.RESEARCH_WATCH_WORKTREE }}/research_digests/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Explain skipped run
+        if: ${{ env.FIRECRAWL_API_KEY == '' }}
+        run: echo "::notice title=Firecrawl skipped::Add the FIRECRAWL_API_KEY repository secret to enable Firecrawl research."
