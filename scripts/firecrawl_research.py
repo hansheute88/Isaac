@@ -276,8 +276,8 @@ def render_model_report(rows: dict[str, list[dict[str, Any]]], *, observed_at: s
             "",
             "## Anbieter-Endpunkte der ausgewählten Open-Weight-Modelle",
             "",
-            "| Endpoint | Anbieter | Input / 1M | Output / 1M | Tokens/s | TTFT (s) |",
-            "|---|---|---:|---:|---:|---:|",
+            "| Modell-Slug | Endpoint | Anbieter | Input / 1M | Output / 1M | Tokens/s | TTFT (s) |",
+            "|---|---|---|---:|---:|---:|---:|",
         ]
     )
     endpoints = sorted(
@@ -295,8 +295,8 @@ def render_model_report(rows: dict[str, list[dict[str, Any]]], *, observed_at: s
         speed = (perf.get("output_speed_tokens_per_s") or {}).get("median")
         ttft = (perf.get("time_to_first_token_s") or {}).get("median")
         lines.append(
-            f"| {row.get('label') or 'n/a'} | {host.get('name') or 'n/a'} | "
-            f"{_money(pricing, 'input')} | {_money(pricing, 'output')} | "
+            f"| {row.get('requested_model_slug') or 'n/a'} | {row.get('label') or 'n/a'} | "
+            f"{host.get('name') or 'n/a'} | {_money(pricing, 'input')} | {_money(pricing, 'output')} | "
             f"{round(float(speed), 1) if speed is not None else 'n/a'} | "
             f"{round(float(ttft), 2) if ttft is not None else 'n/a'} |"
         )
@@ -376,7 +376,10 @@ def run_model_radar(
                 {"model": slug, "limit": 10},
             )
             responses[key] = response
-            endpoint_rows.extend(extract_records(response))
+            selected_endpoints = extract_records(response)
+            for endpoint in selected_endpoints:
+                endpoint.setdefault("requested_model_slug", slug)
+            endpoint_rows.extend(selected_endpoints)
         except (FirecrawlError, ValueError) as exc:
             errors[key] = str(exc)[:240]
 
