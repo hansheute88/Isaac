@@ -87,6 +87,7 @@ class FirecrawlClient:
         categories: Iterable[str] = (),
         lane: str = "instant",
         tool_detail: str = "compact",
+        date_range: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         query = str(query or "").strip()
         if not query:
@@ -106,6 +107,8 @@ class FirecrawlClient:
         category_rows = [str(item).strip() for item in categories if str(item).strip()]
         if category_rows:
             payload["categories"] = category_rows
+        if date_range:
+            payload["date"] = dict(date_range)
         if any(row["type"] == "alexandria" for row in source_rows):
             payload["toolDetail"] = tool_detail
         return self._post("search", payload)
