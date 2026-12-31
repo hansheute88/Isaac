@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "updated_at": "2026-12-30T12:32:25.410185+00:00",
+  "updated_at": "2026-12-31T01:13:11.861328+00:00",
   "last_run": {
-    "new_items": 6,
+    "new_items": 1,
     "sources": {
       "arxiv": 14,
       "github": 24,
@@ -49,6 +49,7 @@
     "digest-2026-12-26.md",
     "digest-2026-12-27.md",
     "digest-2026-12-29.md",
-    "digest-2026-12-30.md"
+    "digest-2026-12-30.md",
+    "digest-2026-12-31.md"
   ]
 }

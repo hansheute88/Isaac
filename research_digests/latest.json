@@ -1,82 +1,24 @@
 {
-  "generated_at": "2026-12-30T12:32:25.409768+00:00",
-  "count": 6,
+  "generated_at": "2026-12-31T01:13:11.861007+00:00",
+  "count": 1,
   "items": [
     {
       "source": "lobsters",
-      "id": "qhmynj",
-      "title": "Kol-Ot: an OpenType font that adds spoken Hebrew vowels offline",
-      "url": "https://lobste.rs/s/qhmynj/kol_ot_opentype_font_adds_spoken_hebrew",
+      "id": "kvklwz",
+      "title": "The NSA just dropped more info on cryptography breakthroughs and urging everyone to migrate to PQC",
+      "url": "https://lobste.rs/s/kvklwz/nsa_just_dropped_more_info_on",
       "published": "2026-12-30",
       "summary": "",
       "meta": {
         "score": 1,
-        "comments": 0,
+        "comments": 4,
         "tags": [
-          "design",
-          "show",
-          "web"
+          "ai",
+          "cryptography",
+          "security"
         ],
-        "article_url": "https://kol-ot.org/en/"
+        "article_url": "https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4687735/usg-follow-up-joint-statement-on-post-quantum-cryptography/"
       }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255044315",
-      "title": "LegacyERP-Bench: Routing LLM Agent Write Actions Under Asymmetric Financial Risk",
-      "url": "https://doi.org/10.5281/zenodo.25770533",
-      "published": "2026-12-29",
-      "summary": "Tool-calling LLM agents can turn unstructured business requests into writes on legacy systems, but a wrong refund is accepted silently, while sending every action to a person saves no time. We introduce LegacyERP-Bench, a deterministic, stateful sandbox of a legacy enterprise resource planning (ERP) system with strict ",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255078106",
-      "title": "What Agent Benchmark Scores Miss When Tools Are Repaired",
-      "url": "https://doi.org/10.48550/arxiv.2612.44186",
-      "published": "2026-12-28",
-      "summary": "Some tool-calling benchmarks grade an LLM agent by running its calls and a set of reference calls through the same simulated tools and comparing the results. If a tool is broken, both runs can fail in the same way. The results then match, and the agent passes even though, for example, no flight was booked. We ask wheth",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "openalex",
-      "id": "https://openalex.org/W7255102427",
-      "title": "How Many Agents Can an LLM Route Over? Accuracy, Latency, and Cost in a Production Multi-Agent Routing System",
-      "url": "https://arxiv.org/abs/2612.45484",
-      "published": "2026-12-28",
-      "summary": "With the rapid increase in sub-agents (tools, or skills), routing at scale becomes a critical bottleneck in building effective multi-agent systems. Listing all sub-agents in the native function-calling interface or prompts fails at scale due to limited context length, attention degradation, and prohibitive latency and ",
-      "meta": {
-        "cited_by": 0
-      }
-    },
-    {
-      "source": "lobsters",
-      "id": "qxr6vd",
-      "title": "Anthropic's hidden tracking tool in Claude",
-      "url": "https://lobste.rs/s/qxr6vd/anthropic_s_hidden_tracking_tool_claude",
-      "published": "2026-12-30",
-      "summary": "",
-      "meta": {
-        "score": 0,
-        "comments": 0,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://www.axios.com/2026/12/29/anthropic-backlash-claude-secret-tracking-tool"
-      }
-    },
-    {
-      "source": "arxiv",
-      "id": "2612.45785v1",
-      "title": "BaseQuant: High-Fidelity Quantisation for Local LLM Inference",
-      "url": "http://arxiv.org/abs/2612.45785v1",
-      "published": "2026-12-29",
-      "summary": "Local inference depends on quantisation: a standard laptop with 24 GB memory can hold a 27B model at 4-5 bits per weight, but not at full precision. Every quantised model deviates from the original, and in agentic use cases these deviations compound over many steps. BaseQuant builds quantised models that minimise the d",
-      "meta": {}
     }
   ],
   "source_errors": []
