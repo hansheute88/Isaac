@@ -195,7 +195,7 @@ def write_research_digest(
             lines.append(f"- {error['source']}: {error['error']}")
     lines.append("")
     with path.open("a", encoding="utf-8") as handle:
-        handle.write("\n".join(lines))
+        handle.write("\n".join(lines) + "\n")
     latest = {
         "generated_at": moment.isoformat(),
         "new_count": len(fresh),
@@ -451,21 +451,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         research_results = []
         errors = []
+        succeeded = 0
         for source, query, categories in (
             ("firecrawl_research", RESEARCH_QUERY, ["research"]),
             ("firecrawl_developer", DEVELOPER_QUERY, ["developer"]),
         ):
             try:
-                research_results.extend(
-                    extract_search_items(
-                        client.search(query, limit=max(1, min(100, args.limit)), categories=categories),
-                        source=source,
-                    )
+                response = client.search(
+                    query, limit=max(1, min(100, args.limit)), categories=categories
                 )
+                research_results.extend(extract_search_items(response, source=source))
+                succeeded += 1
             except FirecrawlError as exc:
                 errors.append({"source": source, "error": str(exc)})
         print(json.dumps({"items": research_results, "errors": errors}, ensure_ascii=False, indent=2))
-        return 0 if research_results else 1
+        return 0 if succeeded else 1
     return run_research(client, out_dir, limit=max(1, min(100, args.limit)))
 
 
