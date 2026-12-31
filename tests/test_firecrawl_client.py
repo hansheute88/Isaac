@@ -32,7 +32,7 @@ class FirecrawlClientTests(unittest.TestCase):
             return FakeResponse({"success": True, "data": {"web": []}})
 
         client = FirecrawlClient(api_key="fc-test-secret", opener=opener)
-        result = client.search("agent memory", limit=7, categories=["research"])
+        result = client.search("agent memory", limit=7, categories=["research"], date_range={"from": "2026-12-01", "to": "2026-12-31"})
 
         self.assertEqual(result["success"], True)
         self.assertEqual(seen["url"], "https://api.firecrawl.dev/v2/search")
@@ -40,6 +40,7 @@ class FirecrawlClientTests(unittest.TestCase):
         self.assertEqual(seen["payload"]["sources"], [{"type": "web"}])
         self.assertEqual(seen["payload"]["categories"], ["research"])
         self.assertEqual(seen["payload"]["limit"], 7)
+        self.assertEqual(seen["payload"]["date"], {"from": "2026-12-01", "to": "2026-12-31"})
 
     def test_alexandria_uses_only_supported_scrape_body(self):
         seen = {}
