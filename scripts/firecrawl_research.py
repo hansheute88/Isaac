@@ -405,8 +405,9 @@ def run_model_radar(
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     out_dir.mkdir(parents=True, exist_ok=True)
-    json_path = out_dir / f"model-provider-radar-{_now().date().isoformat()}.json"
-    md_path = out_dir / f"model-provider-radar-{_now().date().isoformat()}.md"
+    stamp = _now().strftime("%Y%m%dT%H%M%SZ")
+    json_path = out_dir / f"model-provider-radar-{stamp}.json"
+    md_path = out_dir / f"model-provider-radar-{stamp}.md"
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     report = render_model_report(rows, observed_at=observed_at)
     if errors:
