@@ -1,38 +1,56 @@
 {
-  "generated_at": "2026-12-31T16:38:12.001624+00:00",
-  "count": 2,
+  "generated_at": "2026-12-31T22:28:11.327990+00:00",
+  "count": 3,
   "items": [
     {
       "source": "lobsters",
-      "id": "emwepb",
-      "title": "The Alpha AXP: The memory model and atomic memory operations (2017)",
-      "url": "https://lobste.rs/s/emwepb/alpha_axp_memory_model_atomic_memory",
+      "id": "dfykch",
+      "title": "FOSSY 2026: Copyright is bad, actually, and maybe not all the LLMs are by Matthew Garrett",
+      "url": "https://lobste.rs/s/dfykch/fossy_2026_copyright_is_bad_actually",
       "published": "2026-12-31",
       "summary": "",
       "meta": {
-        "score": 2,
+        "score": 6,
         "comments": 0,
         "tags": [
-          "assembly",
-          "hardware"
+          "ai",
+          "video"
         ],
-        "article_url": "https://devblogs.microsoft.com/oldnewthing/20170817-00/?p=96835/"
+        "article_url": "https://www.youtube.com/watch?v=ec9bL6xDotI"
       }
     },
     {
       "source": "lobsters",
-      "id": "szojpw",
-      "title": "Lobsters Interview with Doug Moen",
-      "url": "https://lobste.rs/s/szojpw/lobsters_interview_with_doug_moen",
+      "id": "calwi4",
+      "title": "From Finding Bugs to Shipping Fixes: Scaling Firefox Security in the Age of LLMs",
+      "url": "https://lobste.rs/s/calwi4/from_finding_bugs_shipping_fixes_scaling",
       "published": "2026-12-31",
       "summary": "",
       "meta": {
-        "score": 14,
-        "comments": 3,
+        "score": 1,
+        "comments": 0,
         "tags": [
-          "person"
+          "browsers",
+          "security",
+          "video"
         ],
-        "article_url": "https://alexalejandre.com/interviews/doug-moen/"
+        "article_url": "https://media.ccc.de/v/40c3-3109-from-finding-bugs-to-shipping-fixes-scaling-firefox-security-in-the-age-of-llms"
+      }
+    },
+    {
+      "source": "lobsters",
+      "id": "wmwpyr",
+      "title": "ChatGPT Desktop uploads local code with training and analytics off",
+      "url": "https://lobste.rs/s/wmwpyr/chatgpt_desktop_uploads_local_code_with",
+      "published": "2026-12-31",
+      "summary": "",
+      "meta": {
+        "score": 8,
+        "comments": 2,
+        "tags": [
+          "security"
+        ],
+        "article_url": "https://mooth.ai/blog/chatgpt-desktop-privacy-switch-bypass"
       }
     }
   ],
