@@ -19,6 +19,8 @@ services:
         value: "0.0.0.0"
       - key: ISAAC_DISABLE_VECTOR_MEMORY
         value: "1"
+      - key: ISAAC_WATCH_INTERVAL_S
+        value: "3600"
       - key: ACTIVE_PROVIDER
         value: groq
       - key: GROQ_MODEL

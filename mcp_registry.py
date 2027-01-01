@@ -27,6 +27,10 @@ MCP_TOOL_PRIVILEGES: Dict[str, str] = {
     "isaac.autonomy_evaluate": "read_memory",
     "isaac.notification_send": "chat_response",
     "isaac.skills": "read_memory",
+    "isaac.motherduck_query": "read_memory",
+    "isaac.motherduck_list_databases": "read_memory",
+    "isaac.motherduck_list_tables": "read_memory",
+    "isaac.motherduck_execute": "write_memory",
 }
 
 MCP_RESOURCE_PRIVILEGES: Dict[str, str] = {
@@ -643,6 +647,30 @@ def _run_browser_action(action: str = "open", url: str = "", **kwargs) -> Dict[s
     }
 
 
+def _motherduck_query(**kwargs) -> Dict[str, Any]:
+    from motherduck_mcp import motherduck_query
+
+    return motherduck_query(**kwargs)
+
+
+def _motherduck_list_databases(**kwargs) -> Dict[str, Any]:
+    from motherduck_mcp import motherduck_list_databases
+
+    return motherduck_list_databases(**kwargs)
+
+
+def _motherduck_list_tables(**kwargs) -> Dict[str, Any]:
+    from motherduck_mcp import motherduck_list_tables
+
+    return motherduck_list_tables(**kwargs)
+
+
+def _motherduck_execute(**kwargs) -> Dict[str, Any]:
+    from motherduck_mcp import motherduck_execute
+
+    return motherduck_execute(**kwargs)
+
+
 _registry: MCPRegistry | None = None
 
 
@@ -827,6 +855,73 @@ def _register_defaults(reg: MCPRegistry):
             "required_privilege": MCP_TOOL_PRIVILEGES["isaac.run_browser_action"],
         },
         handler=_run_browser_action,
+    )
+
+    reg.register_tool(
+        "isaac.motherduck_query",
+        {
+            "description": "Führt eine lesende SELECT-Abfrage auf MotherDuck aus (read-only, Zeilenlimit).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "database": {"type": "string", "description": "MotherDuck-Datenbank"},
+                    "sql": {"type": "string", "description": "Lesende SELECT-Anweisung"},
+                    "max_rows": {"type": "integer", "description": "Optionales Zeilenlimit"},
+                },
+                "required": ["database", "sql"],
+            },
+            "required_privilege": MCP_TOOL_PRIVILEGES["isaac.motherduck_query"],
+        },
+        handler=_motherduck_query,
+    )
+    reg.register_tool(
+        "isaac.motherduck_list_databases",
+        {
+            "description": "Listet MotherDuck-Datenbanken auf (read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "keywords": {"type": "string"},
+                    "limit": {"type": "integer"},
+                },
+            },
+            "required_privilege": MCP_TOOL_PRIVILEGES["isaac.motherduck_list_databases"],
+        },
+        handler=_motherduck_list_databases,
+    )
+    reg.register_tool(
+        "isaac.motherduck_list_tables",
+        {
+            "description": "Listet Tabellen einer MotherDuck-Datenbank auf (read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "database": {"type": "string"},
+                    "schema": {"type": "string"},
+                    "keywords": {"type": "string"},
+                    "limit": {"type": "integer"},
+                },
+                "required": ["database"],
+            },
+            "required_privilege": MCP_TOOL_PRIVILEGES["isaac.motherduck_list_tables"],
+        },
+        handler=_motherduck_list_tables,
+    )
+    reg.register_tool(
+        "isaac.motherduck_execute",
+        {
+            "description": "Ruft ein MotherDuck-Schreibtool auf (nur mit ISAAC_MCP_ALLOW_WRITE=1 und Privilege-Gate).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "tool": {"type": "string"},
+                    "arguments": {"type": "object"},
+                },
+                "required": ["tool"],
+            },
+            "required_privilege": MCP_TOOL_PRIVILEGES["isaac.motherduck_execute"],
+        },
+        handler=_motherduck_execute,
     )
 
     reg.register_resource(

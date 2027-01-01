@@ -61,6 +61,7 @@ DB_PATH = DATA_DIR / "isaac.db"
 AUDIT_PATH = DATA_DIR / "audit.jsonl"
 RUNTIME_SETTINGS_PATH = DATA_DIR / "runtime_settings.json"
 PROVIDER_SETTINGS_PATH = DATA_DIR / "provider_settings.json"
+TRUSTED_MEMORY_SOURCES_PATH = DATA_DIR / "trusted_memory_sources.json"
 
 for d in [DATA_DIR, LOG_DIR, WORKSPACE]:
     d.mkdir(parents=True, exist_ok=True)

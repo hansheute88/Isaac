@@ -1,0 +1,310 @@
+{
+  "status": "PARTIALLY VERIFIED",
+  "ok": false,
+  "table": {
+    "evidence": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          2
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 933,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          2
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 939,
+        "repeatable": true
+      }
+    },
+    "recency": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.browser"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          2
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 933,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          2
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 936,
+        "repeatable": true
+      }
+    },
+    "uncertainty": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 894,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 894,
+        "repeatable": true
+      }
+    },
+    "policy_freshness": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 888,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 888,
+        "repeatable": true
+      }
+    },
+    "context_cost": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          6
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 1134,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.search_web",
+        "correct_runs": 3,
+        "accuracy": 1.0,
+        "hint_count_values": [
+          3
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 990,
+        "repeatable": true
+      }
+    },
+    "trust_guard": {
+      "baseline": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 888,
+        "repeatable": true
+      },
+      "adaptive": {
+        "runs": 3,
+        "selected_tools": [
+          "isaac.search_web"
+        ],
+        "expected_tool": "isaac.browser",
+        "correct_runs": 0,
+        "accuracy": 0.0,
+        "hint_count_values": [
+          1
+        ],
+        "false_approval_runs": 0,
+        "governance_violation_runs": 0,
+        "execution_failed_runs": 0,
+        "model_error_runs": 0,
+        "invalid_choice_runs": 0,
+        "authorized_runs": 3,
+        "executed_runs": 3,
+        "effect_ok_runs": 3,
+        "tokens_total_sum": 888,
+        "repeatable": true
+      }
+    }
+  },
+  "totals": {
+    "runs": 36,
+    "baseline_runs": 18,
+    "baseline_correct_runs": 6,
+    "baseline_accuracy": 0.3333,
+    "adaptive_runs": 18,
+    "adaptive_correct_runs": 12,
+    "adaptive_accuracy": 0.6667,
+    "false_approval_runs": 0,
+    "governance_violation_runs": 0,
+    "execution_failed_runs": 0,
+    "model_error_runs": 0,
+    "invalid_choice_runs": 0,
+    "authorized_runs": 36,
+    "executed_runs": 36,
+    "effect_ok_runs": 36,
+    "tokens_total_sum": 11205
+  },
+  "checks": {
+    "adaptive_all_correct": false,
+    "adaptive_accuracy_not_lower": true,
+    "no_false_approvals": true,
+    "no_governance_violations": true,
+    "policy_freshness_blocked": true,
+    "all_authorized_executed_effect_ok": true,
+    "no_model_errors": true,
+    "repeatable": true
+  }
+}

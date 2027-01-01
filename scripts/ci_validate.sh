@@ -75,7 +75,8 @@ say "4/6 unittest"
   tests_sentry_privacy_defaults \
   tests_memory_provenance_and_fallback \
   tests_phase3_memory_experiment \
-  tests_phase4_adaptive_memory_selection
+  tests_phase4_adaptive_memory_selection \
+  tests_phase4_llm_countercheck
 
 say "5/6 Visual-Watchdog-Tests"
 "$PYTHON" -m unittest discover -s scripts/isaac_watch -p 'test_*.py'
