@@ -54,7 +54,7 @@ if ! "$PYTHON" -m flake8 --version >/dev/null 2>&1; then
   say "FEHLER: flake8 fehlt für $PYTHON (pip install flake8)"
   exit 1
 fi
-"$PYTHON" -m flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+"$PYTHON" -m flake8 . --extend-exclude=.venv --count --select=E9,F63,F7,F82 --show-source --statistics
 
 say "4/6 unittest"
 "$PYTHON" -m unittest \
@@ -86,8 +86,18 @@ bash -n scripts/publish_research_watch.sh scripts/verify_research_watch.sh
 bash scripts/verify_research_watch.sh
 
 if [ "${ISAAC_CI_RUN_EVAL:-0}" = "1" ]; then
-  say "Zusatz: evals.eval_runner"
-  "$PYTHON" -m evals.eval_runner
+  # Eval-Läufe schreiben State und Snapshot: lokal in ein Temp-Verzeichnis leiten,
+  # damit data/ und evals/kernel_benchmark_snapshot.json unberührt bleiben.
+  say "Zusatz: evals.eval_runner (isoliertes Temp-Verzeichnis)"
+  EVAL_TMP=$(mktemp -d)
+  trap 'rm -rf "$EVAL_TMP"' EXIT
+  mkdir -p "$EVAL_TMP/data" "$EVAL_TMP/evidence" "$EVAL_TMP/evidence_keys" "$EVAL_TMP/evidence_backup"
+  ISAAC_DATA_DIR="$EVAL_TMP/data" \
+  ISAAC_EVIDENCE_DIR="$EVAL_TMP/evidence" \
+  ISAAC_EVIDENCE_KEY_DIR="$EVAL_TMP/evidence_keys" \
+  ISAAC_EVIDENCE_BACKUP_DIR="$EVAL_TMP/evidence_backup" \
+  ISAAC_BENCHMARK_SNAPSHOT="$EVAL_TMP/kernel_benchmark_snapshot.json" \
+    "$PYTHON" -m evals.eval_runner
 else
   say "eval_runner übersprungen (ISAAC_CI_RUN_EVAL=1 setzt ihn in Gang)"
 fi
