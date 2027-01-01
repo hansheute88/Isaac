@@ -1,5 +1,6 @@
 # Isaac CI — mirrors local validation from AGENTS.md
-# py_compile → sanity_check.py → unittest (not pytest)
+# Canonical validation: bash scripts/ci_validate.sh
+# py_compile → sanity_check.py → flake8 → unittest (not pytest) → eval (3.11)
 
 name: Python package
 
@@ -41,54 +42,11 @@ jobs:
           pip install --retries 5 --timeout 60 flake8
           if [ -f requirements.txt ]; then pip install --retries 5 --timeout 60 -r requirements.txt; fi
 
-      - name: Compile core modules
-        run: |
-          python -m py_compile \
-            isaac_core.py executor.py low_complexity.py memory.py \
-            relay.py logic.py watchdog.py task_checkpoint.py \
-            isaac_runtime_audit.py motivation.py file_access.py owner_action.py browser.py \
-            isaac_mcp.py tool_runtime.py goal_store.py goal_inquiry.py learning_engine.py \
-            task_tool_state.py isaac_sentry.py
-
-      - name: Sanity check
-        run: python sanity_check.py
-
-      - name: Lint with flake8
-        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-
-      - name: Run test suite
-        run: |
-          python -m unittest \
-            tests_phase_a_stabilization \
-            tests_state_io \
-            tests_provider_configuration \
-            tests_local_llm_start \
-            tests_loyal_local_start \
-            tests_loyal_gegenprobe \
-            tests_isaac20_capabilities \
-            tests_isaac20_causal \
-            tests_jules_agent \
-            tests_isaac_30day_evidence \
-            tests_isaac_runtime_audit \
-            tests_key_health \
-            tests_goal_completion \
-            tests_prove_the_kernel \
-            tests_sentry_privacy_defaults \
-            tests_memory_provenance_and_fallback \
-            tests_phase3_memory_experiment \
-            tests_phase4_adaptive_memory_selection \
-            tests_phase4_llm_countercheck
-
-      - name: Run visual watchdog tests
-        run: python -m unittest discover -s scripts/isaac_watch -p 'test_*.py'
-
-      - name: Verify research publication in scratch repositories
-        run: |
-          bash -n scripts/publish_research_watch.sh scripts/verify_research_watch.sh
-          bash scripts/verify_research_watch.sh
-
-      # Same harness on every interpreter only repeats ~40s of work.
-      # Unit tests stay on 3.9, 3.10 and 3.11.
-      - name: Run eval harness
-        if: matrix.python-version == '3.11'
-        run: python -m evals.eval_runner
+      # Same script as local validation (AGENTS.md → Build, Test, and Development Commands).
+      # py_compile → sanity_check.py → flake8 → unittest/watchdog/research checks → eval (3.11).
+      - name: Run shared validation
+        env:
+          # Same harness on every interpreter only repeats ~40s of work.
+          # Unit tests stay on 3.9, 3.10 and 3.11.
+          ISAAC_CI_RUN_EVAL: ${{ matrix.python-version == '3.11' && '1' || '0' }}
+        run: bash scripts/ci_validate.sh
