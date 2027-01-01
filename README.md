@@ -12,12 +12,16 @@ Die Repository-Kontextdateien, Architekturregeln, Sicherheitsprinzipien, Arbeits
 
 Das KI-Modell ist ein Werkzeug zur Ausführung, nicht die autoritative Quelle für Architektur, Sicherheit oder Systemlogik.
 
-## Aktueller Stand (kanonisch · Stand 2026-08)
+## Aktueller Stand (kanonisch · Stand 2027-01-01)
 
 | Bereich | Status |
 |---------|--------|
-| Phase 1–4 (Stabilize → Connect) | ✅ |
+| Phase 1–4 (Stabilize → Connect) | abgeschlossen (historische Meilensteine; **nicht** gleichbedeutend mit Gesamtabschluss) |
+| Laufender Fokus | Konsolidierung Track C (Core-Verhalten, Gedächtnis, Validierung) |
+| Isaac 2.0 Runtime (R/W/X, Causal, Guardrails) | auf `main` integriert; 30-Tage-Evidenz-/Proof-Lauf offen |
 | Evolution 2.0 + Goal-Autonomie S0–S4 | ✅ |
+| MotherDuck MCP | gemergt, optional und standardmäßig **aus** (Token nötig; Writes nur mit `ISAAC_MCP_ALLOW_WRITE=1`) |
+| Externe Memory-Adapter (Mem0/Cognee/Letta/…) | optional, standardmäßig **aus** (Opt-in per Env) |
 | Pipeline | `classify → retrieve → strategy → task → execute → evaluate → memory` |
 | Native Coding (Aider-**Muster**, kein Package) | ✅ `repo_map.py` · `code_edit.py` · `git_ops.py` |
 | Eval-Harness (lokal) | `ISAAC_DISABLE_VECTOR_MEMORY=1 python3 -m evals.eval_runner` → **130/130** |

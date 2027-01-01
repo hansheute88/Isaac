@@ -4,7 +4,7 @@
 > Repository: https://github.com/hansheute88/isaac
 > Konsolidiert aus `MASTER_ARBEITSANWEISUNG_PROMPT.md`, READMEs, Leitdateien und Architekturdocs.
 >
-> **Agent-Tool-Kompatibilität:** `AGENTS.md` ist die einzige bearbeitbare Quelle. `AGENT.md` ist ein Symlink auf diese Datei (agents.md-Format).
+> **Agent-Tool-Kompatibilität:** `AGENTS.md` ist die einzige bearbeitbare Quelle. `AGENT.md` ist eine kurze Verweisdatei auf diese Datei (agents.md-Format).
 
 ---
 
