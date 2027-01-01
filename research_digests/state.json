@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2027-01-01T11:38:36.482018+00:00",
+  "updated_at": "2027-01-01T19:25:39.170427+00:00",
   "last_run": {
-    "new_items": 7,
+    "new_items": 1,
     "sources": {
       "arxiv": 14,
       "github": 24,
-      "hackernews": 2,
-      "lobsters": 6,
+      "hackernews": 1,
+      "lobsters": 9,
       "openalex": 3
     },
     "topics": [
