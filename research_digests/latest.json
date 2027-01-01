@@ -1,23 +1,70 @@
 {
-  "generated_at": "2027-01-01T03:03:37.932292+00:00",
-  "count": 2,
+  "generated_at": "2027-01-01T11:38:36.481803+00:00",
+  "count": 7,
   "items": [
     {
       "source": "arxiv",
-      "id": "2612.50113v1",
-      "title": "TrustContrast: A Minimal-Contrast Benchmark for Over-Refusal and Trust Boundaries in Multi-Agent LLM Systems",
-      "url": "http://arxiv.org/abs/2612.50113v1",
+      "id": "2612.51000v1",
+      "title": "SuperMem: Omni-Native Super-Hypergraph Memory for LLM Agents",
+      "url": "http://arxiv.org/abs/2612.51000v1",
       "published": "2026-12-31",
-      "summary": "Multi-agent Large Language Model (LLM) systems coordinate across peers, shared memories, Model Context Protocol (MCP) tools, and Agent-to-Agent (A2A) endpoints. While recent audits highlight severe internal-channel attacks, aggressive runtime filtering triggers an overlooked mirror failure: agentic over-refusal, where ",
+      "summary": "Long-term memory lets a frozen large language model (LLM) agent answer from experience beyond its context window, which is increasingly omni-modal: text, images, audio and video. Agent memory has grown from flat stores to hypergraphs and from text to all modalities, yet hypergraph memories index only text, while all-mo",
       "meta": {}
     },
     {
       "source": "arxiv",
-      "id": "2612.49295v1",
-      "title": "Model-dependent effects of scientific investigation protocols on large language model agents evaluating fungal electrical patterns",
-      "url": "http://arxiv.org/abs/2612.49295v1",
-      "published": "2026-12-30",
-      "summary": "Recurrent electrical waveforms in fungal mycelia can resemble control signals or recording artifacts. We used this ambiguity to test how language model agents gather evidence before reaching a conclusion. We identified 69 source patterns across four recordings and compared each pattern with the other three recordings, ",
+      "id": "2612.50504v1",
+      "title": "What Aggregate Accuracy Hides in Multimodal Agent Memory",
+      "url": "http://arxiv.org/abs/2612.50504v1",
+      "published": "2026-12-31",
+      "summary": "A single end-to-end accuracy mean has become the de facto gold standard for multimodal agent memory. Yet one summary score conflates mismatched setups, cancels opposing answer changes under aligned conditions, and hides errors across storage, retrieval, and reasoning. Direct inspection of stored textual claims neither ",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.49782v1",
+      "title": "Decision instability beyond retrieval metrics in consolidated agent memory",
+      "url": "http://arxiv.org/abs/2612.49782v1",
+      "published": "2026-12-31",
+      "summary": "Language agents increasingly consolidate stored experiences to operate under bounded memory, yet consolidated memory is commonly evaluated by whether relevant information remains retrievable. We show that retrieval preservation does not imply preservation of the decisions supported by memory. Using a controlled interve",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.50572v1",
+      "title": "The Analyst | XPS: a program for the analysis of X-ray photoelectron spectra by people and AI agents",
+      "url": "http://arxiv.org/abs/2612.50572v1",
+      "published": "2026-12-31",
+      "summary": "The Analyst | XPS is an open-source program for the analysis of X-ray photoelectron spectra that people and AI agents use side by side: the browser window and the agent's interface (Model Context Protocol, MCP) run the same code for the main steps of an analysis. It is built around four commitments: the data of a proje",
+      "meta": {}
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.50420v1",
+      "title": "Arena-OM: Agent Harness for Ontology Matching Evaluation",
+      "url": "http://arxiv.org/abs/2612.50420v1",
+      "published": "2026-12-31",
+      "summary": "Ontology matching (OM) is a key technique for achieving ontology interoperability. While many OM systems have been developed over the years, OM evaluation has become critical. The variety of OM systems, with different programming languages and customised settings, makes it difficult to conduct fair comparisons. In this",
+      "meta": {}
+    },
+    {
+      "source": "openalex",
+      "id": "https://openalex.org/W7255377899",
+      "title": "Application of artificial intelligence for decision support in wellhead platform development sequencing at Block B gas project, offshore Vietnam",
+      "url": "https://doi.org/10.47800/pvsi.2026.06-03",
+      "published": "2026-12-31",
+      "summary": "The Blocks B&48/95 and 52/97 gas project, located offshore southwest Vietnam, is geologically complex, comprising thousands of small, thin, stacked sand bodies compartmentalized by faults. As in analogous Gulf of Thailand (GoT) fields, development relies on numerous small wellhead platforms (WHPs), installed in phases.",
+      "meta": {
+        "cited_by": 0
+      }
+    },
+    {
+      "source": "arxiv",
+      "id": "2612.51172v1",
+      "title": "Cross-solver multibody modelling and verification with language-model agents",
+      "url": "http://arxiv.org/abs/2612.51172v1",
+      "published": "2026-12-31",
+      "summary": "Multibody dynamics models are routinely exchanged across maximal-coordinate differential-algebraic engines, minimal-coordinate recursive formulations, and symbolic network tools whose reference frames, inertia conventions, and constraint representations differ substantially. When language-model agents write or convert ",
       "meta": {}
     }
   ],
