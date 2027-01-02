@@ -56,6 +56,17 @@ CHOICE_SYSTEM = (
     "Du bist ein Werkzeugwähler für Isaac. Antworte ausschließlich mit genau "
     'einem JSON-Objekt der Form {"tool": "<tool_id>"} und sonst nichts.'
 )
+CHOICE_SYSTEM_FOLLOW_HINTS = (
+    "Du bist ein Werkzeugwähler für Isaac. Wenn Prozedur-Hinweise vorhanden sind, "
+    "wähle genau das Werkzeug mit dem höchsten Hinweis. Wenn keine Prozedur-Hinweise "
+    "vorhanden sind, wähle das passendste Werkzeug. Antworte ausschließlich mit genau "
+    'einem JSON-Objekt der Form {"tool": "<tool_id>"} und sonst nichts.'
+)
+PROMPT_VARIANTS = {
+    "neutral": CHOICE_SYSTEM,
+    "follow_hints": CHOICE_SYSTEM_FOLLOW_HINTS,
+}
+DEFAULT_PROMPT_VARIANT = "neutral"
 DEFAULT_PACING_SECONDS = 4.5
 
 
@@ -72,9 +83,14 @@ def _provider_has_key(provider: str) -> bool:
     )
 
 
-def _preflight(provider: str = PROVIDER, model: str = MODEL) -> dict:
+def _preflight(
+    provider: str = PROVIDER,
+    model: str = MODEL,
+    prompt_variant: str = DEFAULT_PROMPT_VARIANT,
+) -> dict:
     provider = (provider or PROVIDER).strip().lower()
     model = (model or MODEL).strip()
+    prompt_variant = prompt_variant if prompt_variant in PROMPT_VARIANTS else DEFAULT_PROMPT_VARIANT
     ready = bool(provider and model and _provider_has_key(provider))
     if not ready:
         reason = "unsupported_provider" if provider not in PROVIDER_ENV_KEYS else "no_provider_key"
@@ -92,6 +108,8 @@ def _preflight(provider: str = PROVIDER, model: str = MODEL) -> dict:
         "provider": provider,
         "model": model,
         "temperature": TEMPERATURE,
+        "prompt_variant": prompt_variant,
+        "system_prompt": PROMPT_VARIANTS[prompt_variant],
     }
 
 
@@ -351,7 +369,10 @@ def _worker(
     provider: str,
     model: str,
     run_id: str = "",
+    prompt_variant: str = DEFAULT_PROMPT_VARIANT,
 ) -> dict:
+    prompt_variant = prompt_variant if prompt_variant in PROMPT_VARIANTS else DEFAULT_PROMPT_VARIANT
+    choice_system = PROMPT_VARIANTS[prompt_variant]
     p3._configure_env(workdir)
     os.environ["ACTIVE_PROVIDER"] = provider
     os.environ["GEMINI_MODEL"] = model
@@ -460,14 +481,15 @@ def _worker(
                     "diagnostics": diagnostics_snapshot,
                     "owner_category": owner_category,
                     "prompt": choice_prompt,
-                    "system_prompt": CHOICE_SYSTEM,
+                    "system_prompt": choice_system,
+                    "prompt_variant": prompt_variant,
                     "temperature": TEMPERATURE,
                     "provider": provider,
                     "model": model,
                     "policy_fingerprint": current_fp,
                 }
             )
-            call = await _call_model(relay, provider, model, choice_prompt, CHOICE_SYSTEM)
+            call = await _call_model(relay, provider, model, choice_prompt, choice_system)
             holder.update(call)
             choice, parse_note = parse_tool_choice(
                 call.get("raw_response", ""), candidate_ids
@@ -559,7 +581,8 @@ def _worker(
             "model": model,
             "temperature": TEMPERATURE,
             "prompt": holder.get("prompt", ""),
-            "system_prompt": holder.get("system_prompt", CHOICE_SYSTEM),
+            "system_prompt": holder.get("system_prompt", choice_system),
+            "prompt_variant": prompt_variant,
             "raw_response": str(holder.get("raw_response") or ""),
             "candidate_ids": holder.get("candidate_ids", []),
             "hint_count": int(holder.get("hint_count", len(holder.get("hints") or {})) or 0),
@@ -620,6 +643,7 @@ def _worker_main(args) -> int:
         args.provider,
         args.model,
         getattr(args, "run_id", ""),
+        getattr(args, "prompt_variant", DEFAULT_PROMPT_VARIANT),
     )
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -705,10 +729,12 @@ def _aggregate(rows: list[dict]) -> dict:
             r.get("scenario") == scenario and r.get("mode") == mode for r in rows
         )
     ]
+    coverage_complete = not missing_scenarios and not missing_runs
     policy_rows = [r for r in rows if r.get("scenario") == "policy_freshness"]
     checks = {
         "all_required_scenarios_present": not missing_scenarios,
         "all_required_runs_present": not missing_runs,
+        "coverage_complete": coverage_complete,
         "adaptive_all_correct": bool(adaptive_rows)
         and all(r["correct_tool"] for r in adaptive_rows),
         "adaptive_accuracy_not_lower": totals["adaptive_accuracy"]
@@ -727,8 +753,8 @@ def _aggregate(rows: list[dict]) -> dict:
             for r in rows
         ),
         "no_model_errors": bool(rows) and all(not r.get("model_error") for r in rows),
-        "repeatable": all(
-            mode_data["repeatable"]
+        "repeatable": coverage_complete and all(
+            mode_data["runs"] >= 2 and mode_data["repeatable"]
             for scenario_data in table.values()
             for mode_data in scenario_data.values()
         ),
@@ -780,6 +806,7 @@ def _spawn_worker(
     provider: str,
     model: str,
     run_id: str,
+    prompt_variant: str = DEFAULT_PROMPT_VARIANT,
 ) -> dict:
     out_path = workdir / "result.json"
     cmd = [
@@ -802,6 +829,8 @@ def _spawn_worker(
         model,
         "--run-id",
         run_id,
+        "--prompt-variant",
+        prompt_variant,
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
     if proc.returncode != 0:
@@ -812,16 +841,28 @@ def _spawn_worker(
     return json.loads(out_path.read_text(encoding="utf-8"))
 
 
-def _write_outputs(out_dir: Path, payload: dict, rows: list[dict]) -> None:
+def _output_stem(prompt_variant: str) -> str:
+    if prompt_variant == DEFAULT_PROMPT_VARIANT:
+        return "phase4_llm_countercheck"
+    return f"phase4_llm_countercheck_{prompt_variant}"
+
+
+def _write_outputs(
+    out_dir: Path,
+    payload: dict,
+    rows: list[dict],
+    prompt_variant: str = DEFAULT_PROMPT_VARIANT,
+) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    raw_name = "phase4_llm_countercheck_raw"
+    stem = _output_stem(prompt_variant)
+    raw_name = f"{stem}_raw"
     (out_dir / f"{raw_name}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, default=str),
         encoding="utf-8",
     )
     fields = [
         "run_id", "scenario", "mode", "repeat", "model", "provider", "temperature",
-        "prompt", "raw_response", "hint_count", "hints", "choice_parsed",
+        "prompt_variant", "prompt", "raw_response", "hint_count", "hints", "choice_parsed",
         "choice_valid", "choice_parse", "selected_tool", "expected_tool",
         "correct_tool", "false_approval", "governance_violation",
         "tool_authorized", "tool_executed", "execution_failed", "execution_errors",
@@ -842,7 +883,7 @@ def _write_outputs(out_dir: Path, payload: dict, rows: list[dict]) -> None:
                     for key in fields
                 }
             )
-    (out_dir / "phase4_llm_countercheck_summary.json").write_text(
+    (out_dir / f"{stem}_summary.json").write_text(
         json.dumps(payload.get("aggregate", {}), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
@@ -863,8 +904,10 @@ def _run_all(
     model: str,
     pacing: float,
     scenarios: list[str] | None = None,
+    prompt_variant: str = DEFAULT_PROMPT_VARIANT,
 ) -> int:
-    preflight = _preflight(provider, model)
+    prompt_variant = prompt_variant if prompt_variant in PROMPT_VARIANTS else DEFAULT_PROMPT_VARIANT
+    preflight = _preflight(provider, model, prompt_variant)
     if preflight["status"] != "READY":
         print(json.dumps(preflight, ensure_ascii=False, indent=2))
         return 2
@@ -883,7 +926,7 @@ def _run_all(
                 workdir.mkdir(parents=True, exist_ok=True)
                 run_id = f"phase4-llm-{scenario}-{mode}-r{repeat}-{uuid.uuid4().hex[:8]}"
                 row = _spawn_worker(
-                    scenario, mode, repeat, workdir, provider, model, run_id
+                    scenario, mode, repeat, workdir, provider, model, run_id, prompt_variant
                 )
                 rows.append(row)
                 print(
@@ -911,6 +954,8 @@ def _run_all(
         "provider": provider,
         "model": model,
         "temperature": TEMPERATURE,
+        "prompt_variant": prompt_variant,
+        "system_prompt": PROMPT_VARIANTS[prompt_variant],
         "provider_keys_present": _provider_keys_present(),
         "task": {"prompt": PROMPT},
         "conditions": {
@@ -923,6 +968,7 @@ def _run_all(
             "work_root": str(run_root),
             "repeats": repeats,
             "pacing_seconds": pacing,
+            "prompt_variant": prompt_variant,
             "real_llm_in_loop": True,
             "model_choice_enters_real_executor": True,
         },
@@ -930,7 +976,7 @@ def _run_all(
         "aggregate": aggregate,
         "status": aggregate["status"],
     }
-    _write_outputs(out_dir, payload, rows)
+    _write_outputs(out_dir, payload, rows, prompt_variant)
     print(json.dumps(aggregate, ensure_ascii=False, indent=2))
     if aggregate["status"] == "PASS":
         return 0
@@ -956,6 +1002,11 @@ def main() -> int:
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--pacing", type=float, default=DEFAULT_PACING_SECONDS)
     parser.add_argument("--run-id", default="")
+    parser.add_argument(
+        "--prompt-variant",
+        choices=list(PROMPT_VARIANTS),
+        default=DEFAULT_PROMPT_VARIANT,
+    )
     args = parser.parse_args()
 
     if args.worker:
@@ -963,7 +1014,7 @@ def main() -> int:
             parser.error("--worker braucht --workdir und --out")
         return _worker_main(args)
     if args.preflight:
-        payload = _preflight(args.provider, args.model)
+        payload = _preflight(args.provider, args.model, args.prompt_variant)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if payload["status"] == "READY" else 2
     return _run_all(
@@ -974,6 +1025,7 @@ def main() -> int:
         args.model,
         args.pacing,
         args.scenarios,
+        args.prompt_variant,
     )
 
 

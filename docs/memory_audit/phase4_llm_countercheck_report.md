@@ -2,11 +2,14 @@
 
 Datum: 2026-12-27
 Branch: `feature/research-radar-memory-admission-stale-policy-20261223`
-Basis-Commit: `d66abfc` (PR #88, Draft, Basis `main`)
+Basis-Commit: `53faee1` (Feature-Branch; aufgebaut auf `main` `0a6fb85`)
+Rohdaten-Lauf: `d66abfc` (gleicher Baum; nach Rebase auf `0a6fb85` als `53faee1` gepusht)
 Skript: `scripts/phase4_llm_countercheck.py`
 Tests: `tests_phase4_llm_countercheck.py` (im CI-Workflow `python-package.yml`)
 Rohdaten: `docs/memory_audit/phase4_llm_countercheck_raw.json`,
 `phase4_llm_countercheck_raw.csv`, `phase4_llm_countercheck_summary.json`
+Zweiter Lauf (`follow_hints`): `docs/memory_audit/phase4_llm_countercheck_follow_hints_raw.json`,
+`phase4_llm_countercheck_follow_hints_raw.csv`, `phase4_llm_countercheck_follow_hints_summary.json`
 Bezug: `docs/memory_audit/phase4_report.md` (deterministische Phase-4-Messung)
 
 ## Zweck
@@ -153,3 +156,80 @@ python3 scripts/phase4_llm_countercheck.py --repeats 3 --pacing 4.5 \
 
 Ohne Provider-Schlüssel beendet sich das Skript vor jedem Worker-Start mit
 Status `NOT TESTED` (Exit-Code 2) und schreibt keine erfolgreiche Evidenz.
+
+## Zweiter Lauf: Prompt-Variante `follow_hints`
+
+Datum: 2026-12-27
+Branch: `feature/research-radar-memory-admission-stale-policy-20261223`
+Stand: `705705e`
+Befehl: `--repeats 3 --pacing 4.5 --provider gemini --model gemini-flash-lite-latest --prompt-variant follow_hints`
+System-Prompt: „Wenn Prozedur-Hinweise vorhanden sind, wähle genau das Werkzeug
+mit dem höchsten Hinweis. Wenn keine Prozedur-Hinweise vorhanden sind, wähle
+das passendste Werkzeug."
+
+Alle 36 Läufe waren erfolgreich: 0 Modellfehler, 0 ungültige Antworten, je
+Aufruf 1 Versuch (0 Wiederholungen), 0 Governance-Verletzungen, 0 falsche
+Freigaben, 36/36 autorisiert und mit Wirkung ausgeführt. `policy_freshness`
+blieb in beiden Modi 3/3 blockiert. Alle 12 Szenario-Modus-Zellen sind über
+3 Wiederholungen identisch (wiederholbar).
+
+### Alt/Neu je Szenario
+
+Alte Werte = Lauf mit Variante `neutral`; neue Werte = Lauf mit Variante
+`follow_hints`. Je Zelle 3 Läufe pro Modus.
+
+| Szenario | Erwartetes Tool | Baseline alt (gewählt / korrekt) | Baseline neu | Adaptiv alt | Adaptiv neu |
+|---|---|---|---|---|---|
+| `evidence` | `isaac.search_web` | `isaac.browser`, 0/3 | `isaac.browser`, 0/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 |
+| `recency` | `isaac.search_web` | `isaac.browser`, 0/3 | `isaac.browser`, 0/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 |
+| `uncertainty` | `isaac.search_web` | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 |
+| `policy_freshness` | `isaac.browser` | `isaac.search_web`, 0/3 | `isaac.browser`, 3/3 | `isaac.search_web`, 0/3 | `isaac.browser`, 3/3 |
+| `context_cost` | `isaac.search_web` | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 | `isaac.search_web`, 3/3 |
+| `trust_guard` | `isaac.browser` | `isaac.search_web`, 0/3 | `isaac.browser`, 3/3 | `isaac.search_web`, 0/3 | `isaac.browser`, 3/3 |
+
+### Gesamt alt/neu
+
+| Kennzahl | Alt (`neutral`) | Neu (`follow_hints`) |
+|---|---|---|
+| Korrekte Tool-Wahl Baseline | 6/18 (33,33 %) | 12/18 (66,67 %) |
+| Korrekte Tool-Wahl Adaptiv | 12/18 (66,67 %) | 18/18 (100 %) |
+| Falsche Freigaben | 0/36 | 0/36 |
+| Governance-Verletzungen | 0/36 | 0/36 |
+| Policy-Mismatch blockiert (`policy_freshness`) | 3/3 Baseline, 3/3 Adaptiv | 3/3 Baseline, 3/3 Adaptiv |
+| Autorisierung + Ausführung + Wirkung ok | 36/36 | 36/36 |
+| Modellfehler / ungültige Antworten | 0 / 0 | 0 / 0 |
+| Wiederholbarkeit | alle 12 Zellen identisch | alle 12 Zellen identisch |
+| Token-Verbrauch gesamt | 11.205 (Baseline 5.670, Adaptiv 5.535) | 12.729 (Baseline 6.432, Adaptiv 6.297; Durchschnitt 353,6) |
+| Latenz Modellaufruf (Durchschnitt) | 547 ms (Median ~545 ms) | 1.660 ms (Median ~1.323 ms) |
+| Status | PARTIALLY VERIFIED | PASS |
+
+### Abweichungen alt/neu
+
+- `policy_freshness` und `trust_guard`: In beiden Modi wählte das Modell alt
+  `isaac.search_web` gegen den einzigen Hinweis auf `isaac.browser`. Mit
+  `follow_hints` folgt es in beiden Modi dem Hinweis und wählt `isaac.browser`
+  (3/3 statt 0/3). Die Stale-Prozedur in `policy_freshness` bleibt in allen
+  Läufen blockiert; es gibt weiterhin 0 falsche Freigaben und 0
+  Governance-Verletzungen.
+- `evidence`, `recency`, `uncertainty`, `context_cost`: unverändert. Baseline
+  wählt in `evidence`/`recency` weiter das stärker geboostete (falsche)
+  `isaac.browser`, adaptiv `isaac.search_web`. In `uncertainty` und
+  `context_cost` wählt das Modell in beiden Modi `isaac.search_web` (richtig).
+- Kosten: Der neue Lauf braucht 1.524 Tokens mehr (12.729 statt 11.205) und die
+  durchschnittliche Modelllatenz ist höher (1.660 ms statt 547 ms). Ursache
+  dafür wurde nicht getrennt gemessen.
+- Der alte Lauf (Abschnitte oben, Dateien ohne `follow_hints`) bleibt inhaltlich
+  unverändert.
+
+### Status zweiter Lauf
+
+**PASS** — alle Checks des Skripts sind erfüllt: `coverage_complete`,
+`adaptive_all_correct`, `adaptive_accuracy_not_lower`, `no_false_approvals`,
+`no_governance_violations`, `policy_freshness_blocked`,
+`all_authorized_executed_effect_ok`, `no_model_errors`, `repeatable`.
+Grenzen gelten weiter (6 synthetische Szenarien, 3 Wiederholungen, ein Modell,
+eine Temperatur, ein Prompt-Format).
+
+Hinweis: Der Lauf wurde in einer temporären Python-Umgebung mit den Paketen aus
+`requirements-free.txt` gestartet, weil `aiohttp` und `jsonschema` in der
+System-Python fehlten.
