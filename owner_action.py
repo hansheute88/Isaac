@@ -2636,7 +2636,12 @@ async def _security_toolkit(action: OwnerAction) -> tuple[str, bool]:
     result, ok = await execute_security_command(dict(action.params or {}))
     try:
         kind = str(action.params.get("tool_id") or action.params.get("action") or "security_toolkit")
-        record_owner_action_outcome(kind=f"security:{kind}", raw=action.raw, ok=ok)
+        record_owner_action_outcome(
+            kind=f"security:{kind}",
+            raw=action.raw,
+            ok=ok,
+            failure_cause=None if ok else result,
+        )
     except Exception as exc:
         log.debug("Security procedure capture skipped: %s", exc)
     return result, ok
