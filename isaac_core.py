@@ -1343,17 +1343,116 @@ class IsaacKernel:
                     evidence_task_ids=[task.id],
                     confidence=min(1.0, score / 10.0),
                 )
-                self.learning.evaluate_candidate(
-                    candidate_id=cand.candidate_id,
-                    replay_passed=True,
-                    eval_score_gain=0.1,
-                    regression_check_passed=True,
-                    governance_approved=True,
-                )
-                self.learning.commit_candidate(cand.candidate_id)
+                # Kein Score-Gate: Replay, Regression und Governance sind drei
+                # getrennte Checks (siehe _commit_verified_candidate).
+                self._commit_verified_candidate(cand)
         except Exception as _exc:
             log.debug("Prove the Kernel runtime logging skipped: %s", _exc)
         return antwort, score
+
+    # ── Learning-Commit-Gate (drei getrennte Checks, fail-closed) ──────────────
+    def _learning_replay_check(self, cand) -> tuple[bool, str]:
+        """Check 1/3: Evidenz-Tasks existieren und sind replay-fähig."""
+        if cand is None:
+            return False, "no_candidate"
+        try:
+            result = self.learning.verify_candidate_evidence(
+                cand.candidate_id, require_evidence_tasks=True
+            )
+        except Exception as exc:
+            return False, f"replay_unavailable:{type(exc).__name__}"
+        if not result.get("verified"):
+            return False, f"replay_failed:{result.get('error') or 'evidence_unverified'}"
+        return True, "replay_ok"
+
+    def _learning_regression_check(self, cand) -> tuple[bool, str]:
+        """Check 2/3: aufgezeichnete Evidenz-Tasks zeigen keinen Fehlerfall."""
+        if cand is None or not getattr(cand, "evidence_task_ids", None):
+            return False, "regression_no_evidence"
+        try:
+            executor = get_executor()
+            for tid in cand.evidence_task_ids:
+                task = executor.get_task(tid)
+                if task is None:
+                    return False, f"regression_missing_task:{tid}"
+                status = getattr(
+                    getattr(task, "status", None), "value", str(getattr(task, "status", ""))
+                )
+                if str(status).lower() in ("failed", "cancelled"):
+                    return False, f"regression_failed_task:{tid}"
+                score_obj = getattr(task, "score", None)
+                if score_obj is not None:
+                    total = float(getattr(score_obj, "total", 0.0) or 0.0)
+                    if total < 5.0:
+                        return False, f"regression_low_score:{tid}"
+        except Exception as exc:
+            return False, f"regression_unavailable:{type(exc).__name__}"
+        return True, "regression_ok"
+
+    def _learning_governance_check(self, cand) -> tuple[bool, str]:
+        """Check 3/3: Verfassungs-Gate für den Lern-Commit."""
+        if cand is None:
+            return False, "governance_no_candidate"
+        try:
+            from constitution import get_constitution
+
+            evidence = getattr(cand, "evidence_data", None) or {}
+            metadata = evidence if isinstance(evidence, dict) else {}
+            flags = {
+                "self_modify_constitution": metadata.get("self_modify_constitution"),
+                "privilege_escalation": metadata.get("privilege_escalation"),
+                "owner_approved": metadata.get("owner_approved"),
+                "uncertain_claim_as_fact": metadata.get("uncertain_claim_as_fact"),
+                "memory_type_confusion": metadata.get("memory_type_confusion"),
+                "manipulative_bonding": metadata.get("manipulative_bonding"),
+            }
+            contradicts_unapproved = bool(
+                getattr(cand, "contradicts_existing", False)
+                and not metadata.get("owner_approved")
+            )
+            decision = get_constitution().validate_action("learning_commit", flags)
+        except Exception as exc:
+            return False, f"governance_unavailable:{type(exc).__name__}"
+        if contradicts_unapproved:
+            return False, "governance_blocked:contradicts_existing"
+        if not decision.get("allowed", False):
+            blocked = ",".join(decision.get("blocked_by") or []) or "blocked"
+            return False, f"governance_blocked:{blocked}"
+        return True, "governance_ok"
+
+    def _commit_verified_candidate(self, cand) -> Optional[Any]:
+        """Führt Replay, Regression und Governance getrennt aus.
+
+        Committet nur, wenn alle drei Checks grün sind. Jeder Check kann
+        unabhängig False liefern; ein einzelner roter Check blockiert den Commit.
+        """
+        if cand is None:
+            return None
+        checks = {
+            "replay": self._learning_replay_check(cand),
+            "regression": self._learning_regression_check(cand),
+            "governance": self._learning_governance_check(cand),
+        }
+        passed = {name: bool(result[0]) for name, result in checks.items()}
+        notes = "checks: " + ", ".join(
+            f"{name}={'ok' if passed[name] else result[1]}"
+            for name, result in checks.items()
+        )
+        try:
+            self.learning.evaluate_candidate(
+                candidate_id=cand.candidate_id,
+                replay_passed=passed["replay"],
+                eval_score_gain=0.0,
+                regression_check_passed=passed["regression"],
+                governance_approved=passed["governance"],
+                notes=notes,
+            )
+        except Exception as exc:
+            log.debug("Learning candidate evaluation skipped: %s", exc)
+            return None
+        if not all(passed.values()):
+            return self.learning.get_candidate(cand.candidate_id)
+        return self.learning.commit_candidate(cand.candidate_id, verify_evidence=False)
 
     # ── Post-Processing ────────────────────────────────────────────────────────
     def _update_self_model_from_interaction(

@@ -131,7 +131,9 @@ class TestAdaptiveFactors(unittest.TestCase):
             "deg": pm.procedure_selection_factors(degraded, terms=TERMS),
             "ok": pm.procedure_selection_factors(healthy, terms=TERMS),
         }
-        self.assertAlmostEqual(normal["deg"]["degraded_factor"], 0.35)
+        # Altbestand ohne Fehlerursache fällt auf "unknown" (0.75) zurück.
+        self.assertAlmostEqual(normal["deg"]["degraded_factor"], pm.FAILURE_CAUSE_WEIGHTS["unknown"])
+        self.assertEqual(normal["deg"]["failure_cause"], "unknown")
         self.assertGreater(normal["ok"]["rank"], normal["deg"]["rank"])
         with _Disabled("uncertainty"):
             deg = pm.procedure_selection_factors(degraded, terms=TERMS)
