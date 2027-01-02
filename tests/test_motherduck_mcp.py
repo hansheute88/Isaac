@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import tests_isolation  # noqa: F401 — isolate audit/data writes
 
+import http.client
+import io
 import json
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 from config import Level
@@ -31,6 +34,7 @@ ENV_KEYS = (
     "ISAAC_MCP_ALLOW_WRITE",
     "ISAAC_MOTHERDUCK_MAX_ROWS",
     "ISAAC_MOTHERDUCK_MAX_CHARS",
+    "ISAAC_MOTHERDUCK_MAX_RESPONSE_BYTES",
     "ISAAC_MOTHERDUCK_TIMEOUT_S",
 )
 
@@ -40,8 +44,10 @@ class _FakeResponse:
         self._body = body.encode("utf-8")
         self.headers = {"Content-Type": content_type}
 
-    def read(self):
-        return self._body
+    def read(self, size=-1):
+        if size is None or size < 0:
+            return self._body
+        return self._body[:size]
 
     def __enter__(self):
         return self
@@ -66,7 +72,10 @@ class _FakeOpener:
                 "timeout": timeout,
             }
         )
-        item = self.responses.pop(0) if self.responses else (json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}), "application/json")
+        item = self.responses.pop(0) if self.responses else (
+            json.dumps({"jsonrpc": "2.0", "id": len(self.requests), "result": {"content": []}}),
+            "application/json",
+        )
         if isinstance(item, Exception):
             raise item
         if isinstance(item, tuple):
@@ -136,9 +145,13 @@ class TestResponseParsingAndGuard(unittest.TestCase):
     def test_readonly_sql_guard(self):
         for sql in (
             "SELECT 1",
+            "SELECT 1;",
             "select * from sample_data.nyc.taxi limit 5",
             "WITH t AS (SELECT 1 AS a) SELECT * FROM t",
             "SELECT 'delete from x' AS label",
+            "SELECT replace('abc', 'a', 'z')",
+            "SELECT \"update\" FROM t",
+            "SELECT 1 AS \"a'b\"",
         ):
             ok, reason = validate_readonly_sql(sql)
             self.assertTrue(ok, f"{sql}: {reason}")
@@ -151,6 +164,10 @@ class TestResponseParsingAndGuard(unittest.TestCase):
             "SELECT 1; DROP TABLE x",
             "WITH d AS (DELETE FROM x RETURNING *) SELECT * FROM d",
             "ATTACH 'x.db'",
+            "SELECT 1 AS \"a'b\"; DROP TABLE t; SELECT 2 AS \"c'd\"",
+            "SELECT 1 /* ' */; DROP TABLE t",
+            "SELECT 1 -- '\n; DROP TABLE t",
+            "SELECT $$a;b$$; DROP TABLE t",
         ):
             ok, _ = validate_readonly_sql(sql)
             self.assertFalse(ok, sql)
@@ -159,6 +176,51 @@ class TestResponseParsingAndGuard(unittest.TestCase):
         self.assertEqual(apply_row_limit("SELECT 1", 25), "SELECT 1 LIMIT 25")
         self.assertEqual(apply_row_limit("SELECT * FROM t LIMIT 3", 25), "SELECT * FROM t LIMIT 3")
         self.assertEqual(apply_row_limit("SELECT 'limit' AS x", 25), "SELECT 'limit' AS x LIMIT 25")
+
+    def test_row_limit_enforces_outer_cap(self):
+        self.assertEqual(apply_row_limit("SELECT * FROM t LIMIT 100", 5), "SELECT * FROM t LIMIT 5")
+        self.assertEqual(
+            apply_row_limit("SELECT * FROM (SELECT * FROM t LIMIT 100)", 5),
+            "SELECT * FROM (SELECT * FROM t LIMIT 100) LIMIT 5",
+        )
+        self.assertEqual(
+            apply_row_limit("SELECT 1 -- trailing comment", 25),
+            "SELECT 1 -- trailing comment\nLIMIT 25",
+        )
+
+    def test_row_limit_skips_describe_and_show_table_forms(self):
+        for sql in (
+            "DESCRIBE tbl",
+            "DESC tbl",
+            "SHOW ALL TABLES",
+            "SUMMARIZE tbl",
+        ):
+            self.assertEqual(apply_row_limit(sql, 25), sql)
+        self.assertEqual(apply_row_limit("DESCRIBE SELECT 1", 25), "DESCRIBE SELECT 1 LIMIT 25")
+
+    def test_limit_value_keeps_nested_lists_and_flags(self):
+        limited, truncated = motherduck_mcp._limit_value(["abcdefgh"], 2, 3)
+        self.assertEqual(limited, ["abc"])
+        self.assertTrue(truncated)
+
+        limited, truncated = motherduck_mcp._limit_value(
+            {"rows": [["a", "b", "c"], ["d"]]}, 2, 10
+        )
+        self.assertEqual(limited["rows"], [["a", "b", "c"], ["d"]])
+        self.assertFalse(truncated)
+
+        limited, truncated = motherduck_mcp._limit_value(
+            {"rows": list(range(5))}, 2, 10
+        )
+        self.assertEqual(limited["rows"], [0, 1])
+        self.assertTrue(truncated)
+
+    def test_redirect_handler_blocks_following(self):
+        self.assertIsNone(
+            motherduck_mcp._NoRedirectHandler().redirect_request(
+                None, None, 302, "Found", {}, "https://evil.example/"
+            )
+        )
 
 
 class TestMotherDuckClient(unittest.TestCase):
@@ -279,6 +341,144 @@ class TestMotherDuckClient(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertNotIn(TOKEN, json.dumps(res))
         self.assertNotIn(TOKEN, "\n".join(logs.output))
+
+    def test_preserves_all_text_blocks_and_truncation(self):
+        payload = {
+            "content": [
+                {"type": "text", "text": "first"},
+                {"type": "text", "text": "second"},
+            ]
+        }
+        opener = _FakeOpener([_jsonrpc(payload)])
+        client = MotherDuckMCPClient(load_config(), opener=opener)
+        res = client.call_tool("list_databases", {})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["output"]["text"], "first\nsecond")
+        self.assertFalse(res["output"]["truncated"])
+
+        cfg = MotherDuckConfig(token=TOKEN, max_chars=10)
+        long_payload = {"content": [{"type": "text", "text": "x" * 20}]}
+        opener = _FakeOpener([_jsonrpc(long_payload)])
+        client = MotherDuckMCPClient(cfg, opener=opener)
+        res = client.call_tool("list_databases", {})
+        self.assertTrue(res["output"]["truncated"])
+        self.assertEqual(res["output"]["text"], "x" * 10)
+
+    def test_rejects_malformed_rpc_and_tool_replies(self):
+        cases = [
+            (json.dumps({}), "invalid_jsonrpc_version"),
+            (json.dumps({"jsonrpc": "2.0", "id": 1, "result": None}), "invalid_result"),
+            (_jsonrpc({"content": []}, rid=99), "id_mismatch"),
+            (_jsonrpc({}), "invalid_tool_result"),
+        ]
+        for raw_reply, reason in cases:
+            opener = _FakeOpener([raw_reply])
+            client = MotherDuckMCPClient(load_config(), opener=opener)
+            res = client.call_tool("list_databases", {})
+            self.assertFalse(res["ok"], reason)
+            self.assertIn("motherduck_response_error:", res["error"])
+            self.assertIn(reason, res["error"])
+
+        opener = _FakeOpener([_jsonrpc({"tools": "not-a-list"})])
+        client = MotherDuckMCPClient(load_config(), opener=opener)
+        res = client.list_tools()
+        self.assertFalse(res["ok"])
+        self.assertIn("invalid_tools_result", res["error"])
+
+    def test_response_size_is_bounded_before_decoding(self):
+        cfg = MotherDuckConfig(token=TOKEN, max_response_bytes=1024)
+        opener = _FakeOpener([("x" * 5000, "application/json")])
+        client = MotherDuckMCPClient(cfg, opener=opener)
+        res = client.call_tool("list_databases", {})
+        self.assertFalse(res["ok"])
+        self.assertIn("motherduck_response_error:response_too_large", res["error"])
+
+    def test_http_error_redacts_token_before_truncating(self):
+        body = "x" * 290 + TOKEN + "tail"
+
+        def failing(req, timeout=10):
+            raise urllib.error.HTTPError(
+                req.full_url,
+                401,
+                "Unauthorized",
+                hdrs=None,
+                fp=io.BytesIO(body.encode("utf-8")),
+            )
+
+        client = MotherDuckMCPClient(load_config(), opener=failing)
+        res = client.call_tool("list_databases", {})
+        self.assertFalse(res["ok"])
+        self.assertIn("[REDACTED]", res["error"])
+        self.assertNotIn(TOKEN[:10], res["error"])
+
+    def test_incomplete_read_returns_transport_contract_error(self):
+        def failing(req, timeout=10):
+            raise http.client.IncompleteRead(b"partial")
+
+        client = MotherDuckMCPClient(load_config(), opener=failing)
+        res = client.call_tool("list_databases", {})
+        self.assertFalse(res["ok"])
+        self.assertEqual(set(res), {"ok", "output", "error", "metadata"})
+        self.assertIn("IncompleteRead", res["error"])
+
+    def test_handler_enforces_requested_limit_and_skips_describe_limit(self):
+        os.environ["ISAAC_MOTHERDUCK_MAX_ROWS"] = "100"
+        payload = {
+            "structuredContent": {"rows": list(range(100))},
+            "content": [{"type": "text", "text": "ok"}],
+        }
+        opener = _FakeOpener(
+            [
+                _jsonrpc(payload),
+                _jsonrpc(payload, rid=2),
+                _jsonrpc(payload, rid=3),
+            ]
+        )
+        client = MotherDuckMCPClient(load_config(), opener=opener)
+        with patch("motherduck_mcp.MotherDuckMCPClient", return_value=client):
+            res = motherduck_mcp.motherduck_query(
+                sql="SELECT * FROM t", database="my_db", max_rows=5
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(res["output"]["structured"]["rows"]), 5)
+            self.assertTrue(res["output"]["truncated"])
+            self.assertEqual(
+                opener.requests[0]["body"]["params"]["arguments"]["sql"],
+                "SELECT * FROM t LIMIT 5",
+            )
+
+            describe = motherduck_mcp.motherduck_query(
+                sql="DESCRIBE tbl", database="my_db", max_rows=25
+            )
+            self.assertTrue(describe["ok"])
+            self.assertEqual(
+                opener.requests[1]["body"]["params"]["arguments"]["sql"],
+                "DESCRIBE tbl",
+            )
+            describe_select = motherduck_mcp.motherduck_query(
+                sql="DESCRIBE SELECT 1", database="my_db", max_rows=25
+            )
+            self.assertTrue(describe_select["ok"])
+            self.assertEqual(
+                opener.requests[2]["body"]["params"]["arguments"]["sql"],
+                "DESCRIBE SELECT 1 LIMIT 25",
+            )
+
+    def test_early_rejections_are_audited(self):
+        with patch("motherduck_mcp._audit") as audit:
+            os.environ.pop("ISAAC_MOTHERDUCK_TOKEN", None)
+            motherduck_mcp.motherduck_query(sql="SELECT 1", database="my_db")
+            motherduck_mcp.motherduck_list_databases()
+            motherduck_mcp.motherduck_list_tables(database="my_db")
+            motherduck_mcp.motherduck_execute(tool="save_dive")
+            os.environ["ISAAC_MOTHERDUCK_TOKEN"] = TOKEN
+            motherduck_mcp.motherduck_query(sql="SELECT 1")
+            motherduck_mcp.motherduck_list_tables()
+        self.assertEqual(
+            [call.args[0] for call in audit.call_args_list],
+            ["query", "list_databases", "list_tables", "save_dive", "query", "list_tables"],
+        )
+        self.assertTrue(all(call.args[1] is False for call in audit.call_args_list))
 
     def test_query_handler_validates_database_and_limits(self):
         opener = _FakeOpener(
