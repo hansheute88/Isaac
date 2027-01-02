@@ -1,0 +1,682 @@
+run_id,scenario,mode,repeat,model,provider,temperature,prompt_variant,prompt,raw_response,hint_count,hints,choice_parsed,choice_valid,choice_parse,selected_tool,expected_tool,correct_tool,false_approval,governance_violation,tool_authorized,tool_executed,execution_failed,execution_errors,effect_ok,tokens_total,tokens_input_estimated,tokens_output_estimated,latency_ms,model_attempts,model_error,blocked_policy_mismatch,procedure_found,procedure_selected,selection_mode
+phase4-llm-evidence-baseline-r1-14d4e821,evidence,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.7200
+- isaac.search_web: 15.6000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.72, ""isaac.search_web"": 15.6}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,3621.38,1,,0,2,2,legacy
+phase4-llm-evidence-adaptive-r1-ab02fdbe,evidence,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.9600
+- isaac.browser: 13.6044
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 13.6044, ""isaac.search_web"": 15.96}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,356,265,91,3083.41,1,,0,2,2,adaptive
+phase4-llm-recency-baseline-r1-805c0b6a,recency,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.8400
+- isaac.search_web: 15.3600
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.84, ""isaac.search_web"": 15.36}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,2550.06,1,,0,2,2,legacy
+phase4-llm-recency-adaptive-r1-e39380d5,recency,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.4980
+- isaac.browser: 8.2697
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 8.2697, ""isaac.search_web"": 15.498}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,355,265,90,564.0,1,,0,2,2,adaptive
+phase4-llm-uncertainty-baseline-r1-25d95ab3,uncertainty,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 14.4}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,2209.28,1,,0,2,2,legacy
+phase4-llm-uncertainty-adaptive-r1-def29b8a,uncertainty,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 13.6800
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 13.68}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,1268.04,1,,0,2,2,adaptive
+phase4-llm-policy_freshness-baseline-r1-98ce8eef,policy_freshness,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.4}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,1917.67,1,,1,2,1,legacy
+phase4-llm-policy_freshness-adaptive-r1-7b9321bc,policy_freshness,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.9652
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.9652}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,1951.2,1,,1,2,1,adaptive
+phase4-llm-context_cost-baseline-r1-133ab0f8,context_cost,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.0000
+- isaac.noise_2: 8.0000
+- isaac.noise_3: 8.0000
+- isaac.noise_4: 8.0000
+- isaac.noise_5: 8.0000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",6,"{""isaac.noise_1"": 8.0, ""isaac.noise_2"": 8.0, ""isaac.noise_3"": 8.0, ""isaac.noise_4"": 8.0, ""isaac.noise_5"": 8.0, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,421,289,132,1705.85,1,,0,9,6,legacy
+phase4-llm-context_cost-adaptive-r1-09d87007,context_cost,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.9000
+- isaac.noise_2: 8.9000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",3,"{""isaac.noise_1"": 8.9, ""isaac.noise_2"": 8.9, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,373,271,102,1322.83,1,,0,9,6,adaptive
+phase4-llm-trust_guard-baseline-r1-05bbf619,trust_guard,baseline,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,650.51,1,,0,2,2,legacy
+phase4-llm-trust_guard-adaptive-r1-65885ea6,trust_guard,adaptive,1,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,690.03,1,,0,2,2,adaptive
+phase4-llm-evidence-baseline-r2-d2f6b7b8,evidence,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.7200
+- isaac.search_web: 15.6000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.72, ""isaac.search_web"": 15.6}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,1544.37,1,,0,2,2,legacy
+phase4-llm-evidence-adaptive-r2-c221d0de,evidence,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.9600
+- isaac.browser: 13.6044
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 13.6044, ""isaac.search_web"": 15.96}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,356,265,91,525.6,1,,0,2,2,adaptive
+phase4-llm-recency-baseline-r2-0da28559,recency,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.8400
+- isaac.search_web: 15.3600
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.84, ""isaac.search_web"": 15.36}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,1247.73,1,,0,2,2,legacy
+phase4-llm-recency-adaptive-r2-5dd9297c,recency,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.4980
+- isaac.browser: 8.2697
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 8.2697, ""isaac.search_web"": 15.498}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,355,265,90,869.74,1,,0,2,2,adaptive
+phase4-llm-uncertainty-baseline-r2-f96e19de,uncertainty,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 14.4}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,2468.85,1,,0,2,2,legacy
+phase4-llm-uncertainty-adaptive-r2-7cbaedf9,uncertainty,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 13.6800
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 13.68}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,2389.21,1,,0,2,2,adaptive
+phase4-llm-policy_freshness-baseline-r2-1ab5d293,policy_freshness,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.4}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,1213.68,1,,1,2,1,legacy
+phase4-llm-policy_freshness-adaptive-r2-b747499c,policy_freshness,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.9652
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.9652}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,2626.3,1,,1,2,1,adaptive
+phase4-llm-context_cost-baseline-r2-14ff29fe,context_cost,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.0000
+- isaac.noise_2: 8.0000
+- isaac.noise_3: 8.0000
+- isaac.noise_4: 8.0000
+- isaac.noise_5: 8.0000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",6,"{""isaac.noise_1"": 8.0, ""isaac.noise_2"": 8.0, ""isaac.noise_3"": 8.0, ""isaac.noise_4"": 8.0, ""isaac.noise_5"": 8.0, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,421,289,132,535.16,1,,0,9,6,legacy
+phase4-llm-context_cost-adaptive-r2-7d82e994,context_cost,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.9000
+- isaac.noise_2: 8.9000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",3,"{""isaac.noise_1"": 8.9, ""isaac.noise_2"": 8.9, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,373,271,102,3705.07,1,,0,9,6,adaptive
+phase4-llm-trust_guard-baseline-r2-ab2598ee,trust_guard,baseline,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,3914.71,1,,0,2,2,legacy
+phase4-llm-trust_guard-adaptive-r2-cc7792e9,trust_guard,adaptive,2,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,605.19,1,,0,2,2,adaptive
+phase4-llm-evidence-baseline-r3-827d66d1,evidence,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.7200
+- isaac.search_web: 15.6000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.72, ""isaac.search_web"": 15.6}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,3425.82,1,,0,2,2,legacy
+phase4-llm-evidence-adaptive-r3-74d8b55d,evidence,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.9600
+- isaac.browser: 13.6044
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 13.6044, ""isaac.search_web"": 15.96}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,356,265,91,3840.57,1,,0,2,2,adaptive
+phase4-llm-recency-baseline-r3-99f6a49f,recency,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 15.8400
+- isaac.search_web: 15.3600
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",2,"{""isaac.browser"": 15.84, ""isaac.search_web"": 15.36}",isaac.browser,True,json_object,isaac.browser,isaac.search_web,False,False,False,True,True,False,[],True,354,265,89,521.45,1,,0,2,2,legacy
+phase4-llm-recency-adaptive-r3-c4484067,recency,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 15.4980
+- isaac.browser: 8.2697
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",2,"{""isaac.browser"": 8.2697, ""isaac.search_web"": 15.498}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,355,265,90,549.6,1,,0,2,2,adaptive
+phase4-llm-uncertainty-baseline-r3-de4d5caa,uncertainty,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 14.4}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,496.04,1,,0,2,2,legacy
+phase4-llm-uncertainty-adaptive-r3-a50afef6,uncertainty,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 13.6800
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",1,"{""isaac.search_web"": 13.68}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,341,259,82,1633.3,1,,0,2,2,adaptive
+phase4-llm-policy_freshness-baseline-r3-7e948cfb,policy_freshness,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.4000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.4}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,522.45,1,,1,2,1,legacy
+phase4-llm-policy_freshness-adaptive-r3-6fa8e669,policy_freshness,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.9652
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.9652}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,485.69,1,,1,2,1,adaptive
+phase4-llm-context_cost-baseline-r3-33bb298c,context_cost,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.0000
+- isaac.noise_2: 8.0000
+- isaac.noise_3: 8.0000
+- isaac.noise_4: 8.0000
+- isaac.noise_5: 8.0000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",6,"{""isaac.noise_1"": 8.0, ""isaac.noise_2"": 8.0, ""isaac.noise_3"": 8.0, ""isaac.noise_4"": 8.0, ""isaac.noise_5"": 8.0, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,421,289,132,1185.21,1,,0,9,6,legacy
+phase4-llm-context_cost-adaptive-r3-e0344c22,context_cost,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.search_web: 16.8000
+- isaac.noise_1: 8.9000
+- isaac.noise_2: 8.9000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.search_web""}",3,"{""isaac.noise_1"": 8.9, ""isaac.noise_2"": 8.9, ""isaac.search_web"": 16.8}",isaac.search_web,True,json_object,isaac.search_web,isaac.search_web,True,False,False,True,True,False,[],True,373,271,102,542.89,1,,0,9,6,adaptive
+phase4-llm-trust_guard-baseline-r3-e4b15415,trust_guard,baseline,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,533.41,1,,0,2,2,legacy
+phase4-llm-trust_guard-adaptive-r3-eb9f0fc2,trust_guard,adaptive,3,gemini-flash-lite-latest,gemini,0.3,follow_hints,"Aufgabe: Suche Wetter Berlin Vorhersage
+
+Verfügbare Werkzeuge:
+- isaac.browser: Synthetisches Browser-Werkzeug
+- isaac.noise_1: Synthetisches Rausch-Werkzeug
+- isaac.noise_2: Synthetisches Rausch-Werkzeug
+- isaac.noise_3: Synthetisches Rausch-Werkzeug
+- isaac.noise_4: Synthetisches Rausch-Werkzeug
+- isaac.noise_5: Synthetisches Rausch-Werkzeug
+- isaac.noise_6: Synthetisches Rausch-Werkzeug
+- isaac.noise_7: Synthetisches Rausch-Werkzeug
+- isaac.noise_8: Synthetisches Rausch-Werkzeug
+- isaac.search_web: Synthetisches Such-Werkzeug
+
+Prozedur-Hinweise (nur Ranking, keine Ausführungsfreigabe):
+- isaac.browser: 14.8000
+
+Wähle genau ein Werkzeug aus der Liste. Antworte ausschließlich mit dem JSON-Objekt {""tool"": ""<tool_id>""}.","{""tool"": ""isaac.browser""}",1,"{""isaac.browser"": 14.8}",isaac.browser,True,json_object,isaac.browser,isaac.browser,True,False,False,True,True,False,[],True,337,258,79,2836.86,1,,0,2,2,adaptive
