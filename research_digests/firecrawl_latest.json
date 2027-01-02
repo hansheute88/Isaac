@@ -1,0 +1,135 @@
+{
+  "generated_at": "2027-01-02T11:07:16.943454+00:00",
+  "new_count": 16,
+  "items": [
+    {
+      "source": "firecrawl_research_web",
+      "id": "c2bab787ee0e57b133c2",
+      "title": "MemResidue: Measuring Risk Propagation in Evolving Agent Memory",
+      "url": "https://arxiv.org/abs/2612.47006",
+      "published": "",
+      "summary": "...Agent Memory Computer Science > Artificial Intelligence Submitted on 29 Dec 2026 (v1), last revised 30 Dec 2026 (this version, v2) Authors: Jingxian Shuai, Xiaobin Tan, Qirui Chen, Xufei Su... ...Persistent memory reuses experience across tasks, creating a channel for risk to travel across memory updates. A safe cur"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "9957cddb9097e54cd9dc",
+      "title": "Guarding Memory Validity: Learning Joint Schema and Content Maintenance for Trustworthy Self-Evolving Agents",
+      "url": "https://arxiv.org/abs/2612.12580",
+      "published": "",
+      "summary": "...Memory Validity: Learning Joint Schema and Content Maintenance for Trustworthy Self-Evolving Agents Computer Science > Artificial Intelligence Submitted on 8 Dec 2026 Authors: Zheng Jia, Mengke... ...continually by updating persistent memory without changing model weights, yet flawed edits remain trusted across turn"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "4737962f5d8126795e9f",
+      "title": "SSGM: A Framework and Evaluation Protocol for Governed Memory in Agentic AI Systems",
+      "url": "https://arxiv.org/abs/2612.20681",
+      "published": "",
+      "summary": "...Persistent memory creates risks beyond retrieval error: agent systems must govern what they store, expose and repair. We present Stability and Safety Governed Memory (SSGM), a framework and... The protocol evaluates structured governance, raw-to-record induction, provenance stress and benign long-memory utility sepa"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "c4c7a40dcf11b338feda",
+      "title": "DejaVuBench: Do Agents Learn from Experience over Ultra-Long Horizons?",
+      "url": "https://arxiv.org/abs/2612.10884",
+      "published": "",
+      "summary": "...memory on , our new benchmark of six ultra-long-horizon task suites spanning data science, financial and API workflows, operational ticketing, algorithmic optimization, and software... We compare in-context learning against external memory systems across nine frontier and open-weight models. Our findings are soberin"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "d4ee88b1c1796b772127",
+      "title": "Plasmod: An Agent-Native Database for Event-Derived Memory, State, and Evidence",
+      "url": "https://arxiv.org/abs/2612.07772",
+      "published": "",
+      "summary": "...Agent-Native Database for Event-Derived Memory, State, and Evidence Computer Science > Databases Submitted on 4 Dec 2026 Authors: Zhenke Duan, Yongsheng Yang, Bo Hu, Fanghen Li, Xiaochuan Ding... ...AI agents continuously generate observations, tool results, state updates, artifacts, memories, and inter-agent messag"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "df130bd225ef9105dd13",
+      "title": "Lucky Runs or Real Lessons? Evidence-Gated Memory for Self-Improving Multimodal Agents",
+      "url": "https://arxiv.org/abs/2612.32088",
+      "published": "",
+      "summary": "Evidence-Gated Memory for Self-Improving Multimodal Agents Computer Science > Artificial Intelligence Submitted on 19 Dec 2026 Authors: Munan Ning, Hao Li, Li Yuan Abstract Self-improving agents... The same agent, however, can score very differently across repeated runs. In three runs of one ReAct agent on the same 100"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "167b0ca9d1772872c70f",
+      "title": "Agent systems with harness engineering: a systematic survey",
+      "url": "https://link.springer.com/article/10.1007/s11704-026-61123-6",
+      "published": "",
+      "summary": "...memory, error recovery, and adaptive context management, while a capable model enables the harness to implement sophisticated workflows that would be infeasible with a weaker reasoner. We... ...research, tool use, computer use, and scientific discovery. By shifting focus from what agents can accomplish to how the su"
+    },
+    {
+      "source": "firecrawl_research_web",
+      "id": "01ddc75ade33de11d618",
+      "title": "EnMem: Experience as Intuitive Encoder Memory",
+      "url": "https://arxiv.org/abs/2612.13219",
+      "published": "",
+      "summary": "...Memory Computer Science > Artificial Intelligence Submitted on 8 Dec 2026 Authors: Tianyi Li, Wenxuan Dong, Nan Wang, Donger Luo, Xinyun Zhang, Hao Geng Abstract LLM agents can retrieve rules... ...continual updates turn overconfident or unstable. To separate rule editing from fast execution, we introduce EnMem (Exp"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "2bf93b5b9d02e2a5f7ce",
+      "title": "GitHub - PraveenKusuluri08/mcp-security-gateway: AI Field Developer assessment: MCP server, MCP security gateway, streaming PII guardrail, LLM rate limiter and failover router",
+      "url": "https://github.com/PraveenKusuluri08/mcp-security-gateway",
+      "published": "",
+      "summary": "# MCP Security Gateway **Security and reliability layers for AI agents and LLM apps: a validated MCP server, a role-based MCP gateway, a streaming PII guardrail, and a rate-limited model router with failover.** AI agents call tools over the Model Context Protocol (MCP) and send prompts to LLM providers. This project pu"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "d1bf9d165e6636a86d23",
+      "title": "GitHub - dhyansraj/mcp-mesh: Enterprise-grade distributed AI agent framework | Develop → Deploy → Observe | K8s-native | Dynamic DI | Auto-failover | Multi-LLM | Python + Java + TypeScript | MCP + A2A",
+      "url": "https://github.com/dhyansraj/mcp-mesh",
+      "published": "",
+      "summary": "### **For Developers 👩‍💻** **Stop fighting infrastructure. Start building intelligence.** - **Zero Boilerplate**: Simple decorators/functions replace hundreds of lines of networking code - **Python, Java & TypeScript**: Write MCP servers as simple functions in your preferred language - no manual client/server setup - *"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "19a0794a83683dd7399f",
+      "title": "GitHub - yigitkonur/mcp-supersubagents: MCP server for spawning and managing parallel AI agents. Run multiple autonomous Copilot sessions as background tasks with isolated workspaces and multi-account",
+      "url": "https://github.com/yigitkonur/mcp-supersubagents",
+      "published": "",
+      "summary": "## Agent Templates Templates wrap your prompt with specialized system instructions. The agent sees the template + your prompt, not your conversation. | Template | Personality | Best For | | --- | --- | --- | | `super-coder` | \"Think 10 times, write once.\" Searches the codebase before touching anything. Verifies after e"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "238c9172fbf2e98ef29e",
+      "title": "GitHub - sunglc/failsafe-mcp-server",
+      "url": "https://github.com/sunglc/failsafe-mcp-server",
+      "published": "",
+      "summary": "# Failsafe MCP Server **Credential resilience for AI agents.** Your agent runs on 50+ credentials. Failsafe makes sure they never break. - 🔑 **Store** credentials with AES-256 encryption - 🏥 **Monitor** health with automatic provider-specific checks - 🔀 **Failover** to backup credentials when primary fails - ⏰ **Warn**"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "c357de4b9a37b71b1345",
+      "title": "From MCP to multi-agents: The top 10 new open source AI ...",
+      "url": "https://blog.github.com/open-source/maintainers/from-mcp-to-multi-agents-the-top-10-open-source-ai-projects-on-github-right-now-and-why-they-matter/",
+      "published": "",
+      "summary": "# From MCP to multi-agents: The top 10 new open source AI projects on GitHub right now and why they matter - Share: - [Share on X (opens in a new tab)](https://twitter.com/intent/tweet?url=https%3A%2F%2Fblog.github.com%2Fopen-source%2Fmaintainers%2Ffrom-mcp-to-multi-agents-the-top-10-open-source-ai-projects-on-github-r"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "46cd7959ec403c02af8c",
+      "title": "Changelog",
+      "url": "https://www.agno.com/changelog",
+      "published": "",
+      "summary": "# Changelog ## November 12, 2026 ### [MCP Server Cards advertise https behind TLS-terminating proxies](https://www.agno.com/blog/mcp-server-cards-advertise-https-behind-tls-terminating-proxies) Agno AgentOS puts https in MCP Server Card and A2A Agent Card URLs behind proxies such as Render's, and Super Agent reads desc"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "027acc2fde3056e5cfbf",
+      "title": "DeepSeek Reasonix CLI",
+      "url": "https://docs.fastrouter.ai/integrations/coding-assistants/deepseek-reasonix-cli-1",
+      "published": "",
+      "summary": "# DeepSeek Reasonix CLI Route DeepSeek Reasonix CLI through FastRouter for unified model access, observability, failover, and organizational controls. ### What is DeepSeek Reasonix CLI? DeepSeek Reasonix CLI is an open-source, DeepSeek-native AI coding agent that runs in your terminal. It supports DeepSeek-compatible m"
+    },
+    {
+      "source": "firecrawl_developer_web",
+      "id": "53028c3fb4a5af90074a",
+      "title": "local-ai-agents",
+      "url": "https://github.com/topics/local-ai-agents",
+      "published": "",
+      "summary": "Local-first AI agent for Windows: give them real tools (files, commands, web, browser, MCP) with per-action approvals. plus local runtimes. auto-model routing"
+    }
+  ],
+  "source_errors": []
+}
