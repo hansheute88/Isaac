@@ -1,21 +1,16 @@
 {
-  "generated_at": "2027-01-01T19:25:39.170128+00:00",
+  "generated_at": "2027-01-02T14:45:52.380026+00:00",
   "count": 1,
   "items": [
     {
-      "source": "lobsters",
-      "id": "y8xygr",
-      "title": "Agents Don’t Hallucinate",
-      "url": "https://lobste.rs/s/y8xygr/agents_don_t_hallucinate",
+      "source": "openalex",
+      "id": "https://openalex.org/W7255633889",
+      "title": "APTO-memory: Saving and Replaying Repeated LLM Tool Workflows",
+      "url": "https://doi.org/10.5281/zenodo.25877378",
       "published": "2027-01-01",
-      "summary": "",
+      "summary": "When an LLM agent fixes services, runs checks, or updates records, it often repeats the same sequence of tool calls on many different inputs and pays for a model call on every step. Retrieval memory helps avoid some mistakes by adding notes to the prompt, but the model still has to run on every step, and old notes can ",
       "meta": {
-        "score": -1,
-        "comments": 1,
-        "tags": [
-          "ai"
-        ],
-        "article_url": "https://lucumr.pocoo.org/2027/1/1/agents-dont-hallucinate/"
+        "cited_by": 0
       }
     }
   ],
