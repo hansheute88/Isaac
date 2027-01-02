@@ -594,7 +594,7 @@ class Executor:
             if task.status in (TaskStatus.DONE, TaskStatus.FAILED,
                                TaskStatus.CANCELLED):
                 return task
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.05)
         task.status = TaskStatus.FAILED
         task.fehler = "Timeout"
         return task

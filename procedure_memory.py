@@ -18,6 +18,17 @@ log = logging.getLogger("Isaac.ProcedureMemory")
 MIN_SCORE_SUCCESS = 5.0
 MAX_SCORE_FAILURE = 4.0
 
+# Fehlerursachen-Gewichte für den Degraded-Faktor der Prozedurauswahl.
+# Kleiner Wert = schwerwiegender/struktureller Fehler. Alte Einträge ohne
+# Ursache fallen auf "unknown" (0.75) zurück.
+FAILURE_CAUSE_WEIGHTS: dict[str, float] = {
+    "timeout": 0.25,
+    "permission": 0.50,
+    "not_found": 0.35,
+    "network": 0.40,
+    "unknown": 0.75,
+}
+
 OWNER_KIND_TOOL_HINTS: dict[str, list[str]] = {
     "web_search": ["isaac.search_web", "search_web", "search", "internet_search"],
     "weather": ["isaac.search_web", "search_web"],
@@ -89,6 +100,123 @@ def _extract_keywords(text: str, limit: int = 6) -> list[str]:
         if term not in seen:
             seen.append(term)
     return seen[:limit]
+
+
+def _failure_cause_from_status(code: Any) -> str:
+    text = str(code or "").strip()
+    if text in {"408", "504"}:
+        return "timeout"
+    if text in {"401", "403"}:
+        return "permission"
+    if text in {"404", "410"}:
+        return "not_found"
+    if text in {"429", "500", "502", "503"}:
+        return "network"
+    return "unknown"
+
+
+def _normalize_failure_cause(value: Any) -> str:
+    """Normalisiert Executor-/Task-Fehlerdaten auf die fünf Ursachen."""
+    if isinstance(value, (int, float)):
+        return _failure_cause_from_status(int(value))
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return "unknown"
+    if raw in FAILURE_CAUSE_WEIGHTS:
+        return raw
+    if raw.isdigit():
+        return _failure_cause_from_status(raw)
+    if any(k in raw for k in (
+        "timeout", "timed out", "time out", "deadline", "zeitüberschreitung",
+    )):
+        return "timeout"
+    if any(k in raw for k in (
+        "permission", "forbidden", "unauthorized", "privilege", "sudo",
+        "berechtigung", "not allowed", "blocked_by", "blocked", "constitution",
+        "verfassung", "protect_user", "401", "403",
+    )):
+        return "permission"
+    if any(k in raw for k in (
+        "not_found", "not found", "enoent", "nicht gefunden", "404", "missing",
+    )):
+        return "not_found"
+    if any(k in raw for k in (
+        "network", "connection", "connect", "dns", "unreachable", "socket",
+        "offline", "refused", "resolve", "429", "500", "502", "503",
+    )):
+        return "network"
+    return "unknown"
+
+
+def _failure_cause(task: Any) -> str:
+    """Liest die Fehlerursache aus dem Executor-Ergebnis (Task/DecisionTrace)."""
+    if task is None:
+        return "unknown"
+    candidates: list[Any] = []
+    if isinstance(task, dict):
+        raw_values = [
+            task.get("fehler"), task.get("error"), task.get("last_error"),
+            task.get("blocked_by"), task.get("status_code"),
+        ]
+    else:
+        raw_values = [
+            getattr(task, "fehler", None), getattr(task, "error", None),
+            getattr(task, "last_error", None), getattr(task, "blocked_by", None),
+            getattr(task, "status_code", None),
+        ]
+    for value in raw_values:
+        if isinstance(value, (list, tuple, set)):
+            candidates.extend(value)
+        elif value not in (None, ""):
+            candidates.append(value)
+
+    trace = task.get("decision_trace") if isinstance(task, dict) else getattr(task, "decision_trace", None)
+    entries = getattr(trace, "entries", None)
+    if entries is None and isinstance(trace, (list, tuple)):
+        entries = trace
+    for entry in entries or []:
+        if isinstance(entry, dict):
+            event = entry.get("event", "")
+            data = entry.get("data") or {}
+        else:
+            event = getattr(entry, "event", "")
+            data = getattr(entry, "data", {}) or {}
+        if event in (
+            "execution_succeeded", "execution_started", "selected_candidate",
+            "procedure_memory_evaluated",
+        ):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for key in ("error", "fehler", "blocked_by", "status_code", "reason"):
+            value = data.get(key)
+            if isinstance(value, (list, tuple, set)):
+                candidates.extend(value)
+            elif value not in (None, ""):
+                candidates.append(value)
+
+    for value in candidates:
+        cause = _normalize_failure_cause(value)
+        if cause != "unknown":
+            return cause
+    return "unknown"
+
+
+def procedure_failure_cause(proc: dict) -> str:
+    """Liest last_failure_cause aus Metadaten oder Top-Level; Fallback unknown."""
+    metadata = proc.get("metadata") if isinstance(proc, dict) else None
+    if isinstance(metadata, str):
+        try:
+            import json
+
+            metadata = json.loads(metadata)
+        except (TypeError, ValueError):
+            metadata = None
+    if isinstance(metadata, dict) and metadata.get("last_failure_cause"):
+        return _normalize_failure_cause(metadata.get("last_failure_cause"))
+    if isinstance(proc, dict) and proc.get("last_failure_cause"):
+        return _normalize_failure_cause(proc.get("last_failure_cause"))
+    return "unknown"
 
 
 # ── Adaptive Memory Selection (Phase 4, Abschnitt 19) ─────────────────────────
@@ -200,9 +328,12 @@ def procedure_selection_factors(
     else:
         evidence_component = 0.7 * reliability + 0.3 * evidence
     trust = 1.0 if "trust" in disabled else _clamp01(evidence_component)
+    failure_cause = procedure_failure_cause(proc)
     degraded_factor = 1.0
     if proc.get("degraded") and "uncertainty" not in disabled:
-        degraded_factor = 0.35
+        degraded_factor = FAILURE_CAUSE_WEIGHTS.get(
+            failure_cause, FAILURE_CAUSE_WEIGHTS["unknown"]
+        )
     recency = procedure_recency_factor(proc.get("ts"), now=now)
     relevance = 0.5 if "relevance" in disabled else float(overlap)
     rank = relevance * trust * degraded_factor * recency
@@ -211,6 +342,7 @@ def procedure_selection_factors(
         "reliability": round(reliability, 4),
         "evidence": round(evidence, 4),
         "trust": round(trust, 4),
+        "failure_cause": failure_cause,
         "degraded_factor": round(degraded_factor, 4),
         "recency": round(recency, 4),
         "rank": round(rank, 6),
@@ -373,6 +505,7 @@ def record_owner_action_outcome(
     kind: str,
     raw: str,
     ok: bool,
+    failure_cause: str | None = None,
 ) -> dict | None:
     """Persistiert erfolgreiche Owner-Befehle als wiederverwendbare Verfahren."""
     action_kind = (kind or "").strip().lower()
@@ -390,6 +523,7 @@ def record_owner_action_outcome(
     failure_count = int(existing.get("failure_count", 0)) if existing else 0
     degraded = bool(existing.get("degraded")) if existing else False
 
+    cause = "unknown"
     if ok:
         delta = bounded_update(
             "procedure",
@@ -415,6 +549,7 @@ def record_owner_action_outcome(
         new_rel = max(0.05, old_rel + delta)
         if failure_count > success_count:
             degraded = True
+        cause = _normalize_failure_cause(failure_cause)
         reason = f"Fehlgeschlagener Owner-Befehl ({action_kind})"
         status = "failed"
         score = 3.0
@@ -428,6 +563,8 @@ def record_owner_action_outcome(
         "owner_action_kind": action_kind,
         "policy_binding_status": "bound" if current_fingerprint else "unbound",
     }
+    if not ok:
+        owner_metadata["last_failure_cause"] = cause
     if current_fingerprint:
         owner_metadata["policy_fingerprint"] = current_fingerprint
 
@@ -471,6 +608,7 @@ def record_owner_action_outcome(
         "degraded": degraded,
         "success_count": success_count,
         "failure_count": failure_count,
+        **({"last_failure_cause": cause} if not ok else {}),
     }
 
 
@@ -552,6 +690,7 @@ def record_task_outcome(task: Any) -> dict | None:
     success_count = int(existing.get("success_count", 0)) if existing else 0
     failure_count = int(existing.get("failure_count", 0)) if existing else 0
     degraded = bool(existing.get("degraded")) if existing else False
+    last_failure_cause = ""
 
     if status == "done" and score >= MIN_SCORE_SUCCESS:
         delta = bounded_update(
@@ -574,7 +713,11 @@ def record_task_outcome(task: Any) -> dict | None:
         new_rel = max(0.05, old_rel + delta)
         if failure_count > success_count or status == "failed":
             degraded = True
-        reason = f"Fehlerhafter Task-Pfad (status={status}, score={score:.1f})"
+        last_failure_cause = _failure_cause(task)
+        reason = (
+            f"Fehlerhafter Task-Pfad (status={status}, score={score:.1f}, "
+            f"cause={last_failure_cause})"
+        )
     else:
         return None
 
@@ -600,6 +743,7 @@ def record_task_outcome(task: Any) -> dict | None:
             "selected_candidate_count": selected_candidates,
             "selected_fingerprint_count": len(distinct_fingerprints),
             "missing_selection_fingerprint": bool(unbound_selection),
+            **({"last_failure_cause": last_failure_cause} if last_failure_cause else {}),
             **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
         },
     )
@@ -623,6 +767,7 @@ def record_task_outcome(task: Any) -> dict | None:
                 "selected_candidate_count": selected_candidates,
                 "selected_fingerprint_count": len(distinct_fingerprints),
                 "missing_selection_fingerprint": bool(unbound_selection),
+                **({"last_failure_cause": last_failure_cause} if last_failure_cause else {}),
                 **({"policy_fingerprint": policy_fingerprint} if policy_fingerprint else {}),
             },
         )
@@ -640,4 +785,5 @@ def record_task_outcome(task: Any) -> dict | None:
         "degraded": degraded,
         "success_count": success_count,
         "failure_count": failure_count,
+        **({"last_failure_cause": last_failure_cause} if last_failure_cause else {}),
     }

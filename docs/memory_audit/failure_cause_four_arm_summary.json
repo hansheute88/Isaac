@@ -1,0 +1,123 @@
+{
+  "arms": {
+    "A": {
+      "tasks": 240,
+      "seeds": 20,
+      "success_count": 209,
+      "success_rate": 0.8708,
+      "mean_attempts_per_task": 2.0542,
+      "mean_attempts_to_success": 1.7656,
+      "mean_selected_reliability": 0.7648,
+      "first_choice_counts": {
+        "network": 55,
+        "not_found": 45,
+        "permission": 43,
+        "timeout": 45,
+        "unknown": 52
+      },
+      "chosen_procedure_counts": {
+        "network": 122,
+        "not_found": 108,
+        "permission": 65,
+        "timeout": 125,
+        "unknown": 73
+      },
+      "chosen_true_cause_counts": {
+        "network": 122,
+        "not_found": 108,
+        "permission": 65,
+        "timeout": 125,
+        "unknown": 73
+      },
+      "chosen_stored_cause_counts": {
+        "none": 493
+      },
+      "failed_tasks": 31
+    },
+    "B": {
+      "tasks": 240,
+      "seeds": 20,
+      "success_count": 155,
+      "success_rate": 0.6458,
+      "mean_attempts_per_task": 2.8167,
+      "mean_attempts_to_success": 2.1677,
+      "mean_selected_reliability": 0.88,
+      "first_choice_counts": {
+        "timeout": 240
+      },
+      "chosen_procedure_counts": {
+        "timeout": 676
+      },
+      "chosen_true_cause_counts": {
+        "timeout": 676
+      },
+      "chosen_stored_cause_counts": {
+        "unknown": 676
+      },
+      "failed_tasks": 85
+    },
+    "C": {
+      "tasks": 240,
+      "seeds": 20,
+      "success_count": 239,
+      "success_rate": 0.9958,
+      "mean_attempts_per_task": 1.4042,
+      "mean_attempts_to_success": 1.3933,
+      "mean_selected_reliability": 0.6,
+      "first_choice_counts": {
+        "unknown": 240
+      },
+      "chosen_procedure_counts": {
+        "unknown": 337
+      },
+      "chosen_true_cause_counts": {
+        "unknown": 337
+      },
+      "chosen_stored_cause_counts": {
+        "unknown": 337
+      },
+      "failed_tasks": 1
+    },
+    "D": {
+      "tasks": 240,
+      "seeds": 20,
+      "success_count": 155,
+      "success_rate": 0.6458,
+      "mean_attempts_per_task": 2.8167,
+      "mean_attempts_to_success": 2.1677,
+      "mean_selected_reliability": 0.88,
+      "first_choice_counts": {
+        "timeout": 240
+      },
+      "chosen_procedure_counts": {
+        "timeout": 676
+      },
+      "chosen_true_cause_counts": {
+        "timeout": 676
+      },
+      "chosen_stored_cause_counts": {
+        "unknown": 676
+      },
+      "failed_tasks": 85
+    }
+  },
+  "arm_descriptions": {
+    "A": "kein Lernen (Baseline ohne gelernte Fehler-Gewichte)",
+    "B": "opaque (nur failed, Ursache faellt auf unknown)",
+    "C": "wahre Ursache",
+    "D": "vertauschte Ursache (Kontrolle)"
+  },
+  "structural_checks": {
+    "four_arms_present": true,
+    "same_task_count_per_arm": true,
+    "same_seed_count_per_arm": true,
+    "all_tasks_processed": true
+  },
+  "expectation_checks": {
+    "C_success_rate_gt_B": true,
+    "C_attempts_lt_B": true,
+    "B_success_rate_gte_D": true,
+    "B_attempts_lte_D": true
+  },
+  "ok": true
+}

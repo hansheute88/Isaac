@@ -93,6 +93,8 @@ freigegebene Integration:
 
 'ISAAC_MCP_ALLOW_WRITE=1'
 
+Das Flag gilt global für alle MCP-Tools mit `scope=write`, nicht nur für eine
+Integration. Mit `ISAAC_MCP_ALLOWED_TOOLS` lässt sich die Oberfläche eingrenzen.
 Zusätzlich bleiben Isaacs vorhandenes Privilege-Gate und Constitution-Gate
 aktiv.
 
