@@ -4,7 +4,7 @@
 > Repository: https://github.com/hansheute88/isaac
 > Konsolidiert aus `MASTER_ARBEITSANWEISUNG_PROMPT.md`, READMEs, Leitdateien und Architekturdocs.
 >
-> **Agent-Tool-Kompatibilität:** `AGENTS.md` ist die einzige bearbeitbare Quelle. `AGENT.md` ist ein Symlink auf diese Datei (agents.md-Format).
+> **Agent-Tool-Kompatibilität:** `AGENTS.md` ist die einzige bearbeitbare Quelle. `AGENT.md` ist eine kurze Verweisdatei auf diese Datei (agents.md-Format).
 
 ---
 
@@ -314,8 +314,9 @@ Muss ausführen, nicht reinterpretieren. Respektiert nur den übergebenen Task-/
 
 ```bash
 python3 -m py_compile isaac_core.py executor.py low_complexity.py memory.py relay.py logic.py watchdog.py task_checkpoint.py
-cd /root/Isaac && .venv/bin/python sanity_check.py
-cd /root/Isaac && ISAAC_DISABLE_VECTOR_MEMORY=1 .venv/bin/python -m unittest tests_phase_a_stabilization tests_state_io tests_provider_configuration
+cd /root/Isaac && bash scripts/ci_validate.sh   # gemeinsame Validierung: py_compile, sanity_check, flake8, CI-Testmodule, Watchdog, Research-Watch
+# mit Projekt-venv: ISAAC_PYTHON=.venv/bin/python bash scripts/ci_validate.sh
+# inkl. eval_runner: ISAAC_CI_RUN_EVAL=1 ISAAC_PYTHON=.venv/bin/python bash scripts/ci_validate.sh
 python3 scripts/check_deploy_sync.py   # lokal ↔ hansheute88/sc0rp0815/sco0rp/glinka main ↔ Render live
 cd /root/Isaac && .venv/bin/python isaac_core.py   # Dashboard :8766, WS :8765 (lokal)
 cd /root/Isaac && bash run_isaac.sh
@@ -323,7 +324,7 @@ cd /root/Isaac && bash run_isaac.sh
 
 **Runnable:** keine Import-/Syntaxfehler; Greeting-Pfad läuft; mindestens ein Non-Tool-Chat-Pfad läuft.
 
-**Hinweis:** `pytest` findet Stabilisierungstests nicht automatisch — `unittest`-Aufruf ist Pflicht (wie CI in `.github/workflows/python-package.yml`). `ISAAC_DISABLE_VECTOR_MEMORY=1` vermeidet onnx/Chroma-Abhängigkeit in Tests/CI.
+**Hinweis:** `pytest` findet Stabilisierungstests nicht automatisch — `unittest`-Aufruf ist Pflicht. `scripts/ci_validate.sh` bündelt py_compile, `sanity_check.py`, flake8, die CI-Testmodule, die Visual-Watchdog-Tests und die Research-Watch-Prüfung; `.github/workflows/python-package.yml` (Job `validate`) ruft genau dieses Skript auf, damit lokal und CI gleich laufen. `ISAAC_DISABLE_VECTOR_MEMORY=1` setzt das Skript selbst (vermeidet onnx/Chroma in Tests/CI). Lokal wird flake8 gebraucht (`pip install flake8`); ohne flake8 bricht das Skript ab.
 
 ### Validierungsfälle (Pflicht)
 
@@ -417,7 +418,7 @@ PHASE FINAL STATUS → FILES CHANGED → RISKS → WHAT WAS NOT TOUCHED
 - `unittest` in repository-root test files
 - Tests benennen nach Bug/Garantie: `test_bug_N_...`
 - Bei Routing/Privilege/Browser/Provider-Änderungen: Regression-Test hinzufügen
-- Vor Publish: `sanity_check.py` + `unittest` (alle drei Testmodule, siehe Build-Befehle)
+- Vor Publish: `bash scripts/ci_validate.sh` (py_compile, `sanity_check.py`, flake8, CI-Testmodule, Watchdog, Research-Watch — identisch zum CI-Job `validate`)
 
 ### Commit & Pull Request Guidelines
 
@@ -446,7 +447,7 @@ Env: `ISAAC_OWNER`, `ACTIVE_PROVIDER`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `MON
 - [ ] Architektur klarer (nicht diffuser)
 - [ ] Änderung klein und nachvollziehbar
 - [ ] Kernfunktionalitäten intakt
-- [ ] `py_compile` + `sanity_check.py` + `unittest` (drei Testmodule) grün
+- [ ] `bash scripts/ci_validate.sh` grün (py_compile, `sanity_check.py`, flake8, CI-Testmodule, Watchdog, Research-Watch)
 - [ ] Validierungsfälle A–G geprüft (soweit relevant)
 - [ ] Regression Checks bestanden
 - [ ] Scope eingehalten
@@ -507,7 +508,7 @@ PIPELINE: classify → retrieve → strategy → task → execute → evaluate �
 RULES: Evidence first. Classification controls routing. Executor executes only.
 Strategy explicit. Retrieval before strategy via build_retrieval_context().
 Normal chat must NOT trigger tools. Smallest safe change. Runnable after every substep.
-Run: py_compile, sanity_check.py, unittest (tests_phase_a_stabilization, tests_state_io, tests_provider_configuration) with ISAAC_DISABLE_VECTOR_MEMORY=1.
+Run: bash scripts/ci_validate.sh (py_compile, sanity_check.py, flake8, unittest, watchdog, research-watch) with ISAAC_DISABLE_VECTOR_MEMORY=1.
 Never modify main directly. German user messages preserved.
 
 FOCUS: isaac_core.py, executor.py, low_complexity.py, memory.py, tool_runtime.py, tool_policy.py, tests_phase_a_stabilization.py.

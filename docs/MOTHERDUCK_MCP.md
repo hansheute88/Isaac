@@ -27,11 +27,23 @@ in Prompts ausgeben**.
 ISAAC_MOTHERDUCK_TOKEN=...                 # Pflicht; ohne Token bleibt die Anbindung deaktiviert
 # ISAAC_MOTHERDUCK_MCP_URL=https://api.motherduck.com/mcp
 # ISAAC_MOTHERDUCK_ALLOWED_TOOLS=query,list_databases,list_tables   # optional, verengt die Allowlist
-# ISAAC_MCP_ALLOW_WRITE=1                  # nur für schreibende MotherDuck-Tools
+# ISAAC_MCP_ALLOW_WRITE=1                  # global: ALLE schreibenden Isaac-MCP-Tools
+#                                          # (u. a. isaac.motherduck_execute, isaac.goal_update,
+#                                          # isaac.start_task, isaac.notification_send)
+# ISAAC_MCP_ALLOWED_TOOLS=isaac.query_memory,isaac.motherduck_query  # grenzt die eingehende MCP-Oberfläche ein
 # ISAAC_MOTHERDUCK_TIMEOUT_S=20
 # ISAAC_MOTHERDUCK_MAX_ROWS=100
 # ISAAC_MOTHERDUCK_MAX_CHARS=8000
+# ISAAC_MOTHERDUCK_MAX_RESPONSE_BYTES=2000000
 ```
+
+`ISAAC_MCP_ALLOW_WRITE=1` ist **kein MotherDuck-spezifischer Schalter**. In
+`IsaacMCPService.authorize_request` gibt er jedes MCP-Tool mit `scope=write`
+frei, also auch `isaac.start_task`, `isaac.goal_update`,
+`isaac.run_browser_action` und `isaac.notification_send`. Zum Eingrenzen zuerst
+`ISAAC_MCP_ALLOWED_TOOLS` setzen; die MotherDuck-Allowlist
+(`ISAAC_MOTHERDUCK_ALLOWED_TOOLS`) gilt nur für ausgehende MotherDuck-Aufrufe.
+Authentifizierung, Allowlist und Privilege-Gate bleiben zusätzlich aktiv.
 
 Ohne `ISAAC_MOTHERDUCK_TOKEN` antworten die Tools mit einem Result-Contract-Fehler
 (`ok: false`, „MotherDuck MCP deaktiviert“) und Isaac verhält sich wie zuvor.
@@ -62,7 +74,11 @@ Registriert in `mcp_registry.MCPRegistry` (`_register_defaults`), Privilege in
 
 `query` wird lokal geprüft: nur eine einzelne SELECT-artige Anweisung (`SELECT`,
 `WITH`, `SHOW`, `DESCRIBE`, `EXPLAIN`, …), keine schreibenden Schlüsselwörter,
-kein zweites Statement. Fehlt ein `LIMIT`, wird `LIMIT <max_rows>` ergänzt.
+kein zweites Statement. Strings, gequotete Identifier, Dollar-Strings und
+Kommentare werden vor der Prüfung maskiert; lesende Funktionen wie `replace()`
+sind erlaubt. Ein äußeres `LIMIT` wird ergänzt oder auf `max_rows` gekürzt; ein
+kleineres vorhandenes `LIMIT` bleibt erhalten. `DESCRIBE`, `DESC`, `SHOW` und
+`SUMMARIZE` mit Tabellennamen erhalten kein `LIMIT` (`DESCRIBE SELECT …` schon).
 
 ## Governance
 
@@ -70,13 +86,21 @@ kein zweites Statement. Fehlt ein `LIMIT`, wird `LIMIT <max_rows>` ergänzt.
 2. Externe Aufrufer über Isaacs eigenes MCP laufen in `isaac_mcp` weiterhin auf
    `TASK`; `owner_override` wird verworfen. `isaac.motherduck_execute` ist
    `scope=write` und braucht `ISAAC_MCP_ALLOW_WRITE=1` — doppelt gesichert im
-   Client (`MotherDuckMCPClient.check_tool_policy`).
+   Client (`MotherDuckMCPClient.check_tool_policy`). Das Flag gilt global für
+   alle schreibenden Isaac-MCP-Tools; `ISAAC_MCP_ALLOWED_TOOLS` begrenzt die
+   eingehende Oberfläche.
 3. Antworten sind Result-Contract-konform (`ok`, `output`, `error`, `metadata`).
+   Leere, falsch zugeordnete oder unvollständige JSON-RPC-/Tool-Antworten
+   werden als `motherduck_response_error:…` abgelehnt.
 4. Jeder Aufruf wird in `AuditLog` als `MotherDuck / tool_call` protokolliert
-   (nur Toolname, Datenbankname, `ok` — keine SQL-Inhalte, kein Token).
-5. Ausgabe ist begrenzt (`ISAAC_MOTHERDUCK_MAX_ROWS`, `ISAAC_MOTHERDUCK_MAX_CHARS`),
-   Timeout ist gesetzt. Fehler werden bereinigt: das Token wird aus
-   Fehlermeldungen entfernt (`redact_secret`).
+   (nur Toolname, Datenbankname, `ok` — keine SQL-Inhalte, kein Token). Das gilt
+   auch für frühe Ablehnungen, z. B. fehlenden Token oder fehlende Datenbank.
+5. Ausgabe und Transport sind begrenzt (`ISAAC_MOTHERDUCK_MAX_ROWS`,
+   `ISAAC_MOTHERDUCK_MAX_CHARS`, `ISAAC_MOTHERDUCK_MAX_RESPONSE_BYTES`),
+   Timeout ist gesetzt. Redirects werden nicht verfolgt und als HTTP-Fehler
+   gemeldet. Fehler werden bereinigt: das Token wird vor dem Kürzen aus
+   Fehlermeldungen entfernt (`redact_secret`). Mehrere Textblöcke werden
+   zusammengeführt; Kürzungen setzen `truncated`.
 
 ## Tests
 
@@ -84,18 +108,28 @@ kein zweites Statement. Fehlt ein `LIMIT`, wird `LIMIT <max_rows>` ergänzt.
 ISAAC_DISABLE_VECTOR_MEMORY=1 python3 -m unittest tests/test_motherduck_mcp.py
 ```
 
-Alle Tests nutzen gemocktes HTTP (`urllib.request.urlopen` wird ersetzt), kein
+Alle Tests nutzen gemocktes HTTP (`MotherDuckMCPClient(opener=…)`), kein
 echtes Netz. Abgedeckt: `initialize`, `tools/list`, `tools/call` mit JSON- und
 SSE-Antwort, Schreib-Tool ohne Freigabe, fehlender Token, Token nicht in
-Fehlermeldungen/Logs, Read-only-Guard, Zeilen-/Textlimit, Registry-/Policy-Einträge.
+Fehlermeldungen/Logs, Read-only-Guard, Redirects, Antwort-Byte-Limit,
+Zeilen-/Textlimit, Truncation-Flags, Textblöcke, Result Contract, Audit und
+Registry-/Policy-Einträge.
 
 ## Live-Check (lokal, optional)
 
 Mit gesetztem `ISAAC_MOTHERDUCK_TOKEN` in der lokalen `.env`:
 
 ```bash
-ISAAC_MOTHERDUCK_TOKEN=... python3 -c "
+python3 - <<'PY'
 from motherduck_mcp import motherduck_list_databases
-print(motherduck_list_databases(limit=5)['output'])
-"
+
+result = motherduck_list_databases(limit=5)
+if result.get("ok"):
+    print(result["output"])
+else:
+    print("error:", result.get("error"))
+PY
 ```
+
+Das Token kommt aus `.env` bzw. der Umgebung. Keinen Tokenwert im Aufruf
+überschreiben; ein Inline-Wert hat Vorrang vor `.env`.
