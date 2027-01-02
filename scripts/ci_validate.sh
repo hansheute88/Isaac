@@ -44,7 +44,7 @@ say "1/6 py_compile Kernmodule"
   relay.py logic.py watchdog.py task_checkpoint.py \
   isaac_runtime_audit.py motivation.py file_access.py owner_action.py browser.py \
   isaac_mcp.py tool_runtime.py goal_store.py goal_inquiry.py learning_engine.py \
-  task_tool_state.py isaac_sentry.py
+  task_tool_state.py isaac_sentry.py firecrawl_client.py scripts/firecrawl_research.py
 
 say "2/6 sanity_check.py"
 "$PYTHON" sanity_check.py
@@ -77,6 +77,9 @@ say "4/6 unittest"
   tests_phase3_memory_experiment \
   tests_phase4_adaptive_memory_selection \
   tests_phase4_llm_countercheck
+
+say "4b/6 Firecrawl-Adaptertests"
+"$PYTHON" -m unittest tests.test_firecrawl_client tests.test_firecrawl_research -v
 
 say "5/6 Visual-Watchdog-Tests"
 "$PYTHON" -m unittest discover -s scripts/isaac_watch -p 'test_*.py'
