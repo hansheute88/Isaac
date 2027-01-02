@@ -676,7 +676,12 @@ async def run_due_owner_autonomy_tasks(
             result, ok = f"[Owner-Autonomie] Fehler: {exc}", False
 
         try:
-            record_owner_action_outcome(kind=task.action_kind, raw=task.raw_phrase, ok=ok)
+            record_owner_action_outcome(
+                kind=task.action_kind,
+                raw=task.raw_phrase,
+                ok=ok,
+                failure_cause=None if ok else (result or ""),
+            )
         except Exception as exc:
             log.debug("Owner procedure capture skipped: %s", exc)
 
